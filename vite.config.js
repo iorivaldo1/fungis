@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { resolve } from 'path'
+import { resolve, sep } from 'path'
 import cesium from 'vite-plugin-cesium'
 import fs from 'fs'
 
@@ -60,7 +60,12 @@ function preventPbfSpaFallbackPlugin() {
           const decodedPath = decodeURIComponent(cleanPath)
           const localPublicPath = resolve(__dirname, 'public', decodedPath.replace(/^\//, ''))
           if (!fs.existsSync(localPublicPath)) {
-            if (cleanPath.startsWith('/tiles_base') || cleanPath.startsWith('/tiles_sichuan')) {
+            if (
+              cleanPath.startsWith('/tiles_base') ||
+              cleanPath.startsWith('/tiles_toomap') ||
+              cleanPath.startsWith('/toomap_fonts') ||
+              cleanPath.startsWith('/tiles_sichuan')
+            ) {
               return next()
             }
             res.statusCode = 404
@@ -70,6 +75,60 @@ function preventPbfSpaFallbackPlugin() {
           }
         }
         next()
+      })
+    }
+  }
+}
+
+/**
+ * 本地开发：把 /toomap_fonts/ 直接映射到磁盘字体目录
+ *
+ * 目的：让本地与线上使用完全相同的 URL 前缀 /toomap_fonts/{fontstack}/{range}.pbf，
+ *      前端 env 只写一份模板，不需要为本地单独维护 /font/ 之类的差异。
+ *
+ * 仅 dev 生效（apply: 'serve'）；生产环境由 nginx 的 location ^~ /toomap_fonts/ 提供，
+ * 字体不随构建产物发布（避免 33MB 字体进入 dist）。
+ */
+function localToomapFontsPlugin(fontsDir) {
+  const prefix = '/toomap_fonts/'
+  const root = resolve(fontsDir)
+
+  return {
+    name: 'local-toomap-fonts',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = req.url || ''
+        if (!url.startsWith(prefix)) return next()
+
+        let relPath
+        try {
+          relPath = decodeURIComponent(url.split('?')[0].slice(prefix.length))
+        } catch (e) {
+          res.statusCode = 400
+          res.end('Bad Request')
+          return
+        }
+
+        const filePath = resolve(root, relPath)
+
+        // 防止 ../ 目录穿越
+        if (filePath !== root && !filePath.startsWith(root + sep)) {
+          res.statusCode = 403
+          res.end('Forbidden')
+          return
+        }
+
+        if (!filePath.toLowerCase().endsWith('.pbf') || !fs.existsSync(filePath)) {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('Font Not Found')
+          return
+        }
+
+        res.setHeader('Content-Type', 'application/x-protobuf')
+        res.setHeader('Cache-Control', 'public, max-age=2592000, immutable')
+        fs.createReadStream(filePath).pipe(res)
       })
     }
   }
@@ -86,6 +145,7 @@ export default defineConfig(({ mode }) => {
       vue(),
       cesium(),
       removeCesiumInjectPlugin(),
+      localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts'),
       preventPbfSpaFallbackPlugin()
     ],
     resolve: {
@@ -125,6 +185,12 @@ export default defineConfig(({ mode }) => {
         },
 
         '/tiles_base': {
+          target: 'http://localhost:8088',
+          changeOrigin: true
+        },
+
+        // toomap 矢量切片（移动端 3D 页用）：本地 nginx → D:/TOOMAP_DATA/tiles/
+        '/tiles_toomap': {
           target: 'http://localhost:8088',
           changeOrigin: true
         },
