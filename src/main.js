@@ -17,6 +17,14 @@ const router = createRouter({
 
     },
     {
+      // 移动端专用页面：隐藏左侧导航、跳过游客 Token 自动登录，仅保留地图
+      path: '/mobile',
+      alias: ['/m'],
+      name: 'MobileMap',
+      component: () => import('./views/Mobile/MapView.vue'),
+      meta: { hideSidebar: true, skipAutoLogin: true }
+    },
+    {
       path: '/hhgl',
       name: 'HhglLogin',
       component: () => import('./views/Hhgl/Login.vue')

@@ -1,7 +1,7 @@
 <template>
   <div class="app-wrapper" :class="{ 'dark-theme': true }">
-    <!-- 左侧导航 -->
-    <nav v-if="!isHhglPage" class="sidebar" :class="{ collapsed: isSidebarCollapsed }">
+    <!-- 左侧导航（隐藏导航页：/hhgl 登录页、/mobile 移动端地图页） -->
+    <nav v-if="!isHhglPage && !isSidebarHiddenPage" class="sidebar" :class="{ collapsed: isSidebarCollapsed }">
       <div class="sidebar-header" @click="toggleSidebar">
         <div class="logo">
           <IconLogo class="logo-icon" />
@@ -274,7 +274,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { setToken, getToken } from '@/utils/request.js'
 import IconLogo from './components/icons/IconLogo.vue'
 import IconChevronLeft from './components/icons/IconChevronLeft.vue'
@@ -289,7 +289,10 @@ import IconLeaflet from './components/icons/IconLeaflet.vue'
 import IconGear from './components/icons/IconGear.vue'
 
 const route = useRoute()
+const router = useRouter()
 const isHhglPage = computed(() => route.path.startsWith('/hhgl'))
+// 通过路由 meta.hideSidebar 声明完全不展示左侧导航的页面（如移动端地图页）
+const isSidebarHiddenPage = computed(() => !!route.meta.hideSidebar)
 
 const mainContentRef = ref(null)
 let resizeObserver = null
@@ -336,7 +339,8 @@ const isLeafletMenuExpanded = ref(route.path.startsWith('/leaflet'))
 const isBlogMenuExpanded = ref(route.path.startsWith('/blog'))
 const isReady = ref(false)
 
-onMounted(async () => {
+// 自动拉取 default 游客 Token（仅未登录时执行），失败不影响页面渲染
+const initGuestToken = async () => {
   try {
     // 仅在当前未登录/无有效 Token 时才去自动拉取 default 游客 Token，避免覆盖 serverAdmin 等真实登录态
     if (!getToken()) {
@@ -366,6 +370,20 @@ onMounted(async () => {
     console.error('Auto login failed:', error)
   } finally {
     isReady.value = true
+  }
+}
+
+onMounted(async () => {
+  // 等待首次路由解析完成：否则此时 route 仍为 START_LOCATION，meta 为空，会误触游客 Token 登录
+  if (!router.currentRoute.value.matched.length) {
+    await router.isReady()
+  }
+
+  // 移动端地图页不依赖后端鉴权，直接放行渲染，避免多一次网络往返阻塞地图首屏
+  if (route.meta.skipAutoLogin) {
+    isReady.value = true
+  } else {
+    await initGuestToken()
   }
 
   // 监听主体容器尺寸变化，自适应通知页面内所有地图和3D画布
