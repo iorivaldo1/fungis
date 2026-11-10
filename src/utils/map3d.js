@@ -21,9 +21,14 @@ const DEFAULT_TEMPLATE = '/tiles_toomap/{z}/{x}/{y}.pbf'
 // 构建期注入的原始模板（相对路径或完整 URL）
 export const TILE_3D_TEMPLATE = import.meta.env.VITE_TILES_3D || DEFAULT_TEMPLATE
 
-// 3D 矢量源可用层级（与 toomap.mbtiles 的 metadata: minzoom=3 / maxzoom=15 一致）
+// 数据实际可用层级（toomap.mbtiles metadata: minzoom=3 / maxzoom=15）
 export const TILE_3D_MINZOOM = 3
-export const TILE_3D_MAXZOOM = 15
+export const TILE_3D_SOURCE_MAXZOOM = 15
+
+// 画布允许缩放到的最大级别。
+// 超过数据层级后 MapLibre 会用 z15 的瓦片放大渲染（overzoom），
+// 因此 source.maxzoom 必须留在 15，否则会去请求不存在的 z16/z17 而拿到 404。
+export const TILE_3D_MAXZOOM = 17
 
 /**
  * 绝对地址模板。
@@ -64,7 +69,8 @@ export function describeTile3dSource() {
     template: TILE_3D_TEMPLATE,
     url: TILE_3D_URL,
     minzoom: TILE_3D_MINZOOM,
-    maxzoom: TILE_3D_MAXZOOM,
+    maxzoom: TILE_3D_SOURCE_MAXZOOM,
+    mapMaxzoom: TILE_3D_MAXZOOM,
     glyphs: GLYPHS_URL
   }
 }
@@ -173,7 +179,7 @@ export function build3dStyle(options = {}) {
   const style = JSON.parse(JSON.stringify(base))
   const tileUrl = options.tileUrl || TILE_3D_URL
   const minzoom = options.minzoom ?? TILE_3D_MINZOOM
-  const maxzoom = options.maxzoom ?? TILE_3D_MAXZOOM
+  const maxzoom = options.maxzoom ?? TILE_3D_SOURCE_MAXZOOM
 
   Object.keys(style.sources || {}).forEach((id) => {
     const source = style.sources[id]
