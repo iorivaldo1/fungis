@@ -323,10 +323,29 @@ const enter3D = async () => {
     glMap.on('zoom', handleZoomChange)
 
     // 瓦片源配错时给出明确线索，避免只看到白屏
+    let tileSourceWarned = false
     glMap.on('error', (e) => {
+      if (tileSourceWarned) return
       const msg = (e && e.error && e.error.message) || ''
+      const src = describeTile3dSource()
+
       if (msg.includes('404') || msg.includes('Failed to fetch')) {
-        console.warn('[3D] 瓦片请求失败，当前源:', describeTile3dSource().url)
+        tileSourceWarned = true
+        console.warn('[3D] 瓦片请求失败（404/网络）。当前源:', src.url)
+        return
+      }
+
+      // 返回内容不是 MVT：典型场景是 nginx 未配 /tiles_mb/ 反代，
+      // 请求落到 SPA 兜底后拿到 index.html（4~5KB），MapLibre 解析失败但不报 UI 错误
+      if (/Unimplemented type|not valid|Failed to parse|Could not parse/i.test(msg)) {
+        tileSourceWarned = true
+        console.error(
+          '[3D] 瓦片源返回的不是 MVT 数据，地图会只剩背景色。\n' +
+          '  当前源: ' + src.url + '\n' +
+          '  自查: curl -I "<瓦片URL>"，Content-Type 应为 application/x-protobuf；\n' +
+          '        若返回 text/html（约 4~5KB），说明后端没就绪（静态目录不存在或 Martin/nginx 未配）。\n' +
+          '  原始错误: ' + msg
+        )
       }
     })
   } else {
