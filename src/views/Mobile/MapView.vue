@@ -467,11 +467,11 @@ onBeforeUnmount(() => {
   background-color: #e8eef3;
 }
 
-/* 2D / 3D 切换按钮（右侧竖排最上，白底圆形，文字 3D / 2D） */
+/* 2D / 3D 切换按钮（右侧竖排中间，白底圆形，文字 3D / 2D） */
 .mode-btn {
   position: absolute;
   right: 16px;
-  bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -520,11 +520,11 @@ onBeforeUnmount(() => {
   opacity: 0.6;
 }
 
-/* 底图切换按钮（与定位按钮同尺寸圆形，仅图标） */
+/* 底图切换按钮（右侧竖排最上，与定位按钮同尺寸圆形，仅图标） */
 .layer-btn {
   position: absolute;
   right: 16px;
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(120px + env(safe-area-inset-bottom, 0px));
   z-index: 1000;
   display: flex;
   align-items: center;
