@@ -6,17 +6,30 @@
   <title>FUNGIS地图平台</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <script>
-    // 移动端访问首页时自动跳转到专用地图页 /mobile
-    // 说明：在 Vue 启动前完成跳转，避免下载桌面端整包资源；?desktop=1 可强制查看桌面版
+    // 设备定向跳转（在 Vue 启动前完成，避免下载整包资源）
+    //   移动端访问首页          → /mobile
+    //   桌面端访问 /mobile | /m → 回首页
+    //   任一端加 ?desktop=1      → 不跳转（PC 上预览移动页、强制看桌面版时用）
     (function () {
       var ua = navigator.userAgent || ''
-      var isMobile = /Android|iPhone|iPod|Windows Phone|BlackBerry|IEMobile|HarmonyOS|Mobile/i.test(ua)
+      var isMobile = /Android|iPhone|iPod|Windows Phone|BlackBerry|IEMobile|HarmonyOS|OpenHarmony|ArkWeb|Mobile/i.test(ua)
         || (/iPad|Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
-      var path = location.pathname
+      // 去掉末尾斜杠，使 /mobile/ 与 /mobile 等价
+      var path = location.pathname.replace(/\/+$/, '') || '/'
       var isHome = path === '/' || path === '/gispros' || path === '/index.html'
+      var isMobilePage = path === '/mobile' || path === '/m'
       var forceDesktop = /(?:\?|&)desktop=1(?:&|$)/.test(location.search)
-      if (isMobile && isHome && !forceDesktop) {
+
+      if (forceDesktop) return
+
+      if (isMobile && isHome) {
         location.replace('/mobile' + location.search + location.hash)
+        return
+      }
+
+      // 桌面端直接输入移动端地址：回首页，避免在 PC 上打开只适配触摸的地图
+      if (!isMobile && isMobilePage) {
+        location.replace('/')
       }
     })()
   </script>

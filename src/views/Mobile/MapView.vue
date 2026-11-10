@@ -114,6 +114,10 @@ let map = null
 // MapLibre GL 实例：首次进 3D 时创建，之后常驻复用（避免反复重建 WebGL 上下文）
 let glMap = null
 let locateMarker = null
+// 3D 定位点（MapLibre Marker）：与 2D 共用 .locate-dot 结构，动画样式完全复用
+let locateMarker3d = null
+// loadMaplibre() 的模块级引用：updateLocateMarker3d 需要在 enter3D 之外构造 Marker
+let maplibreglLib = null
 let errorTimer = null
 
 // 底图图层实例：矢量底图+注记 / 影像底图+注记
@@ -173,6 +177,22 @@ const updateLocateMarker = (latlng) => {
   }
 }
 
+// 3D 定位点：用 MapLibre Marker 承载与 2D 相同的 .locate-dot 节点
+const updateLocateMarker3d = (lng, lat) => {
+  if (!glMap || !maplibreglLib) return
+
+  if (!locateMarker3d) {
+    const el = document.createElement('div')
+    el.className = 'locate-dot-icon'
+    el.innerHTML = '<div class="locate-dot"></div>'
+    locateMarker3d = new maplibreglLib.Marker({ element: el, anchor: 'center' })
+      .setLngLat([lng, lat])
+      .addTo(glMap)
+  } else {
+    locateMarker3d.setLngLat([lng, lat])
+  }
+}
+
 // 点击地图定位：视角居中到该点（保持当前缩放级别）并展示 6 位小数坐标
 const handleMapClick = (e) => {
   if (!map) return
@@ -226,6 +246,8 @@ const locateToCurrentPosition = () => {
           center: [longitude, latitude],
           zoom: Math.min(Math.max(glMap.getZoom(), 14), TILE_3D_MAXZOOM)
         })
+        // 3D 画布上同样落一个闪烁红点
+        updateLocateMarker3d(longitude, latitude)
       }
 
       locatedPoint.value = {
@@ -296,6 +318,7 @@ const enter3D = async () => {
 
   if (!glMap) {
     const maplibregl = await loadMaplibre()
+    maplibreglLib = maplibregl
     const { style, hiddenIconLayers } = build3dStyle()
     console.log('[3D] 瓦片源:', describeTile3dSource())
     if (hiddenIconLayers.length) {
@@ -352,6 +375,11 @@ const enter3D = async () => {
     glMap.resize()
     glMap.jumpTo({ center: [center.lng, center.lat], zoom })
     zoomLevel.value = zoom
+  }
+
+  // 从 2D 带过来的定位点：3D 侧补一个同款闪烁红点，避免切换后标记凭空消失
+  if (locatedPoint.value) {
+    updateLocateMarker3d(locatedPoint.value.lng, locatedPoint.value.lat)
   }
 }
 
@@ -635,13 +663,14 @@ onBeforeUnmount(() => {
   border-left: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-/* 定位点标记 */
+/* 定位点标记（2D 的 Leaflet divIcon 与 3D 的 MapLibre Marker 共用同一套 DOM/样式） */
 .mobile-map :deep(.locate-dot-icon) {
   background: transparent;
   border: none;
 }
 
 .mobile-map :deep(.locate-dot) {
+  position: relative;
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -649,6 +678,14 @@ onBeforeUnmount(() => {
   border: 2px solid #ffffff;
   box-shadow: 0 0 10px rgba(239, 68, 68, 0.9);
   box-sizing: border-box;
+  /* 向外扩散的光环，形成“闪烁”提示 */
+  animation: locate-dot-pulse 1.6s ease-out infinite;
+}
+
+@keyframes locate-dot-pulse {
+  0%   { box-shadow: 0 0 10px rgba(239, 68, 68, 0.9), 0 0 0 0 rgba(239, 68, 68, 0.6); }
+  70%  { box-shadow: 0 0 10px rgba(239, 68, 68, 0.9), 0 0 0 14px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 10px rgba(239, 68, 68, 0.9), 0 0 0 0 rgba(239, 68, 68, 0); }
 }
 
 /* 去掉 Leaflet 默认的聚焦描边，保持页面干净 */

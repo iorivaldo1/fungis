@@ -5,6 +5,14 @@ import Home from './views/Home.vue'
 import { getToken } from './utils/request.js'
 // 其余视图组件均采用懒加载，避免首屏打包体积过大
 
+// 移动端 UA 判定：与 index.html 内联脚本保持一致
+//   index.html 负责拦 URL 直访，这里兜住 SPA 内跳转与浏览器前进/后退
+const IS_MOBILE_UA = (function () {
+  const ua = navigator.userAgent || ''
+  return /Android|iPhone|iPod|Windows Phone|BlackBerry|IEMobile|HarmonyOS|OpenHarmony|ArkWeb|Mobile/i.test(ua)
+    || (/iPad|Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+})()
+
 // 创建路由
 const router = createRouter({
   history: createWebHistory(),
@@ -297,6 +305,12 @@ function loadCesium() {
 
 // 路由守卫：鉴权控制 & 按需加载 Cesium
 router.beforeEach(async (to, from, next) => {
+  // 0. 移动端专用页只允许移动端进入（URL 直访由 index.html 脚本先拦，这里兜住站内跳转与前进/后退）
+  if ((to.path === '/mobile' || to.path === '/m') && !IS_MOBILE_UA && !to.query.desktop) {
+    next({ path: '/', replace: true })
+    return
+  }
+
   // 1. 鉴权拦截检查
   if (to.meta.requiresAuth) {
     const token = getToken()
