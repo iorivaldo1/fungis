@@ -80,7 +80,8 @@ import {
   build3dStyle,
   describeTile3dSource,
   TILE_3D_MINZOOM,
-  TILE_3D_MAXZOOM
+  TILE_3D_MAXZOOM,
+  BUILDING_MIN_ZOOM
 } from '@/utils/map3d'
 
 // 天地图开发者令牌（与国家天地图服务共用）
@@ -330,6 +331,9 @@ const enter3D = async () => {
       style,
       center: [center.lng, center.lat],
       zoom,
+      // 切到 3D 就直接给俯仰角，否则用户看到的仍是一张平的矢量图
+      pitch: 50,
+      bearing: -12,
       minZoom: TILE_3D_MINZOOM,
       maxZoom: TILE_3D_MAXZOOM,
       maxPitch: 60,
@@ -341,6 +345,11 @@ const enter3D = async () => {
       pitchWithRotate: true,
       touchPitch: true
     })
+
+    // 建筑体块（6V1RLN）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
+    if (zoom < BUILDING_MIN_ZOOM) {
+      showLocateError('放大到 15 级查看 3D 建筑')
+    }
 
     zoomLevel.value = glMap.getZoom()
     glMap.on('zoom', handleZoomChange)

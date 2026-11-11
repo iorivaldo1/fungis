@@ -101,6 +101,34 @@ export const FONT_STACK = ['Noto Sans Regular']
 // 与 2D 页 .mobile-map-page 的底色保持一致，避免切到 3D 时闪白
 export const BACKGROUND_COLOR = '#e8eef3'
 
+/* -------------------------------------------------------------------------- *
+ * 3D 建筑
+ *
+ * 高度来自重写后的瓦片：6V1RLN 每个要素多了一个 _h 属性（米），由离线脚本
+ * 12_rewrite_z15_tiles.py 写入（真实 OSM 高度 + 面积档分布采样兜底）。
+ * 未重写的瓦片没有该属性，这里用 DEFAULT_BUILDING_HEIGHT 兜底，保证不出现
+ * 高度 missing 导致整个图层不出图。
+ * -------------------------------------------------------------------------- */
+export const BUILDING_LAYER = '6V1RLN'
+export const BUILDING_HEIGHT_PROP = '_h'
+export const DEFAULT_BUILDING_HEIGHT = 10
+
+// 6V1RLN 在数据里只存在于 z15，z14 及以下只有绿地/水体，故拉伸体也从 15 起
+export const BUILDING_MIN_ZOOM = 15
+
+// 按高度做浅→深渐变：既保留白模观感，又能一眼看出高楼集中在哪
+const BUILDING_COLOR = [
+  'interpolate',
+  ['linear'],
+  ['coalesce', ['get', BUILDING_HEIGHT_PROP], DEFAULT_BUILDING_HEIGHT],
+  0, '#e8eef4',
+  10, '#dde6ee',
+  30, '#c8d6e3',
+  60, '#aec2d4',
+  120, '#8fa8bf',
+  250, '#7591aa'
+]
+
 const scriptCache = new Map()
 const cssCache = new Set()
 
@@ -224,6 +252,59 @@ export function build3dStyle(options = {}) {
       type: 'background',
       paint: { 'background-color': bgColor }
     })
+  }
+
+  // 把白色的平面建筑换成拉伸体块。
+  // 原样式里 6V1RLN 拆成两段（15~15.41 与 15.41~18）分别控制，
+  // 这里统一隐藏，改由单个 fill-extrusion 承接，避免重复绘制。
+  if (options.extrudeBuildings !== false) {
+    const flat = []
+    ;(style.layers || []).forEach((layer, i) => {
+      if (layer['source-layer'] === BUILDING_LAYER && layer.type === 'fill') {
+        flat.push({ layer, i })
+      }
+    })
+
+    if (flat.length) {
+      flat.forEach(({ layer }) => {
+        layer.layout = { ...(layer.layout || {}), visibility: 'none' }
+      })
+
+      const ref = flat[0]
+
+      // 插入位置很关键，不能直接插在 6V1RLN 原位。
+      // 该样式共 372 层，6V1RLN 在 index 34，紧接着 index 36~209 是 174 个
+      // 道路 line 图层，index 210 之后才是连续的 162 个 symbol（路名/地名）。
+      // 若插在 34，道路会后绘制并盖在楼体上（表现就是白色道路从楼中间穿过）。
+      // 所以从末尾往前找最后一个非 symbol 图层，插在它之后：
+      //   建筑之前 → 所有 fill/line 被建筑遮挡（3D 正确遮挡关系）
+      //   建筑之后 → 路名/地名仍浮在建筑之上（可读）
+      let insertAt = style.layers.length
+      for (let i = style.layers.length - 1; i >= 0; i--) {
+        if (style.layers[i].type !== 'symbol') {
+          insertAt = i + 1
+          break
+        }
+      }
+
+      style.layers.splice(insertAt, 0, {
+        id: 'mobile-3d-buildings',
+        type: 'fill-extrusion',
+        source: ref.layer.source,
+        'source-layer': BUILDING_LAYER,
+        filter: ref.layer.filter || ['==', '_symbol', 0],
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: ref.layer.maxzoom || 18,
+        paint: {
+          'fill-extrusion-color': BUILDING_COLOR,
+          'fill-extrusion-height': ['coalesce', ['get', BUILDING_HEIGHT_PROP], DEFAULT_BUILDING_HEIGHT],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': options.buildingOpacity ?? 0.95,
+          // 侧面带明暗过渡，避免整块平色看起来像贴纸
+          'fill-extrusion-vertical-gradient': true
+        }
+      })
+    }
   }
 
   return { style, hiddenIconLayers }
