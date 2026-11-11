@@ -106,8 +106,9 @@ const handleClickCheckedChange = (val) => {
 const initMap = () => {
   map = new window.T.Map("mapDiv")
   mapInstance.value = map
-  const zoom = 14
-  map.centerAndZoom(new window.T.LngLat(103.064, 30.01), zoom)
+  // 初始定位：成都市，缩放级别 10
+  const zoom = 10
+  map.centerAndZoom(new window.T.LngLat(104.0657, 30.6595), zoom)
 
   if (map.setDefaultCursor) {
     map.setDefaultCursor("default")

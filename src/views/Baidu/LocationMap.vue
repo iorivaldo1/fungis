@@ -119,10 +119,11 @@ const initMap = async () => {
   map = new BMap.Map("baiduMapContainer")
   mapInstance.value = map
 
-  const initGcj = wgs84ToGcj02(103.064, 30.01)
+  // 初始定位：成都市（WGS84 104.0657, 30.6595），缩放级别 10
+  const initGcj = wgs84ToGcj02(104.0657, 30.6595)
   const [initBdLng, initBdLat] = gcj02ToBd09(initGcj[0], initGcj[1])
   const centerPoint = new BMap.Point(initBdLng, initBdLat)
-  map.centerAndZoom(centerPoint, 14)
+  map.centerAndZoom(centerPoint, 10)
   map.enableScrollWheelZoom(true)
 
   if (map.setDefaultCursor) {

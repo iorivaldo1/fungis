@@ -659,6 +659,18 @@ const toggleScPeak = () => {
 
 
 
+// 初始视角：成都市（WGS84 104.0657, 30.6595），缩放级别 10
+const CHENGDU_CENTER = { lng: 104.0657, lat: 30.6595 }
+const INITIAL_ZOOM = 10
+
+// Web 墨卡托缩放级别（与 Baidu / TianDiTu / Leaflet 页面保持一致的 zoom）换算为 Cesium 相机离地高度
+// 依据：标准 Web 墨卡托在纬度 lat 处的地面分辨率为 156543.03392 * cos(lat) / 2^zoom 米/像素，
+// 乘以视口像素高度得到画面覆盖的地面高度，再按 60° 垂直视场角反算相机高度
+const zoomToCameraHeight = (zoom, lat, viewportHeight) => {
+  const metersPerPixel = (156543.03392 * Math.cos(Cesium.Math.toRadians(lat))) / Math.pow(2, zoom)
+  return (metersPerPixel * viewportHeight) / (2 * Math.tan(Cesium.Math.toRadians(60) / 2))
+}
+
 const initCesium = () => {
   Cesium.Ion.defaultAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI0MjczNDgzMy1hYzE1LTRjNWYtODZhMS01MjZkNWRiMDc2MmUiLCJpZCI6ODIxMzAsImlhdCI6MTY0NDU0ODc0M30.LpGXXWsbQXucV5MTeC2g8BCAQWiZp612gosWcK-7ocE"
 
@@ -682,9 +694,14 @@ const initCesium = () => {
 
   viewerInstance.value = viewer
 
-  // 设置初始视角
+  // 设置初始视角（成都市，zoom 10 对应的相机高度）
+  const viewportHeight = viewer.scene.canvas.clientHeight || 900
   viewer.camera.setView({
-    destination: Cesium.Cartesian3.fromDegrees(112.99, 29.81, 10124311.76),
+    destination: Cesium.Cartesian3.fromDegrees(
+      CHENGDU_CENTER.lng,
+      CHENGDU_CENTER.lat,
+      zoomToCameraHeight(INITIAL_ZOOM, CHENGDU_CENTER.lat, viewportHeight)
+    ),
     orientation: {
       heading: Cesium.Math.toRadians(360.00),
       pitch: Cesium.Math.toRadians(-89.90),

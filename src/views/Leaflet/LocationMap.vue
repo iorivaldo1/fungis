@@ -162,6 +162,9 @@ let ciaLayer = null
 let yaRiverLayer = null
 let scPeakLayer = null
 
+// 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
+const CHENGDU_CENTER = [30.6595, 104.0657]
+
 // 目标项目精细矩形范围 [106.66214, 31.77465, 106.87585, 31.96320]
 const targetBounds = L.latLngBounds(
   [26.04, 97.34],
@@ -314,7 +317,7 @@ onMounted(() => {
   // TooMap 栅格瓦片为 CGCS2000 (EPSG:4490 / 4326) 经纬度体系，必须设置 crs 为 L.CRS.EPSG4326
   map = L.map(mapContainer.value, {
     crs: L.CRS.EPSG4326,
-    zoom: 15,
+    zoom: 10,
     minZoom: 2,
     maxZoom: 17,
     maxBounds: safeBounds,
@@ -323,8 +326,8 @@ onMounted(() => {
     attributionControl: false
   })
 
-  // 视角定位至目标区域
-  map.fitBounds(targetBounds)
+  // 视角定位：成都市（WGS84 104.0657, 30.6595），缩放级别 10
+  map.setView(CHENGDU_CENTER, 10)
 
   // TooMap 开发者令牌 (ak)
   const tooMapAK = '2d2ff68e27AXNpzlye66b334f70181f1'
@@ -357,9 +360,9 @@ onMounted(() => {
     zoomOffset: 1
   }).addTo(map)
 
-  // 初始视角中心 [30.691294, 104.302553]
-  const centerLatLng = [30.691294, 104.302553]
-  map.setView(centerLatLng, 15)
+  // 初始视角：成都市，缩放级别 10
+  const centerLatLng = CHENGDU_CENTER
+  map.setView(centerLatLng, 10)
 
   updateZoomDisplay()
   map.on('zoom zoomend move', updateZoomDisplay)
