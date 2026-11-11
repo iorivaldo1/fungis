@@ -23,7 +23,7 @@
       v-if="!is3D"
       type="button"
       class="layer-btn"
-      :aria-label="isSatellite ? '切换到矢量底图' : '切换到影像底图'"
+      :aria-label="isSatellite ? '切换到矢量底图A' : '切换到影像底图'"
       @click="toggleBaseLayer"
     >
       <!-- 卫星图标：代表影像底图 -->
