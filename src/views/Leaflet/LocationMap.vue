@@ -51,14 +51,14 @@
             </div>
             <div class="layer-item">
               <label class="layer-label">
-                <input type="radio" value="dlg" v-model="activeBaseLayer" @change="switchBaseLayer">
-                TooMap 矢量底图
+                <input type="checkbox" v-model="showZj" @change="toggleZj">
+                (注记)
               </label>
             </div>
             <div class="layer-item">
               <label class="layer-label">
-                <input type="checkbox" v-model="showZj" @change="toggleZj">
-                TooMap 地名注记
+                <input type="radio" value="dlg" v-model="activeBaseLayer" @change="switchBaseLayer">
+                TooMap 矢量底图
               </label>
             </div>
           </div>
