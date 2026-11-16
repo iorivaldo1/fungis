@@ -151,30 +151,37 @@ const toggleFieldLabel = (col) => {
   }
 }
 
-// 模态框位置与尺寸初始设定：按视口自适应，默认占据约 90% 可视区域并居中
+// 模态框位置与尺寸初始设定：宽度按视口比例自适应，高度随表格内容自适应（避免大片空白）
 const getInitialLayout = () => {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const width = Math.min(Math.max(760, Math.round(vw * 0.9)), Math.max(360, vw - 20))
-  const height = Math.min(Math.max(420, Math.round(vh * 0.8)), Math.max(260, vh - 20))
   return {
     width,
-    height,
     x: Math.max(10, Math.round((vw - width) / 2)),
-    y: Math.max(10, Math.round((vh - height) / 2))
+    y: Math.max(10, Math.round(vh * 0.08))
   }
 }
 
 const pos = reactive(getInitialLayout())
+// 弹窗根元素引用（模板 ref="dialogRef"），用于测量实际高度与滚动定位
+const dialogRef = ref(null)
+// 用户手动拖拽缩放后的固定高度；null 表示高度随内容自适应
+const customHeight = ref(null)
+
+const measureHeight = () => dialogRef.value?.offsetHeight || 320
 
 // 视口尺寸变化时把弹窗重新收束到可视区域内，避免出现外层滚动条
 const clampToViewport = () => {
   const vw = window.innerWidth
   const vh = window.innerHeight
   pos.width = Math.min(pos.width, Math.max(360, vw - 20))
-  pos.height = Math.min(pos.height, Math.max(260, vh - 20))
+  if (customHeight.value) {
+    customHeight.value = Math.min(customHeight.value, Math.max(260, vh - 20))
+  }
+  const h = customHeight.value || measureHeight()
   pos.x = Math.max(0, Math.min(pos.x, Math.max(0, vw - pos.width)))
-  pos.y = Math.max(0, Math.min(pos.y, Math.max(0, vh - pos.height)))
+  pos.y = Math.max(0, Math.min(pos.y, Math.max(0, vh - h)))
 }
 
 onMounted(() => {
@@ -187,12 +194,15 @@ onBeforeUnmount(() => {
 })
 
 const modalStyle = computed(() => {
+  const heightStyle = customHeight.value ? `${customHeight.value}px` : 'auto'
+  // 最大化只改变宽度与位置，高度仍随内容自适应，避免底部出现大片空白
   if (isMaximized.value) {
     return {
       top: '10px',
       left: '10px',
       width: 'calc(100vw - 20px)',
-      height: 'calc(100vh - 20px)',
+      height: heightStyle,
+      maxHeight: 'calc(100vh - 20px)',
       transform: 'none'
     }
   }
@@ -201,7 +211,8 @@ const modalStyle = computed(() => {
     left: '0px',
     transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
     width: `${pos.width}px`,
-    height: `${pos.height}px`
+    height: heightStyle,
+    maxHeight: 'calc(100vh - 20px)'
   }
 })
 
@@ -286,10 +297,23 @@ const paginatedDisplayRows = computed(() => {
   return displayRows.value.slice(start, start + pageSize.value)
 })
 
+// 根据列数估算合适宽度（每列约 96px，加 # 列与内边距），并夹在视口范围内
+const computeAutoWidth = () => {
+  const vw = window.innerWidth
+  const cols = effectiveColumns.value.length || 3
+  const target = 120 + cols * 96
+  return Math.min(Math.max(560, target), Math.round(vw * 0.92), Math.max(360, vw - 20))
+}
+
 watch(() => props.visible, (newVal) => {
   if (newVal) {
     currentPage.value = 1
     searchQuery.value = ''
+    // 根据列数自适应弹窗宽度：列少时收窄避免大片空白，列多时放宽避免横向拖动条
+    pos.width = computeAutoWidth()
+    customHeight.value = null
+    pos.x = Math.max(10, Math.round((window.innerWidth - pos.width) / 2))
+    pos.y = Math.max(10, Math.round(window.innerHeight * 0.08))
   }
 })
 
@@ -322,8 +346,9 @@ const onDrag = (e) => {
   rafId = requestAnimationFrame(() => {
     const dx = e.clientX - dragStart.x
     const dy = e.clientY - dragStart.y
+    const h = customHeight.value || measureHeight()
     pos.x = Math.max(0, Math.min(window.innerWidth - pos.width, initialPos.x + dx))
-    pos.y = Math.max(0, Math.min(window.innerHeight - pos.height, initialPos.y + dy))
+    pos.y = Math.max(0, Math.min(window.innerHeight - h, initialPos.y + dy))
   })
 }
 
@@ -339,7 +364,7 @@ const startResize = (e) => {
   if (isMaximized.value) return
   resizing.value = true
   resizeStart = { x: e.clientX, y: e.clientY }
-  initialSize = { w: pos.width, h: pos.height }
+  initialSize = { w: pos.width, h: customHeight.value || measureHeight() }
 
   window.addEventListener('mousemove', onResize, { passive: true })
   window.addEventListener('mouseup', stopResize)
@@ -352,7 +377,7 @@ const onResize = (e) => {
     const dw = e.clientX - resizeStart.x
     const dh = e.clientY - resizeStart.y
     pos.width = Math.max(380, Math.min(window.innerWidth - pos.x - 10, initialSize.w + dw))
-    pos.height = Math.max(260, Math.min(window.innerHeight - pos.y - 10, initialSize.h + dh))
+    customHeight.value = Math.max(260, Math.min(window.innerHeight - pos.y - 10, initialSize.h + dh))
   })
 }
 
@@ -464,7 +489,8 @@ defineExpose({
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 2000;
+  z-index: 3000;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   border-radius: 12px;
@@ -600,6 +626,8 @@ defineExpose({
   align-items: center;
   gap: 3px;
   white-space: nowrap;
+  flex-shrink: 0;
+  min-width: max-content;
 }
 
 .shp-table-modal.dark .toggle-vis-btn.active {
@@ -653,13 +681,18 @@ defineExpose({
   color: #f8fafc;
 }
 
-/* Header */
+/* 统一 box-sizing，避免带 padding/border 的控件被挤出容器 */
+.modal-header *,
+.modal-footer * {
+  box-sizing: border-box;
+}
+
+/* Header：grid 两栏布局，操作区独占右侧一列，结构性避免重叠 */
 .modal-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 8px 12px;
   padding: 8px 12px;
   cursor: move;
   flex-shrink: 0;
@@ -671,8 +704,8 @@ defineExpose({
   gap: 8px;
   font-size: 14px;
   font-weight: 600;
-  flex: 1 1 220px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .title-text {
@@ -680,7 +713,6 @@ defineExpose({
   white-space: nowrap;
   text-overflow: ellipsis;
   min-width: 0;
-  max-width: 40vw;
 }
 
 .count-badge {
@@ -694,9 +726,14 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+/* 操作区所有子项不参与压缩，避免文字溢出压到隔壁控件 */
+.modal-actions > * {
   flex: 0 0 auto;
-  margin-left: auto;
-  min-width: 0;
+  max-width: 100%;
 }
 
 .search-input {
@@ -704,9 +741,8 @@ defineExpose({
   border-radius: 6px;
   font-size: 12px;
   outline: none;
-  width: 140px;
-  flex: 0 1 160px;
-  min-width: 80px;
+  width: 150px;
+  max-width: 32vw;
   box-sizing: border-box;
 }
 
@@ -728,9 +764,9 @@ defineExpose({
   font-size: 18px;
 }
 
-/* Body */
+/* Body：flex-basis 用 auto，使弹窗高度能按内容自然撑开 */
 .modal-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   position: relative;
@@ -763,7 +799,7 @@ defineExpose({
 }
 
 .table-container {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
@@ -795,7 +831,6 @@ defineExpose({
 
 .data-table {
   width: 100%;
-  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
   text-align: left;
