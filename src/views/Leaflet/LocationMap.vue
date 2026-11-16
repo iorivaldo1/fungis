@@ -57,8 +57,8 @@
             </div>
             <div class="layer-item">
               <label class="layer-label">
-                <input type="checkbox" v-model="showCia" @change="toggleCia">
-                天地图地名注记
+                <input type="checkbox" v-model="showZj" @change="toggleZj">
+                TooMap 地名注记
               </label>
             </div>
           </div>
@@ -149,7 +149,7 @@ const isLayerCollapsed = ref(true)
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const activeBaseLayer = ref('dom')
-const showCia = ref(true)
+const showZj = ref(true)
 
 let map = null
 let clickMarker = null
@@ -158,7 +158,7 @@ let idCounter = 1
 // 底图与专题图层实例
 let toomapDomLayer = null
 let toomapDlgLayer = null
-let ciaLayer = null
+let toomapZjLayer = null
 let yaRiverLayer = null
 let scPeakLayer = null
 
@@ -200,13 +200,13 @@ const switchBaseLayer = () => {
   }
 }
 
-// 切换天地图地名注记
-const toggleCia = () => {
-  if (!map || !ciaLayer) return
-  if (showCia.value) {
-    if (!map.hasLayer(ciaLayer)) map.addLayer(ciaLayer)
+// 切换 TooMap 地名注记
+const toggleZj = () => {
+  if (!map || !toomapZjLayer) return
+  if (showZj.value) {
+    if (!map.hasLayer(toomapZjLayer)) map.addLayer(toomapZjLayer)
   } else {
-    if (map.hasLayer(ciaLayer)) map.removeLayer(ciaLayer)
+    if (map.hasLayer(toomapZjLayer)) map.removeLayer(toomapZjLayer)
   }
 }
 
@@ -350,14 +350,14 @@ onMounted(() => {
     attribution: '四川省自然资源投资集团 / TooMap'
   })
 
-  // 4. 国家天地图经纬度版影像注记 (cia_c)
-  const tk = '73a87062ca36baaed0feebe7989f453a'
-  const ciaUrl = `https://t{s}.tianditu.gov.cn/cia_c/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cia&STYLE=default&TILEMATRIXSET=c&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
-  ciaLayer = L.tileLayer(ciaUrl, {
-    subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
+  // 4. TooMap 栅格地名注记瓦片 (newtianditudomdlg)，zIndex 保证注记始终压在底图之上
+  const toomapZjUrl = `https://www.scgis.net/services/newtianditudomdlg/wmts?service=wmts&request=gettile&version=1.0.0&layer=defaultLayer&style=default&tilematrixset=GetTileMatrix&tilematrix={z}&tilerow={y}&tilecol={x}&ak=${tooMapAK}`
+  toomapZjLayer = L.tileLayer(toomapZjUrl, {
     minZoom: 2,
     maxZoom: 17,
-    zoomOffset: 1
+    zoomOffset: 1,
+    zIndex: 5,
+    attribution: '四川省自然资源投资集团 / TooMap'
   }).addTo(map)
 
   // 初始视角：成都市，缩放级别 10
