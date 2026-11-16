@@ -63,6 +63,7 @@
           @focus-layer="handleShpFocusLayer" 
           @focus-feature="handleShpFocusFeature"
           @toggle-label-field="handleShpToggleLabelField"
+          @change-render-mode="handleShpRenderModeChange"
           @clear-all="handleShpClearAll" 
         />
 
@@ -382,7 +383,7 @@ const flyToDataSourceSafe = (ds) => {
 const handleShpAddLayer = async (layer) => {
   if (!viewer) return
   try {
-    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color)
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode)
     if (ds) {
       shpDataSourcesMap[layer.id] = ds
       ds.show = layer.visible !== false
@@ -390,6 +391,29 @@ const handleShpAddLayer = async (layer) => {
     }
   } catch (err) {
     console.error('Cesium 加载 SHP GeoJSON 失败:', err)
+  }
+}
+
+// 切换渲染模式后重建数据源，并按原有设置重新挂载注记字段
+const handleShpRenderModeChange = async (layer) => {
+  if (!viewer || !layer) return
+  const oldDs = shpDataSourcesMap[layer.id]
+  if (oldDs) {
+    viewer.dataSources.remove(oldDs)
+    delete shpDataSourcesMap[layer.id]
+  }
+  delete shpLabelEntitiesMap[layer.id]
+  try {
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode)
+    if (!ds) return
+    shpDataSourcesMap[layer.id] = ds
+    ds.show = layer.visible !== false
+    const labelField = shpLabelFieldMap[layer.id]
+    if (labelField && ds.show) {
+      shpLabelEntitiesMap[layer.id] = renderGeoJsonLabelsCesium(viewer, layer.geojson, labelField, '#ffffff', ds)
+    }
+  } catch (err) {
+    console.error('Cesium 切换渲染模式失败:', err)
   }
 }
 
@@ -401,6 +425,8 @@ const handleShpToggleLayer = (layer) => {
 }
 
 const shpLabelEntitiesMap = {}
+// 记录每个图层当前启用的注记字段，供渲染模式切换后重新挂载
+const shpLabelFieldMap = {}
 
 const handleShpToggleLabelField = ({ layer, field }) => {
   if (!viewer || !layer) return
@@ -410,8 +436,11 @@ const handleShpToggleLabelField = ({ layer, field }) => {
     delete shpLabelEntitiesMap[layer.id]
   }
   if (field) {
+    shpLabelFieldMap[layer.id] = field
     const entities = renderGeoJsonLabelsCesium(viewer, layer.geojson, field, '#ffffff', ds)
     shpLabelEntitiesMap[layer.id] = entities
+  } else {
+    delete shpLabelFieldMap[layer.id]
   }
 }
 
@@ -425,6 +454,7 @@ const handleShpDeleteLayer = (layer) => {
     viewer.dataSources.remove(ds)
     delete shpDataSourcesMap[layer.id]
   }
+  delete shpLabelFieldMap[layer.id]
 }
 
 const handleShpFocusLayer = (layer) => {
@@ -451,6 +481,7 @@ const handleShpClearAll = () => {
   })
   Object.keys(shpDataSourcesMap).forEach(key => delete shpDataSourcesMap[key])
   Object.keys(shpLabelEntitiesMap).forEach(key => delete shpLabelEntitiesMap[key])
+  Object.keys(shpLabelFieldMap).forEach(key => delete shpLabelFieldMap[key])
 }
 
 // JSON 图层渲染与交互处理

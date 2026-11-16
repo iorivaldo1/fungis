@@ -28,6 +28,7 @@
         @focus-layer="handleShpFocusLayer" 
         @focus-feature="handleShpFocusFeature"
         @toggle-label-field="handleShpToggleLabelField"
+        @change-render-mode="handleShpRenderModeChange"
         @clear-all="handleShpClearAll" 
       />
 
@@ -217,10 +218,24 @@ const shpLayersMap = {}
 
 const handleShpAddLayer = (layer) => {
   if (!map) return
-  const { overlays, boundsPoints } = renderGeoJsonToTianditu(map, layer.geojson, layer.color)
+  const { overlays, boundsPoints } = renderGeoJsonToTianditu(map, layer.geojson, layer.color, layer.renderMode)
   shpLayersMap[layer.id] = { overlays, boundsPoints }
   if (boundsPoints.length > 0) {
     map.setViewport(boundsPoints)
+  }
+}
+
+// 切换渲染模式后重建该图层的覆盖物，并保持原有的显示/隐藏状态
+const handleShpRenderModeChange = (layer) => {
+  if (!map || !layer) return
+  const existing = shpLayersMap[layer.id]
+  if (existing) {
+    existing.overlays.forEach(overlay => map.removeOverLay(overlay))
+  }
+  const { overlays, boundsPoints } = renderGeoJsonToTianditu(map, layer.geojson, layer.color, layer.renderMode)
+  shpLayersMap[layer.id] = { overlays, boundsPoints }
+  if (layer.visible === false) {
+    overlays.forEach(overlay => map.removeOverLay(overlay))
   }
 }
 

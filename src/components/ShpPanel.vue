@@ -69,6 +69,16 @@
               </div>
             </div>
             <div class="layer-actions">
+              <select 
+                class="render-mode-select"
+                v-model="layer.renderMode"
+                @change="handleRenderModeChange(layer)"
+                title="渲染模式：填充（统一颜色）/ 分类（逐面配色）/ 描边（只画边界）"
+              >
+                <option value="default">填充</option>
+                <option value="multicolor">分类</option>
+                <option value="outline">描边</option>
+              </select>
               <button 
                 class="layer-btn table-btn" 
                 :class="{ active: isTableVisible && activeTableLayer?.id === layer.id }"
@@ -115,7 +125,7 @@
 <script setup>
 import { ref, nextTick } from 'vue'
 import shp, { parseShp, parseDbf, combine } from 'shpjs'
-import { ensureWgs84GeoJson } from '@/utils/shpMapRenderer.js'
+import { ensureWgs84GeoJson, SHP_RENDER_MODES } from '@/utils/shpMapRenderer.js'
 import IconChevronDown from '@/components/icons/IconChevronDown.vue'
 import ShpAttributeTable from '@/components/ShpAttributeTable.vue'
 import ShpCrsModal from '@/components/ShpCrsModal.vue'
@@ -139,7 +149,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field'])
+const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field', 'change-render-mode'])
 
 const isCollapsed = ref(props.defaultCollapsed)
 const isLoading = ref(false)
@@ -354,6 +364,7 @@ const addParsedLayer = (name, geojson) => {
     featureCount: geojson.features ? geojson.features.length : 0,
     visible: !isPurePoint,
     color: getRandomColor(),
+    renderMode: SHP_RENDER_MODES.DEFAULT,
     geojson
   }
   layers.value.push(layer)
@@ -401,6 +412,11 @@ const handleFocusFeature = (feature) => {
 
 const handleToggleLabelField = (data) => {
   emit('toggle-label-field', data)
+}
+
+// 切换图层渲染模式（填充 / 分类配色 / 仅描边），由地图页重新渲染该图层
+const handleRenderModeChange = (layer) => {
+  emit('change-render-mode', layer)
 }
 
 const handleDelete = (layer) => {
@@ -703,6 +719,28 @@ defineExpose({
   padding: 2px 4px;
   border-radius: 4px;
   transition: background 0.2s;
+}
+
+.render-mode-select {
+  font-size: 11px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  background: #ffffff;
+  color: #1e293b;
+  cursor: pointer;
+  outline: none;
+}
+
+.shp-control-panel.dark .render-mode-select {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #f8fafc;
+}
+
+.shp-control-panel.dark .render-mode-select option {
+  background: #1f2937;
+  color: #f8fafc;
 }
 
 .layer-btn:hover {
