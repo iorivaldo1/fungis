@@ -109,7 +109,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, reactive } from 'vue'
+import { ref, computed, watch, reactive, nextTick, onMounted, onBeforeUnmount } from 'vue'
 
 const props = defineProps({
   visible: {
@@ -151,12 +151,39 @@ const toggleFieldLabel = (col) => {
   }
 }
 
-// 模态框位置与尺寸初始设定
-const pos = reactive({
-  x: Math.max(50, (window.innerWidth - 720) / 2),
-  y: Math.max(50, (window.innerHeight - 460) / 2),
-  width: 720,
-  height: 460
+// 模态框位置与尺寸初始设定：按视口自适应，默认占据约 90% 可视区域并居中
+const getInitialLayout = () => {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const width = Math.min(Math.max(760, Math.round(vw * 0.9)), Math.max(360, vw - 20))
+  const height = Math.min(Math.max(420, Math.round(vh * 0.8)), Math.max(260, vh - 20))
+  return {
+    width,
+    height,
+    x: Math.max(10, Math.round((vw - width) / 2)),
+    y: Math.max(10, Math.round((vh - height) / 2))
+  }
+}
+
+const pos = reactive(getInitialLayout())
+
+// 视口尺寸变化时把弹窗重新收束到可视区域内，避免出现外层滚动条
+const clampToViewport = () => {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  pos.width = Math.min(pos.width, Math.max(360, vw - 20))
+  pos.height = Math.min(pos.height, Math.max(260, vh - 20))
+  pos.x = Math.max(0, Math.min(pos.x, Math.max(0, vw - pos.width)))
+  pos.y = Math.max(0, Math.min(pos.y, Math.max(0, vh - pos.height)))
+}
+
+onMounted(() => {
+  window.addEventListener('resize', clampToViewport)
+  clampToViewport()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', clampToViewport)
 })
 
 const modalStyle = computed(() => {
@@ -631,7 +658,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
   cursor: move;
   flex-shrink: 0;
 }
@@ -642,24 +671,32 @@ defineExpose({
   gap: 8px;
   font-size: 14px;
   font-weight: 600;
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .title-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  max-width: 260px;
+  min-width: 0;
+  max-width: 40vw;
 }
 
 .count-badge {
   font-size: 12px;
   font-weight: normal;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .modal-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 0;
 }
 
 .search-input {
@@ -668,6 +705,9 @@ defineExpose({
   font-size: 12px;
   outline: none;
   width: 140px;
+  flex: 0 1 160px;
+  min-width: 80px;
+  box-sizing: border-box;
 }
 
 .action-btn {
@@ -675,6 +715,7 @@ defineExpose({
   border-radius: 4px;
   width: 24px;
   height: 24px;
+  flex-shrink: 0;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -690,6 +731,7 @@ defineExpose({
 /* Body */
 .modal-body {
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   position: relative;
   display: flex;
@@ -722,11 +764,38 @@ defineExpose({
 
 .table-container {
   flex: 1;
+  min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+}
+
+/* 细窄滚动条，尽量不遮挡表格内容 */
+.table-container::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.table-container::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-container::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 4px;
+}
+
+.table-container::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+.table-container::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .data-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
   text-align: left;
@@ -744,6 +813,7 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .label-toggle-btn {
@@ -772,9 +842,9 @@ defineExpose({
 
 .data-table th,
 .data-table td {
-  padding: 8px 12px;
+  padding: 6px 10px;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -787,7 +857,8 @@ defineExpose({
 }
 
 .col-num {
-  width: 40px;
+  width: 44px;
+  min-width: 44px;
   text-align: center;
 }
 
