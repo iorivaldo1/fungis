@@ -63,8 +63,7 @@
           @focus-layer="handleShpFocusLayer" 
           @focus-feature="handleShpFocusFeature"
           @toggle-label-field="handleShpToggleLabelField"
-          @change-render-mode="rebuildShpLayer"
-          @change-fill-opacity="rebuildShpLayer"
+          @change-layer-style="rebuildShpLayer"
           @clear-all="handleShpClearAll" 
         />
 
@@ -384,7 +383,7 @@ const flyToDataSourceSafe = (ds) => {
 const handleShpAddLayer = async (layer) => {
   if (!viewer) return
   try {
-    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.style)
     if (ds) {
       shpDataSourcesMap[layer.id] = ds
       ds.show = layer.visible !== false
@@ -409,7 +408,7 @@ const rebuildShpLayer = async (layer) => {
   }
   delete shpLabelEntitiesMap[layer.id]
   try {
-    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.style)
     if (!ds) return
     if (shpRenderTokens[layer.id] !== token) {
       viewer.dataSources.remove(ds)

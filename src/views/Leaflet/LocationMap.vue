@@ -79,8 +79,7 @@
         @focus-layer="handleShpFocusLayer" 
         @focus-feature="handleShpFocusFeature"
         @toggle-label-field="handleShpToggleLabelField" 
-        @change-render-mode="rebuildShpLayer"
-        @change-fill-opacity="rebuildShpLayer"
+        @change-layer-style="rebuildShpLayer"
         @clear-all="handleShpClearAll" 
       />
 
@@ -525,7 +524,7 @@ const handleShpAddLayer = (layer) => {
       shpPanelRef.value.locateFeature(layer, feature)
     }
   }
-  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode, layer.fillOpacity)
+  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.style)
   shpLayersMap[layer.id] = { layerGroup, bounds }
   if (bounds && bounds.isValid()) {
     map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 })
@@ -545,7 +544,7 @@ const rebuildShpLayer = (layer) => {
       shpPanelRef.value.locateFeature(layer, feature)
     }
   }
-  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode, layer.fillOpacity)
+  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.style)
   shpLayersMap[layer.id] = { layerGroup, bounds }
   if (!layerGroup) return
   if (layer.visible === false) {

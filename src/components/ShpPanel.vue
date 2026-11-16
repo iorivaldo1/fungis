@@ -61,6 +61,7 @@
                 v-model="layer.visible" 
                 @change="handleToggleVisible(layer)"
                 class="layer-checkbox"
+                title="显示/隐藏整个图层"
               />
               <span class="color-badge" :style="{ backgroundColor: layer.color }"></span>
               <div class="layer-text-info" :title="layer.name">
@@ -69,16 +70,6 @@
               </div>
             </div>
             <div class="layer-actions">
-              <select 
-                class="render-mode-select"
-                v-model="layer.renderMode"
-                @change="handleRenderModeChange(layer)"
-                title="渲染模式：填充（统一颜色）/ 分类（逐面配色）/ 描边（只画边界）"
-              >
-                <option value="default">填充</option>
-                <option value="multicolor">分类</option>
-                <option value="outline">描边</option>
-              </select>
               <button 
                 class="layer-btn table-btn" 
                 :class="{ active: isTableVisible && activeTableLayer?.id === layer.id }"
@@ -90,20 +81,78 @@
               <button class="layer-btn focus-btn" @click="handleFocus(layer)" title="定位到图层范围">🎯</button>
               <button class="layer-btn delete-btn" @click="handleDelete(layer)" title="删除图层">🗑️</button>
             </div>
-            <div class="fill-opacity-row" v-if="layer.supportsFill && layer.renderMode !== 'multicolor'">
-              <span class="opacity-label">面填充</span>
-              <input 
-                type="range"
-                class="opacity-slider"
-                min="0"
-                max="1"
-                step="0.05"
-                v-model.number="layer.fillOpacity"
-                title="面要素填充透明度：0% 仅保留边界，数值越大填充越实"
-                @input="handleFillOpacityInput(layer)"
-                @change="handleFillOpacityCommit(layer)"
-              />
-              <span class="opacity-value">{{ Math.round((layer.fillOpacity || 0) * 100) }}%</span>
+
+            <!-- 样式：面 / 边界 分别控制（开关 + 统一/随机配色 + 透明度） -->
+            <div class="layer-style-bar">
+              <!-- 第一行：面 -->
+              <div class="style-row">
+                <input
+                  type="checkbox"
+                  class="style-checkbox"
+                  v-model="layer.style.fill.show"
+                  :disabled="!layer.supportsFill"
+                  title="显示/隐藏面填充"
+                  @change="handleStyleCommit(layer)"
+                />
+                <span class="style-label">面</span>
+                <button
+                  class="color-mode-btn"
+                  :class="{ random: layer.style.fill.colorMode === SHP_COLOR_MODES.RANDOM }"
+                  :disabled="!layer.supportsFill"
+                  :title="layer.style.fill.colorMode === SHP_COLOR_MODES.RANDOM
+                    ? '当前：逐面随机配色，点击切换为统一颜色'
+                    : '当前：统一使用图层颜色，点击切换为逐面随机配色'"
+                  @click="toggleColorMode(layer, 'fill')"
+                >{{ layer.style.fill.colorMode === SHP_COLOR_MODES.RANDOM ? '随机' : '统一' }}</button>
+                <input
+                  type="range"
+                  class="opacity-slider"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  v-model.number="layer.style.fill.opacity"
+                  :disabled="!layer.supportsFill || !layer.style.fill.show"
+                  title="面填充透明度：0% 不填充，数值越大填充越实"
+                  @input="handleStyleInput(layer)"
+                  @change="handleStyleCommit(layer)"
+                />
+                <span class="opacity-value">{{ Math.round((layer.style.fill.opacity || 0) * 100) }}%</span>
+              </div>
+
+              <!-- 第二行：边界 -->
+              <div class="style-row">
+                <input
+                  type="checkbox"
+                  class="style-checkbox"
+                  v-model="layer.style.stroke.show"
+                  :disabled="!layer.supportsStroke"
+                  title="显示/隐藏边界线"
+                  @change="handleStyleCommit(layer)"
+                />
+                <span class="style-label">边界</span>
+                <button
+                  class="color-mode-btn"
+                  :class="{ random: layer.style.stroke.colorMode === SHP_COLOR_MODES.RANDOM }"
+                  :disabled="!layer.supportsStroke"
+                  :title="layer.style.stroke.colorMode === SHP_COLOR_MODES.RANDOM
+                    ? '当前：逐要素随机边界色，点击切换为统一颜色'
+                    : '当前：统一使用图层颜色，点击切换为逐要素随机边界色'"
+                  @click="toggleColorMode(layer, 'stroke')"
+                >{{ layer.style.stroke.colorMode === SHP_COLOR_MODES.RANDOM ? '随机' : '统一' }}</button>
+                <input
+                  type="range"
+                  class="opacity-slider"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  v-model.number="layer.style.stroke.opacity"
+                  :disabled="!layer.supportsStroke || !layer.style.stroke.show"
+                  title="边界线透明度：0% 不显示边界，数值越大边界越清晰"
+                  @input="handleStyleInput(layer)"
+                  @change="handleStyleCommit(layer)"
+                />
+                <span class="opacity-value">{{ Math.round((layer.style.stroke.opacity || 0) * 100) }}%</span>
+              </div>
             </div>
           </div>
 
@@ -140,7 +189,7 @@
 <script setup>
 import { ref, nextTick } from 'vue'
 import shp, { parseShp, parseDbf, combine } from 'shpjs'
-import { ensureWgs84GeoJson, SHP_RENDER_MODES, getDefaultFillOpacity } from '@/utils/shpMapRenderer.js'
+import { ensureWgs84GeoJson, getDefaultLayerStyle, SHP_COLOR_MODES } from '@/utils/shpMapRenderer.js'
 import IconChevronDown from '@/components/icons/IconChevronDown.vue'
 import ShpAttributeTable from '@/components/ShpAttributeTable.vue'
 import ShpCrsModal from '@/components/ShpCrsModal.vue'
@@ -164,7 +213,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field', 'change-render-mode', 'change-fill-opacity'])
+const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field', 'change-layer-style'])
 
 const isCollapsed = ref(props.defaultCollapsed)
 const isLoading = ref(false)
@@ -379,10 +428,10 @@ const addParsedLayer = (name, geojson) => {
     featureCount: geojson.features ? geojson.features.length : 0,
     visible: !isPurePoint,
     color: getRandomColor(),
-    renderMode: SHP_RENDER_MODES.DEFAULT,
-    // 仅含有面/线要素的图层才提供填充透明度调节
-    supportsFill: (geojson.features || []).some(f => f.geometry && (f.geometry.type.includes('Polygon') || f.geometry.type.includes('LineString'))),
-    fillOpacity: getDefaultFillOpacity(SHP_RENDER_MODES.DEFAULT),
+    style: getDefaultLayerStyle(),
+    // 仅含面要素的图层才能调节面填充；含面/线要素的图层才能调节边界
+    supportsFill: (geojson.features || []).some(f => f.geometry && f.geometry.type.includes('Polygon')),
+    supportsStroke: (geojson.features || []).some(f => f.geometry && (f.geometry.type.includes('Polygon') || f.geometry.type.includes('LineString'))),
     geojson
   }
   layers.value.push(layer)
@@ -432,27 +481,28 @@ const handleToggleLabelField = (data) => {
   emit('toggle-label-field', data)
 }
 
-// 切换图层渲染模式（填充 / 分类配色 / 仅描边），由地图页重新渲染该图层
-const handleRenderModeChange = (layer) => {
-  // 切换模式时把面透明度重置为该模式的默认值（描边 0%、填充 35%、分类 55%）
-  layer.fillOpacity = getDefaultFillOpacity(layer.renderMode)
-  clearTimeout(fillOpacityTimers[layer.id])
-  emit('change-render-mode', layer)
+// 切换统一颜色 / 逐要素随机颜色，由地图页重新渲染该图层
+const toggleColorMode = (layer, part) => {
+  const target = layer.style[part]
+  target.colorMode = target.colorMode === SHP_COLOR_MODES.RANDOM
+    ? SHP_COLOR_MODES.UNIFORM
+    : SHP_COLOR_MODES.RANDOM
+  handleStyleCommit(layer)
 }
 
-// 面透明度拖动：轻量节流后再通知地图页重绘，避免大图层逐帧重建卡顿
-const fillOpacityTimers = {}
-const handleFillOpacityInput = (layer) => {
-  clearTimeout(fillOpacityTimers[layer.id])
-  fillOpacityTimers[layer.id] = setTimeout(() => {
-    emit('change-fill-opacity', layer)
+// 透明度拖动：轻量节流后再通知地图页重绘，避免大图层逐帧重建卡顿
+const styleTimers = {}
+const handleStyleInput = (layer) => {
+  clearTimeout(styleTimers[layer.id])
+  styleTimers[layer.id] = setTimeout(() => {
+    emit('change-layer-style', layer)
   }, 120)
 }
 
-// 滑块松开时立即提交一次，保证最终值一定生效
-const handleFillOpacityCommit = (layer) => {
-  clearTimeout(fillOpacityTimers[layer.id])
-  emit('change-fill-opacity', layer)
+// 开关切换 / 滑块松开时立即提交一次，保证最终值一定生效
+const handleStyleCommit = (layer) => {
+  clearTimeout(styleTimers[layer.id])
+  emit('change-layer-style', layer)
 }
 
 const handleDelete = (layer) => {
@@ -758,21 +808,96 @@ defineExpose({
   transition: background 0.2s;
 }
 
-.fill-opacity-row {
+/* 样式区：面 / 边界 双行控制 */
+.layer-style-bar {
   flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.shp-control-panel.dark .layer-style-bar {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.style-row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.opacity-label {
-  font-size: 11px;
-  color: #64748b;
+.style-checkbox {
+  cursor: pointer;
   flex-shrink: 0;
+  margin: 0;
 }
 
-.shp-control-panel.dark .opacity-label {
-  color: rgba(255, 255, 255, 0.6);
+.style-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.style-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  flex-shrink: 0;
+  min-width: 26px;
+}
+
+.shp-control-panel.dark .style-label {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* 统一颜色 / 随机颜色 切换按钮 */
+.color-mode-btn {
+  flex-shrink: 0;
+  min-width: 38px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 4px;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.color-mode-btn.random {
+  border-color: rgba(168, 85, 247, 0.6);
+  background: rgba(168, 85, 247, 0.16);
+  color: #9333ea;
+}
+
+.color-mode-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.24);
+}
+
+.color-mode-btn.random:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.28);
+}
+
+.color-mode-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.shp-control-panel.dark .color-mode-btn {
+  border-color: rgba(96, 165, 250, 0.6);
+  background: rgba(96, 165, 250, 0.2);
+  color: #bfdbfe;
+}
+
+.shp-control-panel.dark .color-mode-btn.random {
+  border-color: rgba(192, 132, 252, 0.6);
+  background: rgba(192, 132, 252, 0.22);
+  color: #e9d5ff;
 }
 
 .opacity-value {
@@ -789,32 +914,15 @@ defineExpose({
 
 .opacity-slider {
   flex: 1;
-  min-width: 60px;
+  min-width: 36px;
   height: 4px;
   cursor: pointer;
   accent-color: #3b82f6;
 }
 
-.render-mode-select {
-  font-size: 11px;
-  padding: 1px 2px;
-  border-radius: 4px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background: #ffffff;
-  color: #1e293b;
-  cursor: pointer;
-  outline: none;
-}
-
-.shp-control-panel.dark .render-mode-select {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #f8fafc;
-}
-
-.shp-control-panel.dark .render-mode-select option {
-  background: #1f2937;
-  color: #f8fafc;
+.opacity-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .layer-btn:hover {

@@ -28,8 +28,7 @@
         @focus-layer="handleShpFocusLayer" 
         @focus-feature="handleShpFocusFeature"
         @toggle-label-field="handleShpToggleLabelField"
-        @change-render-mode="rebuildShpLayer"
-        @change-fill-opacity="rebuildShpLayer"
+        @change-layer-style="rebuildShpLayer"
         @clear-all="handleShpClearAll" 
       />
 
@@ -262,7 +261,7 @@ const shpLayersMap = {}
 
 const handleShpAddLayer = (layer) => {
   if (!map) return
-  const { overlays, boundsPoints } = renderGeoJsonToBaidu(map, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
+  const { overlays, boundsPoints } = renderGeoJsonToBaidu(map, layer.geojson, layer.color, layer.style)
   shpLayersMap[layer.id] = { overlays, boundsPoints }
   if (boundsPoints.length > 0) {
     map.setViewport(boundsPoints)
@@ -276,7 +275,7 @@ const rebuildShpLayer = (layer) => {
   if (existing) {
     existing.overlays.forEach(overlay => map.removeOverlay(overlay))
   }
-  const { overlays, boundsPoints } = renderGeoJsonToBaidu(map, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
+  const { overlays, boundsPoints } = renderGeoJsonToBaidu(map, layer.geojson, layer.color, layer.style)
   shpLayersMap[layer.id] = { overlays, boundsPoints }
   if (layer.visible === false) {
     overlays.forEach(overlay => map.removeOverlay(overlay))
