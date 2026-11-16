@@ -52,6 +52,26 @@ function getFeatureRenderColor(baseColor, featureIndex, renderMode) {
 }
 
 /**
+ * 获取各渲染模式的默认面填充透明度
+ * 仅描边默认不填充，分类配色更实一些，统一填充居中
+ */
+export function getDefaultFillOpacity(renderMode) {
+  if (renderMode === SHP_RENDER_MODES.OUTLINE) return 0
+  if (renderMode === SHP_RENDER_MODES.MULTICOLOR) return 0.55
+  return 0.35
+}
+
+/**
+ * 计算图层实际使用的面填充透明度：优先使用用户拖动设置的值，未设置时回退到模式默认值
+ */
+export function resolveFillOpacity(renderMode, fillOpacity) {
+  if (typeof fillOpacity === 'number' && !Number.isNaN(fillOpacity)) {
+    return Math.min(Math.max(fillOpacity, 0), 1)
+  }
+  return getDefaultFillOpacity(renderMode)
+}
+
+/**
  * 提取 PRJ 文本中的中央经线 (Central Meridian)
  */
 function extractCentralMeridian(prjStr) {
@@ -211,16 +231,17 @@ function createTiandituPointMarker(pt, color = '#3b82f6', size = 14, fillOpacity
  * @param {Object} rawGeojson GeoJSON 数据
  * @param {String} color 渲染颜色 HEX/RGB
  * @param {String} renderMode 渲染模式: default | multicolor | outline
+ * @param {Number} fillOpacity 面填充透明度（0-1），为空时按渲染模式取默认值
  * @returns {Object} { overlays: Array, boundsPoints: Array<T.LngLat> }
  */
-export function renderGeoJsonToTianditu(map, rawGeojson, color = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT) {
+export function renderGeoJsonToTianditu(map, rawGeojson, color = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT, fillOpacity = null) {
   const geojson = ensureWgs84GeoJson(rawGeojson)
   if (!map || !window.T || !geojson || !geojson.features) return { overlays: [], boundsPoints: [] }
 
   const overlays = []
   const boundsPoints = []
   const isOutlineOnly = renderMode === SHP_RENDER_MODES.OUTLINE
-  const isMultiColor = renderMode === SHP_RENDER_MODES.MULTICOLOR
+  const fillAlpha = resolveFillOpacity(renderMode, fillOpacity)
 
   const parseCoordsToLngLats = (coords) => {
     return coords.map(c => {
@@ -278,7 +299,7 @@ export function renderGeoJsonToTianditu(map, rawGeojson, color = '#3b82f6', rend
         weight: isOutlineOnly ? 3 : 2,
         opacity: 1,
         fillColor: featureColor,
-        fillOpacity: isOutlineOnly ? 0 : (isMultiColor ? 0.55 : 0.35)
+        fillOpacity: fillAlpha
       })
       map.addOverLay(polygon)
       overlays.push(polygon)
@@ -290,7 +311,7 @@ export function renderGeoJsonToTianditu(map, rawGeojson, color = '#3b82f6', rend
           weight: isOutlineOnly ? 3 : 2,
           opacity: 1,
           fillColor: featureColor,
-          fillOpacity: isOutlineOnly ? 0 : (isMultiColor ? 0.55 : 0.35)
+          fillOpacity: fillAlpha
         })
         map.addOverLay(polygon)
         overlays.push(polygon)
@@ -307,9 +328,10 @@ export function renderGeoJsonToTianditu(map, rawGeojson, color = '#3b82f6', rend
  * @param {Object} rawGeojson GeoJSON 数据 (WGS84)
  * @param {String} color 渲染颜色 HEX/RGB
  * @param {String} renderMode 渲染模式: default | multicolor | outline
+ * @param {Number} fillOpacity 面填充透明度（0-1），为空时按渲染模式取默认值
  * @returns {Object} { overlays: Array, boundsPoints: Array<BMap.Point> }
  */
-export function renderGeoJsonToBaidu(map, rawGeojson, color = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT) {
+export function renderGeoJsonToBaidu(map, rawGeojson, color = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT, fillOpacity = null) {
   const geojson = ensureWgs84GeoJson(rawGeojson)
   if (!map || !geojson || !geojson.features) return { overlays: [], boundsPoints: [] }
   const BMap = window.BMap || window.BMapGL
@@ -318,7 +340,7 @@ export function renderGeoJsonToBaidu(map, rawGeojson, color = '#3b82f6', renderM
   const overlays = []
   const boundsPoints = []
   const isOutlineOnly = renderMode === SHP_RENDER_MODES.OUTLINE
-  const isMultiColor = renderMode === SHP_RENDER_MODES.MULTICOLOR
+  const fillAlpha = resolveFillOpacity(renderMode, fillOpacity)
 
   const convertWgsToBdPoint = (lng, lat) => {
     const gcj = wgs84ToGcj02(lng, lat)
@@ -378,7 +400,7 @@ export function renderGeoJsonToBaidu(map, rawGeojson, color = '#3b82f6', renderM
         strokeWeight: isOutlineOnly ? 3 : 2,
         strokeOpacity: 1,
         fillColor: featureColor,
-        fillOpacity: isOutlineOnly ? 0 : (isMultiColor ? 0.55 : 0.35)
+        fillOpacity: fillAlpha
       })
       map.addOverlay(polygon)
       overlays.push(polygon)
@@ -390,7 +412,7 @@ export function renderGeoJsonToBaidu(map, rawGeojson, color = '#3b82f6', renderM
           strokeWeight: isOutlineOnly ? 3 : 2,
           strokeOpacity: 1,
           fillColor: featureColor,
-          fillOpacity: isOutlineOnly ? 0 : (isMultiColor ? 0.55 : 0.35)
+          fillOpacity: fillAlpha
         })
         map.addOverlay(polygon)
         overlays.push(polygon)
@@ -984,20 +1006,26 @@ export function clearGeoJsonLabelsCesium(viewer, dataSource = null, labelEntitie
 /**
  * 在「仅描边」模式下为单个要素创建贴地边界线
  * Cesium 的贴地多边形不支持 outline 描边，改用贴地 Polyline 逐环绘制边界
+ * 填充透明度大于 0 时，额外补充贴地面实体
  */
-function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureIndex) {
+function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureIndex, fillAlpha = 0) {
   const geometry = feature.geometry
   if (!geometry) return
   const type = geometry.type
   const coordinates = geometry.coordinates || []
 
   const rings = []
+  const parts = []
   const points = []
 
   if (type === 'Polygon') {
     rings.push(...coordinates)
+    parts.push(coordinates)
   } else if (type === 'MultiPolygon') {
-    coordinates.forEach(polyCoords => rings.push(...polyCoords))
+    coordinates.forEach(polyCoords => {
+      rings.push(...polyCoords)
+      parts.push(polyCoords)
+    })
   } else if (type === 'LineString') {
     rings.push(coordinates)
   } else if (type === 'MultiLineString') {
@@ -1007,6 +1035,8 @@ function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureInd
   } else if (type === 'MultiPoint') {
     points.push(...coordinates)
   }
+
+  const toCartesians = (ring) => ring.map(c => Cesium.Cartesian3.fromDegrees(c[0], c[1]))
 
   // 只有第一个实体挂载属性，保证属性表/注记仍能按要素取到字段值
   let propertyOwnerAdded = false
@@ -1021,7 +1051,7 @@ function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureInd
 
   rings.forEach((ring, ringIndex) => {
     if (!Array.isArray(ring) || ring.length < 2) return
-    const positions = ring.map(c => Cesium.Cartesian3.fromDegrees(c[0], c[1]))
+    const positions = toCartesians(ring)
     const first = ring[0]
     const last = ring[ring.length - 1]
     if (first[0] !== last[0] || first[1] !== last[1]) {
@@ -1036,6 +1066,22 @@ function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureInd
       }
     }, `ring_${ringIndex}`)
   })
+
+  // 用户抬高填充透明度时，补齐贴地面（外环填充 + 内环抠洞）
+  if (fillAlpha > 0) {
+    parts.forEach((part, partIndex) => {
+      const outer = part[0]
+      if (!Array.isArray(outer) || outer.length < 3) return
+      const holes = part.slice(1).map(hole => new Cesium.PolygonHierarchy(toCartesians(hole)))
+      appendEntity({
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(toCartesians(outer), holes),
+          material: outlineColor.withAlpha(fillAlpha),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+        }
+      }, `fill_${partIndex}`)
+    })
+  }
 
   points.forEach((c, pointIndex) => {
     appendEntity({
@@ -1057,23 +1103,25 @@ function addFeatureOutlineEntities(dataSource, feature, outlineColor, featureInd
  * @param {Object} rawGeojson
  * @param {String} colorCss
  * @param {String} renderMode 渲染模式: default | multicolor | outline
+ * @param {Number} fillOpacity 面填充透明度（0-1），为空时按渲染模式取默认值
  * @returns {Promise<Cesium.DataSource>}
  */
-export async function renderGeoJsonToCesium(viewer, rawGeojson, colorCss = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT) {
+export async function renderGeoJsonToCesium(viewer, rawGeojson, colorCss = '#3b82f6', renderMode = SHP_RENDER_MODES.DEFAULT, fillOpacity = null) {
   const geojson = ensureWgs84GeoJson(rawGeojson)
   if (!viewer || !geojson) return null
 
   const isMultiColor = renderMode === SHP_RENDER_MODES.MULTICOLOR
   const isOutlineOnly = renderMode === SHP_RENDER_MODES.OUTLINE
   const baseColor = Cesium.Color.fromCssColorString(colorCss)
+  const fillAlpha = resolveFillOpacity(renderMode, fillOpacity)
 
-  // 仅描边模式：逐环绘制贴地边界线，面内不填充
+  // 仅描边模式：逐环绘制贴地边界线，面内填充透明度由用户滑块控制
   if (isOutlineOnly) {
     const outlineSource = new Cesium.CustomDataSource('shp_outline_' + Date.now())
     ;(geojson.features || []).forEach((feature, featureIndex) => {
       if (!feature.geometry) return
       const featureColor = Cesium.Color.fromCssColorString(getFeatureRenderColor(colorCss, featureIndex, renderMode))
-      addFeatureOutlineEntities(outlineSource, feature, featureColor, featureIndex)
+      addFeatureOutlineEntities(outlineSource, feature, featureColor, featureIndex, fillAlpha)
     })
     viewer.dataSources.add(outlineSource)
     return outlineSource
@@ -1081,7 +1129,7 @@ export async function renderGeoJsonToCesium(viewer, rawGeojson, colorCss = '#3b8
 
   const dataSource = await Cesium.GeoJsonDataSource.load(geojson, {
     stroke: baseColor,
-    fill: baseColor.withAlpha(isMultiColor ? 0.55 : 0.35),
+    fill: baseColor.withAlpha(fillAlpha),
     strokeWidth: 3,
     markerColor: baseColor,
     clampToGround: true
@@ -1105,7 +1153,7 @@ export async function renderGeoJsonToCesium(viewer, rawGeojson, colorCss = '#3b8
       entity.billboard = undefined
     }
     if (entity.polygon) {
-      entity.polygon.material = featureColor.withAlpha(isMultiColor ? 0.55 : 0.35)
+      entity.polygon.material = featureColor.withAlpha(fillAlpha)
     }
     if (entity.polyline) {
       entity.polyline.material = featureColor.withAlpha(0.9)
@@ -1141,14 +1189,16 @@ export async function renderGeoJsonToCesium(viewer, rawGeojson, colorCss = '#3b8
  * @param {String} color 渲染颜色
  * @param {Function} onFeatureClick 要素点击回调
  * @param {String} renderMode 渲染模式: default | multicolor | outline
+ * @param {Number} fillOpacity 面填充透明度（0-1），为空时按渲染模式取默认值
  * @returns {Object} { layerGroup, bounds }
  */
-export function renderGeoJsonToLeaflet(map, rawGeojson, color = '#3b82f6', onFeatureClick = null, renderMode = SHP_RENDER_MODES.DEFAULT) {
+export function renderGeoJsonToLeaflet(map, rawGeojson, color = '#3b82f6', onFeatureClick = null, renderMode = SHP_RENDER_MODES.DEFAULT, fillOpacity = null) {
   const geojson = ensureWgs84GeoJson(rawGeojson)
   if (!map || !geojson || !geojson.features) return { layerGroup: null, bounds: null }
 
   const isOutlineOnly = renderMode === SHP_RENDER_MODES.OUTLINE
   const isMultiColor = renderMode === SHP_RENDER_MODES.MULTICOLOR
+  const fillAlpha = resolveFillOpacity(renderMode, fillOpacity)
 
   // 预先建立「要素 -> 序号」映射，供分类配色按顺序取色
   const featureIndexMap = new Map()
@@ -1178,7 +1228,7 @@ export function renderGeoJsonToLeaflet(map, rawGeojson, color = '#3b82f6', onFea
           weight: 3,
           opacity: 1,
           fillColor: featureColor,
-          fillOpacity: 0
+          fillOpacity: fillAlpha
         }
       }
       if (isMultiColor) {
@@ -1187,7 +1237,7 @@ export function renderGeoJsonToLeaflet(map, rawGeojson, color = '#3b82f6', onFea
           weight: 2,
           opacity: 1,
           fillColor: featureColor,
-          fillOpacity: 0.55
+          fillOpacity: fillAlpha
         }
       }
       return {
@@ -1195,7 +1245,7 @@ export function renderGeoJsonToLeaflet(map, rawGeojson, color = '#3b82f6', onFea
         weight: 3,
         opacity: 0.9,
         fillColor: featureColor,
-        fillOpacity: 0.35
+        fillOpacity: fillAlpha
       }
     },
     pointToLayer: (feature, latlng) => {

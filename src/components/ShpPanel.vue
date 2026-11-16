@@ -90,6 +90,21 @@
               <button class="layer-btn focus-btn" @click="handleFocus(layer)" title="定位到图层范围">🎯</button>
               <button class="layer-btn delete-btn" @click="handleDelete(layer)" title="删除图层">🗑️</button>
             </div>
+            <div class="fill-opacity-row" v-if="layer.supportsFill && layer.renderMode !== 'multicolor'">
+              <span class="opacity-label">面填充</span>
+              <input 
+                type="range"
+                class="opacity-slider"
+                min="0"
+                max="1"
+                step="0.05"
+                v-model.number="layer.fillOpacity"
+                title="面要素填充透明度：0% 仅保留边界，数值越大填充越实"
+                @input="handleFillOpacityInput(layer)"
+                @change="handleFillOpacityCommit(layer)"
+              />
+              <span class="opacity-value">{{ Math.round((layer.fillOpacity || 0) * 100) }}%</span>
+            </div>
           </div>
 
           <div class="shp-global-actions">
@@ -125,7 +140,7 @@
 <script setup>
 import { ref, nextTick } from 'vue'
 import shp, { parseShp, parseDbf, combine } from 'shpjs'
-import { ensureWgs84GeoJson, SHP_RENDER_MODES } from '@/utils/shpMapRenderer.js'
+import { ensureWgs84GeoJson, SHP_RENDER_MODES, getDefaultFillOpacity } from '@/utils/shpMapRenderer.js'
 import IconChevronDown from '@/components/icons/IconChevronDown.vue'
 import ShpAttributeTable from '@/components/ShpAttributeTable.vue'
 import ShpCrsModal from '@/components/ShpCrsModal.vue'
@@ -149,7 +164,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field', 'change-render-mode'])
+const emit = defineEmits(['add-layer', 'toggle-layer', 'delete-layer', 'focus-layer', 'clear-all', 'focus-feature', 'toggle-label-field', 'change-render-mode', 'change-fill-opacity'])
 
 const isCollapsed = ref(props.defaultCollapsed)
 const isLoading = ref(false)
@@ -365,6 +380,9 @@ const addParsedLayer = (name, geojson) => {
     visible: !isPurePoint,
     color: getRandomColor(),
     renderMode: SHP_RENDER_MODES.DEFAULT,
+    // 仅含有面/线要素的图层才提供填充透明度调节
+    supportsFill: (geojson.features || []).some(f => f.geometry && (f.geometry.type.includes('Polygon') || f.geometry.type.includes('LineString'))),
+    fillOpacity: getDefaultFillOpacity(SHP_RENDER_MODES.DEFAULT),
     geojson
   }
   layers.value.push(layer)
@@ -416,7 +434,25 @@ const handleToggleLabelField = (data) => {
 
 // 切换图层渲染模式（填充 / 分类配色 / 仅描边），由地图页重新渲染该图层
 const handleRenderModeChange = (layer) => {
+  // 切换模式时把面透明度重置为该模式的默认值（描边 0%、填充 35%、分类 55%）
+  layer.fillOpacity = getDefaultFillOpacity(layer.renderMode)
+  clearTimeout(fillOpacityTimers[layer.id])
   emit('change-render-mode', layer)
+}
+
+// 面透明度拖动：轻量节流后再通知地图页重绘，避免大图层逐帧重建卡顿
+const fillOpacityTimers = {}
+const handleFillOpacityInput = (layer) => {
+  clearTimeout(fillOpacityTimers[layer.id])
+  fillOpacityTimers[layer.id] = setTimeout(() => {
+    emit('change-fill-opacity', layer)
+  }, 120)
+}
+
+// 滑块松开时立即提交一次，保证最终值一定生效
+const handleFillOpacityCommit = (layer) => {
+  clearTimeout(fillOpacityTimers[layer.id])
+  emit('change-fill-opacity', layer)
 }
 
 const handleDelete = (layer) => {
@@ -660,6 +696,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   padding: 6px 0;
   gap: 8px;
 }
@@ -719,6 +756,43 @@ defineExpose({
   padding: 2px 4px;
   border-radius: 4px;
   transition: background 0.2s;
+}
+
+.fill-opacity-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opacity-label {
+  font-size: 11px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.shp-control-panel.dark .opacity-label {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.opacity-value {
+  font-size: 11px;
+  color: #475569;
+  min-width: 32px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.shp-control-panel.dark .opacity-value {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.opacity-slider {
+  flex: 1;
+  min-width: 60px;
+  height: 4px;
+  cursor: pointer;
+  accent-color: #3b82f6;
 }
 
 .render-mode-select {

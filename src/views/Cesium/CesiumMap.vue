@@ -63,7 +63,8 @@
           @focus-layer="handleShpFocusLayer" 
           @focus-feature="handleShpFocusFeature"
           @toggle-label-field="handleShpToggleLabelField"
-          @change-render-mode="handleShpRenderModeChange"
+          @change-render-mode="rebuildShpLayer"
+          @change-fill-opacity="rebuildShpLayer"
           @clear-all="handleShpClearAll" 
         />
 
@@ -383,7 +384,7 @@ const flyToDataSourceSafe = (ds) => {
 const handleShpAddLayer = async (layer) => {
   if (!viewer) return
   try {
-    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode)
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
     if (ds) {
       shpDataSourcesMap[layer.id] = ds
       ds.show = layer.visible !== false
@@ -394,9 +395,13 @@ const handleShpAddLayer = async (layer) => {
   }
 }
 
-// 切换渲染模式后重建数据源，并按原有设置重新挂载注记字段
-const handleShpRenderModeChange = async (layer) => {
+// 重建数据源（切换渲染模式 / 调节面填充透明度），并按原有设置重新挂载注记字段
+// 滑块拖动会连续触发，用 token 丢弃过期的异步结果，避免旧数据源覆盖新数据源
+const shpRenderTokens = {}
+const rebuildShpLayer = async (layer) => {
   if (!viewer || !layer) return
+  const token = (shpRenderTokens[layer.id] || 0) + 1
+  shpRenderTokens[layer.id] = token
   const oldDs = shpDataSourcesMap[layer.id]
   if (oldDs) {
     viewer.dataSources.remove(oldDs)
@@ -404,8 +409,12 @@ const handleShpRenderModeChange = async (layer) => {
   }
   delete shpLabelEntitiesMap[layer.id]
   try {
-    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode)
+    const ds = await renderGeoJsonToCesium(viewer, layer.geojson, layer.color, layer.renderMode, layer.fillOpacity)
     if (!ds) return
+    if (shpRenderTokens[layer.id] !== token) {
+      viewer.dataSources.remove(ds)
+      return
+    }
     shpDataSourcesMap[layer.id] = ds
     ds.show = layer.visible !== false
     const labelField = shpLabelFieldMap[layer.id]
@@ -413,7 +422,7 @@ const handleShpRenderModeChange = async (layer) => {
       shpLabelEntitiesMap[layer.id] = renderGeoJsonLabelsCesium(viewer, layer.geojson, labelField, '#ffffff', ds)
     }
   } catch (err) {
-    console.error('Cesium 切换渲染模式失败:', err)
+    console.error('Cesium 重建 SHP 图层失败:', err)
   }
 }
 

@@ -79,7 +79,8 @@
         @focus-layer="handleShpFocusLayer" 
         @focus-feature="handleShpFocusFeature"
         @toggle-label-field="handleShpToggleLabelField" 
-        @change-render-mode="handleShpRenderModeChange"
+        @change-render-mode="rebuildShpLayer"
+        @change-fill-opacity="rebuildShpLayer"
         @clear-all="handleShpClearAll" 
       />
 
@@ -524,15 +525,15 @@ const handleShpAddLayer = (layer) => {
       shpPanelRef.value.locateFeature(layer, feature)
     }
   }
-  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode)
+  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode, layer.fillOpacity)
   shpLayersMap[layer.id] = { layerGroup, bounds }
   if (bounds && bounds.isValid()) {
     map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 })
   }
 }
 
-// 切换渲染模式后重建该图层的 GeoJSON 图层，并保持原有的显示/隐藏状态
-const handleShpRenderModeChange = (layer) => {
+// 重建图层 GeoJSON 图层（切换渲染模式 / 调节面填充透明度），并保持原有的显示/隐藏状态
+const rebuildShpLayer = (layer) => {
   if (!map || !layer) return
   const existing = shpLayersMap[layer.id]
   if (existing && existing.layerGroup && map.hasLayer(existing.layerGroup)) {
@@ -544,7 +545,7 @@ const handleShpRenderModeChange = (layer) => {
       shpPanelRef.value.locateFeature(layer, feature)
     }
   }
-  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode)
+  const { layerGroup, bounds } = renderGeoJsonToLeaflet(map, layer.geojson, layer.color, onFeatureClick, layer.renderMode, layer.fillOpacity)
   shpLayersMap[layer.id] = { layerGroup, bounds }
   if (!layerGroup) return
   if (layer.visible === false) {
