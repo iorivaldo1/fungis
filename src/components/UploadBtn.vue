@@ -408,23 +408,83 @@ const handleFileChange = async (event) => {
 
 const focusOnPhotos = (m, currentMapType, photos) => {
   if (!m || !photos || photos.length === 0) return
-  const first = photos[0]
+
+  // 计算所有照片点的外包围盒 (BBOX)
+  let minLng = Infinity
+  let maxLng = -Infinity
+  let minLat = Infinity
+  let maxLat = -Infinity
+  let minDisplayLng = Infinity
+  let maxDisplayLng = -Infinity
+  let minDisplayLat = Infinity
+  let maxDisplayLat = -Infinity
+
+  photos.forEach((p) => {
+    const lng = Number(p.longitude)
+    const lat = Number(p.latitude)
+    if (!isNaN(lng) && !isNaN(lat)) {
+      if (lng < minLng) minLng = lng
+      if (lng > maxLng) maxLng = lng
+      if (lat < minLat) minLat = lat
+      if (lat > maxLat) maxLat = lat
+    }
+
+    const dlng = Number(p.displayLng ?? p.longitude)
+    const dlat = Number(p.displayLat ?? p.latitude)
+    if (!isNaN(dlng) && !isNaN(dlat)) {
+      if (dlng < minDisplayLng) minDisplayLng = dlng
+      if (dlng > maxDisplayLng) maxDisplayLng = dlng
+      if (dlat < minDisplayLat) minDisplayLat = dlat
+      if (dlat > maxDisplayLat) maxDisplayLat = dlat
+    }
+  })
+
+  if (minLng === Infinity || minLat === Infinity) return
 
   if (currentMapType === 'cesium') {
-    m.camera.setView({
-      destination: Cesium.Cartesian3.fromDegrees(first.longitude, first.latitude, 9400)
+    const spanLng = maxLng - minLng
+    const spanLat = maxLat - minLat
+    const isSingle = spanLng < 0.0001 && spanLat < 0.0001
+
+    // 单点时给约 600m 的缓冲范围，多点时两边留出 25% 的视口边距
+    const padLng = isSingle ? 0.006 : Math.max(spanLng * 0.25, 0.003)
+    const padLat = isSingle ? 0.006 : Math.max(spanLat * 0.25, 0.003)
+
+    const rect = Cesium.Rectangle.fromDegrees(
+      minLng - padLng,
+      minLat - padLat,
+      maxLng + padLng,
+      maxLat + padLat
+    )
+
+    m.camera.flyTo({
+      destination: rect,
+      duration: 1.2
     })
   } else if (currentMapType === 'leaflet') {
     if (leafletLayerGroup && leafletLayerGroup.getLayers().length > 0) {
-      m.fitBounds(leafletLayerGroup.getBounds().pad(0.3))
+      m.fitBounds(leafletLayerGroup.getBounds().pad(0.25), { maxZoom: 16 })
     } else {
-      m.setView([first.latitude, first.longitude], 14)
+      const bounds = L.latLngBounds([[minLat, minLng], [maxLat, maxLng]])
+      m.fitBounds(bounds.pad(0.25), { maxZoom: 16 })
     }
   } else if (currentMapType === 'baidu') {
     const BMap = window.BMap || window.BMapGL
-    m.centerAndZoom(new BMap.Point(first.displayLng, first.displayLat), 14)
+    if (photos.length === 1 || (minDisplayLng === maxDisplayLng && minDisplayLat === maxDisplayLat)) {
+      m.centerAndZoom(new BMap.Point(minDisplayLng, minDisplayLat), 15)
+    } else {
+      const bPoints = photos.map(p => new BMap.Point(p.displayLng, p.displayLat))
+      const view = m.getViewport(bPoints, { margins: [40, 40, 40, 40] })
+      m.centerAndZoom(view.center, view.zoom)
+    }
   } else if (currentMapType === 'tianditu') {
-    m.centerAndZoom(new window.T.LngLat(first.longitude, first.latitude), 14)
+    if (photos.length === 1 || (minLng === maxLng && minLat === maxLat)) {
+      m.centerAndZoom(new window.T.LngLat(minLng, minLat), 15)
+    } else {
+      const tPoints = photos.map(p => new window.T.LngLat(p.longitude, p.latitude))
+      const view = m.getViewport(tPoints)
+      m.centerAndZoom(view.center, view.zoom)
+    }
   }
 }
 
