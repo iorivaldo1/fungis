@@ -303,37 +303,37 @@ const handleFileChange = async (event) => {
         if (m) {
           if (currentMapType === 'cesium') {
             cesiumEntityIds.push(photoId)
-            const positions = [Cesium.Cartographic.fromDegrees(jd, wd)]
-            Cesium.sampleTerrainMostDetailed(m.terrainProvider, positions)
-              .then((updated) => {
-                const h = updated[0]?.height ?? 0
-                m.entities.add({
-                  id: photoId,
-                  position: Cesium.Cartesian3.fromDegrees(jd, wd, h),
-                  point: {
-                    color: Cesium.Color.FIREBRICK,
-                    pixelSize: 8,
-                    outlineColor: Cesium.Color.DARKSLATEGREY,
-                    outlineWidth: 3,
-                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                    disableDepthTestDistance: Number.POSITIVE_INFINITY
-                  }
-                })
+            const carto = Cesium.Cartographic.fromDegrees(jd, wd)
+            // 优先获取当前地球表面实时高度，避免高度为 0 米与真实地形产生巨大高差
+            const globeHeight = m.scene?.globe?.getHeight(carto) ?? 0
+
+            const addPhotoPoint = (h) => {
+              m.entities.add({
+                id: photoId,
+                position: Cesium.Cartesian3.fromDegrees(jd, wd, h),
+                point: {
+                  color: Cesium.Color.FIREBRICK,
+                  pixelSize: 8,
+                  outlineColor: Cesium.Color.DARKSLATEGREY,
+                  outlineWidth: 3,
+                  heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+                }
               })
-              .catch(() => {
-                m.entities.add({
-                  id: photoId,
-                  position: Cesium.Cartesian3.fromDegrees(jd, wd, 0),
-                  point: {
-                    color: Cesium.Color.FIREBRICK,
-                    pixelSize: 8,
-                    outlineColor: Cesium.Color.DARKSLATEGREY,
-                    outlineWidth: 3,
-                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                    disableDepthTestDistance: Number.POSITIVE_INFINITY
-                  }
+            }
+
+            const terrainProvider = m.terrainProvider || m.scene?.terrainProvider
+            if (terrainProvider && typeof terrainProvider.availability !== 'undefined') {
+              Cesium.sampleTerrainMostDetailed(terrainProvider, [carto])
+                .then((updated) => {
+                  const h = updated[0]?.height ?? globeHeight
+                  addPhotoPoint(h)
                 })
-              })
+                .catch(() => {
+                  addPhotoPoint(globeHeight)
+                })
+            } else {
+              addPhotoPoint(globeHeight)
+            }
           } else if (currentMapType === 'leaflet') {
             if (!leafletLayerGroup) {
               leafletLayerGroup = L.featureGroup().addTo(m)
