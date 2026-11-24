@@ -64,7 +64,8 @@ function preventPbfSpaFallbackPlugin() {
               cleanPath.startsWith('/tiles_base') ||
               cleanPath.startsWith('/tiles_toomap') ||
               cleanPath.startsWith('/toomap_fonts') ||
-              cleanPath.startsWith('/tiles_sichuan')
+              cleanPath.startsWith('/tiles_sichuan') ||
+              cleanPath.startsWith('/get_geo_pg')
             ) {
               return next()
             }

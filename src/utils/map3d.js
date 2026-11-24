@@ -1,17 +1,12 @@
 /**
  * 移动端 3D（MapLibre GL）瓦片源配置
  *
- * 设计目标：本地静态瓦片目录与线上 Martin 服务共用同一份前端代码，
- *          差异只通过 .env 里的 VITE_TILES_3D 一个变量表达。
+ * 静态底图与建筑编辑层使用不同数据源：
+ *   - 底图瓦片模板由 VITE_TILES_3D 配置，本地默认走 /tiles_toomap/；
+ *   - 建筑编辑层固定走 /get_geo_pg/building/tiles/ 动态 MVT 接口。
  *
- *   .env.development  VITE_TILES_3D=/tiles_toomap/{z}/{x}/{y}.pbf
- *                     → http://localhost:3000/tiles_toomap/... → vite proxy → 本地 nginx 8088
- *                     （本地 nginx: /tiles_toomap/ → D:/TOOMAP_DATA/tiles/）
- *   .env.production   VITE_TILES_3D=/tiles_mb/toomap/{z}/{x}/{y}.pbf
- *                     → https://www.fungis.site/tiles_mb/... → nginx 反代 → Martin
- *
- * 注意：不要用 Martin 的 TileJSON 端点（source.url）作为矢量源，
- *      本地没有 Martin 时该路径不可用，会导致两套代码。
+ * 不要用 TileJSON 端点（source.url）作为矢量源，
+ * 也不要让建筑编辑层误用静态底图 Source，否则编辑后的高度和层数无法即时生效。
  */
 
 // env 缺失时的兜底：指向本地 nginx 的 toomap 静态目录
@@ -53,7 +48,7 @@ export function buildTile3dUrl(z, x, y) {
 
 /**
  * 返回当前 3D 瓦片源的解析结果，初始化地图时打一条日志，
- * 出问题时能立刻看出用的是静态目录还是 Martin。
+ * 出问题时能立刻看出静态底图与动态建筑接口各自指向哪里。
  */
 export function describeTile3dSource() {
   // 通过路径前缀判断后端类型，排查时能快速分辨是不是指错了数据目录
@@ -68,6 +63,7 @@ export function describeTile3dSource() {
     backend,
     template: TILE_3D_TEMPLATE,
     url: TILE_3D_URL,
+    dynamicBuildingUrl: DYNAMIC_BUILDING_URL,
     minzoom: TILE_3D_MINZOOM,
     maxzoom: TILE_3D_SOURCE_MAXZOOM,
     mapMaxzoom: TILE_3D_MAXZOOM,
@@ -102,31 +98,51 @@ export const FONT_STACK = ['Noto Sans Regular']
 export const BACKGROUND_COLOR = '#e8eef3'
 
 /* -------------------------------------------------------------------------- *
- * 3D 建筑
+ * 3D 建筑（动态切片 PostGIS + Spring Boot）
  *
- * 高度来自重写后的瓦片：6V1RLN 每个要素多了一个 _h 属性（米），由离线脚本
- * 12_rewrite_z15_tiles.py 写入（真实 OSM 高度 + 面积档分布采样兜底）。
- * 未重写的瓦片没有该属性，这里用 DEFAULT_BUILDING_HEIGHT 兜底，保证不出现
- * 高度 missing 导致整个图层不出图。
+ * 架构改造说明：
+ *   底图切片（6V1RLN）在制作时已剥离或直接隐藏，建筑实体通过 Spring Boot 接口
+ *   /get_geo_pg/building/tiles/{z}/{x}/{y}.pbf 从 PostGIS 实时 ST_AsMVT 生成。
+ *   高度字段为 height（米），支持通过 feature-state 实现点选高亮与编辑即时刷新。
  * -------------------------------------------------------------------------- */
 export const BUILDING_LAYER = '6V1RLN'
-export const BUILDING_HEIGHT_PROP = '_h'
+export const DYNAMIC_BUILDING_SOURCE_ID = 'toomapBuildings'
+export const DYNAMIC_BUILDING_LAYER_NAME = 'toomap_buildings'
+export const DYNAMIC_BUILDING_LAYER_ID = 'mobile-3d-buildings'
+export const BUILDING_HEIGHT_PROP = 'height'
 export const DEFAULT_BUILDING_HEIGHT = 10
+
+// 动态建筑切片地址模板（支持环境变量重写）
+const DEFAULT_DYNAMIC_BUILDING_TEMPLATE = '/get_geo_pg/building/tiles/{z}/{x}/{y}.pbf'
+export const DYNAMIC_BUILDING_TEMPLATE = import.meta.env.VITE_DYNAMIC_BUILDING_TILES || DEFAULT_DYNAMIC_BUILDING_TEMPLATE
+export const DYNAMIC_BUILDING_URL = /^https?:\/\//i.test(DYNAMIC_BUILDING_TEMPLATE)
+  ? DYNAMIC_BUILDING_TEMPLATE
+  : location.origin + DYNAMIC_BUILDING_TEMPLATE
 
 // 6V1RLN 在数据里只存在于 z15，z14 及以下只有绿地/水体，故拉伸体也从 15 起
 export const BUILDING_MIN_ZOOM = 15
 
-// 按高度做浅→深渐变：既保留白模观感，又能一眼看出高楼集中在哪
+// 按高度做浅→深渐变；支持 feature-state 选中高亮与即时高度更新
 const BUILDING_COLOR = [
-  'interpolate',
-  ['linear'],
-  ['coalesce', ['get', BUILDING_HEIGHT_PROP], DEFAULT_BUILDING_HEIGHT],
-  0, '#e8eef4',
-  10, '#dde6ee',
-  30, '#c8d6e3',
-  60, '#aec2d4',
-  120, '#8fa8bf',
-  250, '#7591aa'
+  'case',
+  ['boolean', ['feature-state', 'selected'], false],
+  '#2563eb',
+  [
+    'interpolate',
+    ['linear'],
+    [
+      'coalesce',
+      ['feature-state', 'height'],
+      ['get', BUILDING_HEIGHT_PROP],
+      DEFAULT_BUILDING_HEIGHT
+    ],
+    0, '#e8eef4',
+    10, '#dde6ee',
+    30, '#c8d6e3',
+    60, '#aec2d4',
+    120, '#8fa8bf',
+    250, '#7591aa'
+  ]
 ]
 
 const scriptCache = new Map()
@@ -254,57 +270,54 @@ export function build3dStyle(options = {}) {
     })
   }
 
-  // 把白色的平面建筑换成拉伸体块。
-  // 原样式里 6V1RLN 拆成两段（15~15.41 与 15.41~18）分别控制，
-  // 这里统一隐藏，改由单个 fill-extrusion 承接，避免重复绘制。
+  // 挂载独立的动态建筑矢量源（PostGIS ST_AsMVT 实时接口）
+  const buildingTileUrl = options.buildingTileUrl || DYNAMIC_BUILDING_URL
+  style.sources[DYNAMIC_BUILDING_SOURCE_ID] = {
+    type: 'vector',
+    tiles: [buildingTileUrl],
+    minzoom: BUILDING_MIN_ZOOM,
+    maxzoom: 15,
+    scheme: 'xyz'
+  }
+
+  // 1. 隐藏底图中烘焙的平面建筑（6V1RLN），避免与动态 3D 体块产生重叠闪烁
+  ;(style.layers || []).forEach((layer) => {
+    if (layer['source-layer'] === BUILDING_LAYER && layer.type === 'fill') {
+      layer.layout = { ...(layer.layout || {}), visibility: 'none' }
+    }
+  })
+
+  // 2. 插入动态拉伸体块图层
   if (options.extrudeBuildings !== false) {
-    const flat = []
-    ;(style.layers || []).forEach((layer, i) => {
-      if (layer['source-layer'] === BUILDING_LAYER && layer.type === 'fill') {
-        flat.push({ layer, i })
+    let insertAt = style.layers.length
+    for (let i = style.layers.length - 1; i >= 0; i--) {
+      if (style.layers[i].type !== 'symbol') {
+        insertAt = i + 1
+        break
+      }
+    }
+
+    style.layers.splice(insertAt, 0, {
+      id: DYNAMIC_BUILDING_LAYER_ID,
+      type: 'fill-extrusion',
+      source: DYNAMIC_BUILDING_SOURCE_ID,
+      'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+      minzoom: BUILDING_MIN_ZOOM,
+      maxzoom: 18,
+      paint: {
+        'fill-extrusion-color': BUILDING_COLOR,
+        'fill-extrusion-height': [
+          'coalesce',
+          ['feature-state', 'height'],
+          ['get', BUILDING_HEIGHT_PROP],
+          DEFAULT_BUILDING_HEIGHT
+        ],
+        'fill-extrusion-base': 0,
+        'fill-extrusion-opacity': options.buildingOpacity ?? 0.95,
+        // 侧面带明暗过渡，避免整块平色看起来像贴纸
+        'fill-extrusion-vertical-gradient': true
       }
     })
-
-    if (flat.length) {
-      flat.forEach(({ layer }) => {
-        layer.layout = { ...(layer.layout || {}), visibility: 'none' }
-      })
-
-      const ref = flat[0]
-
-      // 插入位置很关键，不能直接插在 6V1RLN 原位。
-      // 该样式共 372 层，6V1RLN 在 index 34，紧接着 index 36~209 是 174 个
-      // 道路 line 图层，index 210 之后才是连续的 162 个 symbol（路名/地名）。
-      // 若插在 34，道路会后绘制并盖在楼体上（表现就是白色道路从楼中间穿过）。
-      // 所以从末尾往前找最后一个非 symbol 图层，插在它之后：
-      //   建筑之前 → 所有 fill/line 被建筑遮挡（3D 正确遮挡关系）
-      //   建筑之后 → 路名/地名仍浮在建筑之上（可读）
-      let insertAt = style.layers.length
-      for (let i = style.layers.length - 1; i >= 0; i--) {
-        if (style.layers[i].type !== 'symbol') {
-          insertAt = i + 1
-          break
-        }
-      }
-
-      style.layers.splice(insertAt, 0, {
-        id: 'mobile-3d-buildings',
-        type: 'fill-extrusion',
-        source: ref.layer.source,
-        'source-layer': BUILDING_LAYER,
-        filter: ref.layer.filter || ['==', '_symbol', 0],
-        minzoom: BUILDING_MIN_ZOOM,
-        maxzoom: ref.layer.maxzoom || 18,
-        paint: {
-          'fill-extrusion-color': BUILDING_COLOR,
-          'fill-extrusion-height': ['coalesce', ['get', BUILDING_HEIGHT_PROP], DEFAULT_BUILDING_HEIGHT],
-          'fill-extrusion-base': 0,
-          'fill-extrusion-opacity': options.buildingOpacity ?? 0.95,
-          // 侧面带明暗过渡，避免整块平色看起来像贴纸
-          'fill-extrusion-vertical-gradient': true
-        }
-      })
-    }
   }
 
   return { style, hiddenIconLayers }

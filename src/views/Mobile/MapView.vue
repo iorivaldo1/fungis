@@ -13,10 +13,28 @@
     <button
       type="button"
       class="mode-btn"
-      :disabled="is3DLoading"
+      :disabled="is3DLoading || isSavingBuilding"
       :aria-label="is3D ? '切换到 2D 地图' : '切换到 3D 地图'"
       @click="toggle3D"
     >{{ is3DLoading ? '···' : (is3D ? '2D' : '3D') }}</button>
+
+    <!-- 建筑编辑开关：仅在启用后响应建筑点击 -->
+    <button
+      v-if="is3D && !is3DLoading"
+      type="button"
+      class="layer-btn edit-btn"
+      :class="{ active: isEditingBuilding }"
+      :disabled="isSavingBuilding"
+      :aria-label="isEditingBuilding ? '关闭建筑编辑' : '开启建筑编辑'"
+      :aria-pressed="isEditingBuilding"
+      @click="toggleBuildingEdit"
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+      </svg>
+    </button>
 
     <!-- 底图切换：矢量 <-> 影像（纯图标，无文字）；3D 模式只展示矢量要素，故隐藏 -->
     <button
@@ -68,6 +86,81 @@
       <span class="coord-row">经度 {{ locatedPoint.lngText }}</span>
       <span class="coord-row">纬度 {{ locatedPoint.latText }}</span>
     </div>
+
+    <!-- 3D 建筑编辑浮层：点选建筑后从底部弹出 -->
+    <transition name="drawer-slide">
+      <div v-if="is3D && isEditingBuilding && selectedBuilding" class="building-card">
+        <div class="card-header">
+          <div class="card-title">
+            <span class="card-title-icon">🏢</span>
+            <span>建筑高度与层数编辑</span>
+          </div>
+          <button
+            type="button"
+            class="close-card-btn"
+            aria-label="关闭"
+            :disabled="isSavingBuilding"
+            @click="closeBuildingEdit"
+          >✕</button>
+        </div>
+
+        <div class="card-body">
+          <div class="info-row">
+            <span class="info-label">建筑编号</span>
+            <span class="info-val font-mono">{{ selectedBuilding.gid }}</span>
+          </div>
+
+          <div class="info-row">
+            <span class="info-label">数据来源</span>
+            <span class="badge" :class="selectedBuilding.height_src === 'edited' ? 'badge-edited' : 'badge-baked'">
+              {{ selectedBuilding.height_src === 'edited' ? '用户已修改' : '原始预估' }}
+            </span>
+          </div>
+
+          <div class="floor-edit-section">
+            <div class="floor-edit-label">设定建筑总层数</div>
+            <div class="floor-stepper">
+              <button
+                type="button"
+                class="step-btn"
+                :disabled="isSavingBuilding || selectedBuilding.floors <= 1"
+                @click="changeFloors(-1)"
+              >−</button>
+              <input
+                v-model.number="selectedBuilding.floors"
+                type="number"
+                min="1"
+                max="150"
+                class="floor-input"
+                :disabled="isSavingBuilding"
+                @input="handleFloorInput"
+              />
+              <span class="floor-unit">层</span>
+              <button
+                type="button"
+                class="step-btn"
+                :disabled="isSavingBuilding || selectedBuilding.floors >= 150"
+                @click="changeFloors(1)"
+              >+</button>
+            </div>
+            <div class="height-calc-tip">
+              换算总高：<strong class="height-val">{{ selectedBuilding.height }}</strong> 米（标准 3.0 米/层）
+            </div>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <button
+            type="button"
+            class="save-btn"
+            :disabled="isSavingBuilding"
+            @click="saveBuildingFloors"
+          >
+            {{ isSavingBuilding ? '正在保存...' : '确认修改并保存' }}
+          </button>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
@@ -81,7 +174,10 @@ import {
   describeTile3dSource,
   TILE_3D_MINZOOM,
   TILE_3D_MAXZOOM,
-  BUILDING_MIN_ZOOM
+  BUILDING_MIN_ZOOM,
+  DYNAMIC_BUILDING_SOURCE_ID,
+  DYNAMIC_BUILDING_LAYER_NAME,
+  DYNAMIC_BUILDING_LAYER_ID
 } from '@/utils/map3d'
 
 // 天地图开发者令牌（与国家天地图服务共用）
@@ -111,6 +207,153 @@ const isLocating = ref(false)
 const locateError = ref('')
 // 当前底图是否为影像（true = img/cia，false = vec/cva）
 const isSatellite = ref(false)
+
+// 3D 建筑点选与层数编辑状态
+const selectedBuilding = ref(null)
+const selectedBuildingId = ref(null)
+const isSavingBuilding = ref(false)
+// 建筑编辑默认关闭，点击编辑图标后才开放建筑拾取
+const isEditingBuilding = ref(false)
+
+// 建筑点击拾取处理
+const handleBuildingClick = (e) => {
+  if (!isEditingBuilding.value || isSavingBuilding.value || !e.features || !e.features.length) return
+  const feature = e.features[0]
+  // PostGIS MVT 生成切片时已将 gid 指定为要素 id
+  const rawId = feature.id != null ? feature.id : (feature.properties && feature.properties.gid)
+  if (!rawId) return
+
+  const gid = String(rawId)
+  const props = feature.properties || {}
+  const currentHeight = parseFloat(props.height) || 10
+  const currentFloors = parseInt(props.floors, 10) || Math.max(1, Math.round(currentHeight / 3))
+
+  // 取消上一个建筑的选中高亮
+  if (selectedBuildingId.value !== null && glMap) {
+    try {
+      glMap.setFeatureState(
+        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
+        { selected: false }
+      )
+    } catch (err) {}
+  }
+
+  selectedBuildingId.value = feature.id != null ? feature.id : gid
+  selectedBuilding.value = {
+    gid,
+    height: currentHeight,
+    floors: currentFloors,
+    height_src: props.height_src || 'baked'
+  }
+
+  // 设置当前建筑高亮为选中色
+  if (glMap) {
+    try {
+      glMap.setFeatureState(
+        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
+        { selected: true }
+      )
+    } catch (err) {}
+  }
+}
+
+// 开启 / 关闭建筑编辑；关闭时清除当前选中状态与高亮
+const toggleBuildingEdit = () => {
+  if (!is3D.value || isSavingBuilding.value) return
+
+  isEditingBuilding.value = !isEditingBuilding.value
+  closeBuildingEdit()
+  if (glMap) glMap.getCanvas().style.cursor = ''
+
+  if (isEditingBuilding.value) {
+    showLocateError('请点击建筑编辑高度与层数')
+  }
+}
+
+// 层数输入联动计算高度
+const handleFloorInput = () => {
+  if (isSavingBuilding.value || !selectedBuilding.value) return
+  let val = parseInt(selectedBuilding.value.floors, 10)
+  if (isNaN(val) || val < 1) val = 1
+  if (val > 150) val = 150
+  selectedBuilding.value.floors = val
+  selectedBuilding.value.height = parseFloat((val * 3.0).toFixed(1))
+}
+
+// 增减层数按钮
+const changeFloors = (delta) => {
+  if (isSavingBuilding.value || !selectedBuilding.value) return
+  const next = Math.max(1, Math.min(150, (selectedBuilding.value.floors || 1) + delta))
+  selectedBuilding.value.floors = next
+  selectedBuilding.value.height = parseFloat((next * 3.0).toFixed(1))
+}
+
+// 关闭建筑编辑卡片
+const closeBuildingEdit = () => {
+  if (isSavingBuilding.value) return
+  if (selectedBuildingId.value !== null && glMap) {
+    try {
+      glMap.setFeatureState(
+        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
+        { selected: false }
+      )
+    } catch (err) {}
+  }
+  selectedBuildingId.value = null
+  selectedBuilding.value = null
+}
+
+// 保存修改后的层数与高度
+const saveBuildingFloors = async () => {
+  if (!selectedBuilding.value || isSavingBuilding.value) return
+  const building = selectedBuilding.value
+  const buildingId = selectedBuildingId.value
+  const { gid, floors, height } = building
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 20000)
+
+  isSavingBuilding.value = true
+  try {
+    const res = await fetch('/get_geo_pg/building/floors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gid, floors, height }),
+      signal: controller.signal
+    })
+    const data = await res.json()
+    if (!res.ok || !data || data.code !== 200) {
+      showLocateError((data && data.msg) || '保存失败')
+      return
+    }
+
+    // 请求期间已切换目标时，只确认服务端保存结果，不污染当前建筑状态。
+    if (!selectedBuilding.value || selectedBuilding.value.gid !== gid || selectedBuildingId.value !== buildingId) {
+      showLocateError('保存成功，但当前选中建筑已切换')
+      return
+    }
+
+    building.height_src = 'edited'
+    // 立即通过 feature-state 拔高，实现即时响应。
+    if (glMap) {
+      try {
+        glMap.setFeatureState(
+          { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: buildingId },
+          { height, selected: true }
+        )
+      } catch (err) {}
+    }
+    showLocateError('保存成功！刷新后仍生效')
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      showLocateError('保存超时，请稍后重试')
+    } else {
+      showLocateError('网络错误，保存失败')
+    }
+  } finally {
+    clearTimeout(timeoutId)
+    isSavingBuilding.value = false
+  }
+}
 let map = null
 // MapLibre GL 实例：首次进 3D 时创建，之后常驻复用（避免反复重建 WebGL 上下文）
 let glMap = null
@@ -354,6 +597,24 @@ const enter3D = async () => {
     zoomLevel.value = glMap.getZoom()
     glMap.on('zoom', handleZoomChange)
 
+    // 注册 3D 建筑图层点击拾取与鼠标指针手势
+    glMap.on('click', DYNAMIC_BUILDING_LAYER_ID, handleBuildingClick)
+    glMap.on('mouseenter', DYNAMIC_BUILDING_LAYER_ID, () => {
+      if (isEditingBuilding.value && glMap) glMap.getCanvas().style.cursor = 'pointer'
+    })
+    glMap.on('mouseleave', DYNAMIC_BUILDING_LAYER_ID, () => {
+      if (glMap) glMap.getCanvas().style.cursor = ''
+    })
+
+    // 点击非建筑空白处关闭编辑卡片并取消高亮
+    glMap.on('click', (e) => {
+      if (!isEditingBuilding.value || !glMap) return
+      const features = glMap.queryRenderedFeatures(e.point, { layers: [DYNAMIC_BUILDING_LAYER_ID] })
+      if (!features || !features.length) {
+        closeBuildingEdit()
+      }
+    })
+
     // 瓦片源配错时给出明确线索，避免只看到白屏
     let tileSourceWarned = false
     glMap.on('error', (e) => {
@@ -394,6 +655,9 @@ const enter3D = async () => {
 
 /** 退出 3D：把 3D 视图的中心与层级同步回 Leaflet */
 const exit3D = () => {
+  closeBuildingEdit()
+  isEditingBuilding.value = false
+  if (glMap) glMap.getCanvas().style.cursor = ''
   const center = glMap ? glMap.getCenter() : null
   const zoom = glMap ? glMap.getZoom() : null
 
@@ -582,6 +846,22 @@ onBeforeUnmount(() => {
   transform: scale(0.94);
 }
 
+/* 建筑编辑按钮：位于 2D / 3D 切换按钮上方，启用时以蓝色描边提示 */
+.edit-btn {
+  bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+  transition: color 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+.edit-btn.active {
+  color: #2563eb;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #2563eb;
+}
+
+.edit-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* 影像模式下也保持白底，仅图标切换为线条 */
 
 /* 定位按钮（右下角准星） */
@@ -701,5 +981,239 @@ onBeforeUnmount(() => {
 .mobile-map:focus,
 .mobile-map :deep(.leaflet-container:focus) {
   outline: none;
+}
+
+/* 3D 建筑编辑卡片（移动端精致抽屉） */
+.building-card {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  max-width: 420px;
+  margin: 0 auto;
+  z-index: 1010;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.15);
+  color: #1e293b;
+  user-select: none;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.card-title-icon {
+  font-size: 16px;
+}
+
+.close-card-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.close-card-btn:active {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.info-label {
+  color: #64748b;
+}
+
+.info-val {
+  color: #334155;
+  font-size: 13px;
+}
+
+.font-mono {
+  font-family: 'Courier New', Courier, monospace;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.badge-baked {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.badge-edited {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.floor-edit-section {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #edf2f7;
+}
+
+.floor-edit-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 8px;
+}
+
+.floor-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.step-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  transition: transform 0.1s, background-color 0.1s;
+}
+
+.step-btn:active:not([disabled]) {
+  transform: scale(0.92);
+  background: #f1f5f9;
+}
+
+.step-btn[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.floor-input {
+  width: 64px;
+  height: 40px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  outline: none;
+}
+
+.floor-input:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+}
+
+.floor-unit {
+  font-size: 14px;
+  font-weight: 600;
+  color: #64748b;
+  margin-left: -4px;
+}
+
+.height-calc-tip {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.height-val {
+  color: #2563eb;
+  font-size: 14px;
+}
+
+.card-footer {
+  margin-top: 14px;
+}
+
+.save-btn {
+  width: 100%;
+  height: 42px;
+  border: none;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+  transition: background-color 0.15s, transform 0.1s;
+}
+
+.save-btn:active:not([disabled]) {
+  transform: scale(0.98);
+  background: #1d4ed8;
+}
+
+.save-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 底部滑入滑出动画 */
+.drawer-slide-enter-active,
+.drawer-slide-leave-active {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+}
+
+.drawer-slide-enter-from,
+.drawer-slide-leave-to {
+  transform: translateY(24px);
+  opacity: 0;
 }
 </style>
