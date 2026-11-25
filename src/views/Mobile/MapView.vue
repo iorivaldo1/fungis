@@ -255,6 +255,9 @@ const handleBuildingClick = (e) => {
       )
     } catch (err) {}
   }
+  if (floorLabelsController) {
+    floorLabelsController.setSelectedBuilding(selectedBuildingId.value)
+  }
 }
 
 // 开启 / 关闭建筑编辑；关闭时清除当前选中状态与高亮
@@ -299,6 +302,9 @@ const closeBuildingEdit = () => {
       )
     } catch (err) {}
   }
+  if (floorLabelsController) {
+    floorLabelsController.setSelectedBuilding(null)
+  }
   selectedBuildingId.value = null
   selectedBuilding.value = null
 }
@@ -338,9 +344,12 @@ const saveBuildingFloors = async () => {
       try {
         glMap.setFeatureState(
           { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: buildingId },
-          { height, selected: true }
+          { height, floors, selected: true }
         )
       } catch (err) {}
+    }
+    if (floorLabelsController) {
+      floorLabelsController.updateBuildingOverride(gid, { floors, height })
     }
     showLocateError('保存成功！刷新后仍生效')
   } catch (err) {
@@ -357,6 +366,8 @@ const saveBuildingFloors = async () => {
 let map = null
 // MapLibre GL 实例：首次进 3D 时创建，之后常驻复用（避免反复重建 WebGL 上下文）
 let glMap = null
+// Three.js 建筑顶部 3D 层数发光图层控制器
+let floorLabelsController = null
 let locateMarker = null
 // 3D 定位点（MapLibre Marker）：与 2D 共用 .locate-dot 结构，动画样式完全复用
 let locateMarker3d = null
@@ -561,7 +572,10 @@ const enter3D = async () => {
   await nextTick()
 
   if (!glMap) {
-    const maplibregl = await loadMaplibre()
+    const [maplibregl, { createBuildingFloorLabelsLayer, FLOOR_LABELS_LAYER_ID }] = await Promise.all([
+      loadMaplibre(),
+      import('@/utils/buildingFloorLabels3d')
+    ])
     maplibreglLib = maplibregl
     const { style, hiddenIconLayers } = build3dStyle()
     console.log('[3D] 瓦片源:', describeTile3dSource())
@@ -588,6 +602,30 @@ const enter3D = async () => {
       pitchWithRotate: true,
       touchPitch: true
     })
+
+    // 挂载 Three.js 建筑顶部 3D 层数发光图层（紧贴建筑体块上方、符号标注下方）
+    floorLabelsController = createBuildingFloorLabelsLayer()
+    const mountFloorLabelsLayer = () => {
+      if (!glMap || !floorLabelsController || glMap.getLayer(FLOOR_LABELS_LAYER_ID)) return
+      const layers = (glMap.getStyle() && glMap.getStyle().layers) || []
+      const bIdx = layers.findIndex((l) => l.id === DYNAMIC_BUILDING_LAYER_ID)
+      let beforeId
+      if (bIdx !== -1) {
+        for (let i = bIdx + 1; i < layers.length; i++) {
+          if (layers[i].type === 'symbol') {
+            beforeId = layers[i].id
+            break
+          }
+        }
+      }
+      glMap.addLayer(floorLabelsController.layer, beforeId)
+    }
+    if (glMap.isStyleLoaded() || (glMap.style && glMap.style._loaded)) {
+      mountFloorLabelsLayer()
+    } else {
+      glMap.once('style.load', mountFloorLabelsLayer)
+      glMap.once('load', mountFloorLabelsLayer)
+    }
 
     // 建筑体块（6V1RLN）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
     if (zoom < BUILDING_MIN_ZOOM) {
@@ -689,6 +727,10 @@ const toggle3D = async () => {
     await enter3D()
   } catch (err) {
     console.error('[3D] 初始化失败:', err)
+    if (floorLabelsController) {
+      floorLabelsController.dispose()
+      floorLabelsController = null
+    }
     if (glMap) {
       glMap.remove()
       glMap = null
@@ -735,6 +777,10 @@ onBeforeUnmount(() => {
   if (errorTimer) {
     clearTimeout(errorTimer)
     errorTimer = null
+  }
+  if (floorLabelsController) {
+    floorLabelsController.dispose()
+    floorLabelsController = null
   }
   if (glMap) {
     glMap.remove()
