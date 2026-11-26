@@ -57,128 +57,20 @@
     <UploadBtn :map="mapInstance" map-type="leaflet" :bottom="30" :right="450" />
     <LocationBtn :map="mapInstance" map-type="leaflet" :bottom="30" :right="380" />
 
-    <!-- 左侧浮动智能导航指引抽屉面板 -->
-    <div id="navDrawerPanel" class="nav-drawer-panel" :class="{ open: isNavDrawerOpen }">
-      <div class="nav-drawer-header">
-        <div class="nav-header-left">
-          <div>
-            <div class="nav-drawer-title">路径导航指引</div>
-            <div class="nav-drawer-subtitle">{{ navTripSubtitle }}</div>
-          </div>
-        </div>
-        <button type="button" class="nav-close-btn" @click="closeNavDrawer" title="收起导航面板">&times;</button>
-      </div>
-
-      <div class="nav-drawer-body">
-        <!-- 分步指引头部与步骤指示器 -->
-        <div class="nav-steps-header">
-          <span>分步指引详情</span>
-          <span class="nav-step-counter">{{ navStepProgressText }}</span>
-        </div>
-
-        <!-- 三个功能控制按钮 (前一步 - 当前步 - 后一步) -->
-        <div class="nav-step-ctrl-bar">
-          <button type="button" class="nav-ctrl-btn btn-prev" :disabled="currentNavStepIdx <= 0" @click="prevNavStep"
-            title="切换到上一步">
-            <span>◀ 前一步</span>
-          </button>
-          <button type="button" class="nav-ctrl-btn btn-curr"
-            :disabled="!currentNavGuideCache || !currentNavGuideCache.steps" @click="currNavStep" title="地图定位当前步骤">
-            <span> 当前步</span>
-          </button>
-          <button type="button" class="nav-ctrl-btn btn-next"
-            :disabled="!currentNavGuideCache || !currentNavGuideCache.steps || currentNavStepIdx >= currentNavGuideCache.steps.length - 1"
-            @click="nextNavStep" title="切换到下一步">
-            <span>后一步 ▶</span>
-          </button>
-        </div>
-
-        <!-- 三个节点容器：前一步 - 当前步 - 后一步 -->
-        <div class="nav-three-steps-list">
-          <div v-if="isNavLoading" class="nav-loading-placeholder">
-            <div class="nav-spinner"></div>
-            <div>正在解析沿途路名与转向节点...</div>
-          </div>
-          <div
-            v-else-if="!currentNavGuideCache || !currentNavGuideCache.steps || currentNavGuideCache.steps.length === 0"
-            class="nav-loading-placeholder">
-            <div style="font-size: 26px; margin-bottom: 6px;"></div>
-            <div style="font-weight: 600; color: #cbd5e1; margin-bottom: 4px;">暂无分步指引内容</div>
-            <div style="color: #64748b; font-size: 11.5px;">请完成路径规划后点击“查看详细导航指引”</div>
-          </div>
-          <template v-else>
-            <!-- 前一步卡片 -->
-            <div v-if="currentNavStepIdx > 0 && prevStep" class="nav-three-node-item" @click="prevNavStep">
-              <div class="node-header">
-                <span class="step-role-tag prev">◀ 前一步</span>
-                <span class="node-click-hint">点击回退</span>
-              </div>
-              <div class="node-body">
-                <div class="maneuver-badge" :class="getManeuverBadge(prevStep.maneuver, prevStep.icon).cls">
-                  {{ getManeuverBadge(prevStep.maneuver, prevStep.icon).emoji }}
-                </div>
-                <div class="nav-step-content">
-                  <div class="nav-step-main" v-html="formatStepInstruction(prevStep.instruction)"></div>
-                  <div class="nav-step-sub">
-                    <span class="nav-step-dist">{{ prevStep.distanceText || '' }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div v-else class="nav-three-node-item empty-node">
-              <div class="empty-hint">🏁 已是路线起点，无前置步骤</div>
-            </div>
-
-            <!-- 当前步卡片 -->
-            <div v-if="currStep" class="nav-three-node-item role-curr active" @click="currNavStep">
-              <div class="node-header">
-                <span class="step-role-tag curr"> 当前步</span>
-                <span class="node-click-hint">正在指引</span>
-              </div>
-              <div class="node-body">
-                <div class="maneuver-badge" :class="getManeuverBadge(currStep.maneuver, currStep.icon).cls">
-                  {{ getManeuverBadge(currStep.maneuver, currStep.icon).emoji }}
-                </div>
-                <div class="nav-step-content">
-                  <div class="nav-step-main" v-html="formatStepInstruction(currStep.instruction)"></div>
-                  <div class="nav-step-sub">
-                    <span class="nav-step-dist">{{ currStep.distanceText || '' }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 后一步卡片 -->
-            <div v-if="currentNavStepIdx < currentNavGuideCache.steps.length - 1 && nextStep"
-              class="nav-three-node-item" @click="nextNavStep">
-              <div class="node-header">
-                <span class="step-role-tag next">后一步 ▶</span>
-                <span class="node-click-hint">点击前进</span>
-              </div>
-              <div class="node-body">
-                <div class="maneuver-badge" :class="getManeuverBadge(nextStep.maneuver, nextStep.icon).cls">
-                  {{ getManeuverBadge(nextStep.maneuver, nextStep.icon).emoji }}
-                </div>
-                <div class="nav-step-content">
-                  <div class="nav-step-main" v-html="formatStepInstruction(nextStep.instruction)"></div>
-                  <div class="nav-step-sub">
-                    <span class="nav-step-dist">{{ nextStep.distanceText || '' }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div v-else class="nav-three-node-item empty-node">
-              <div class="empty-hint">🏁 已到达目的地，无后续步骤</div>
-            </div>
-          </template>
-        </div>
-      </div>
-
-      <div class="nav-drawer-footer">
-        <button type="button" class="nav-footer-btn btn-fit-route" @click="fitCurrentRouteBounds">🔍 全览整条路线</button>
-        <button type="button" class="nav-footer-btn btn-close-nav" @click="closeNavDrawer(false)">收起指引</button>
-      </div>
-    </div>
+    <!-- 左侧浮动智能导航指引抽屉（分步指引视图已抽到 components/routing/NavStepDrawer.vue） -->
+    <NavStepDrawer
+      :open="isNavDrawerOpen"
+      :subtitle="navTripSubtitle"
+      :progress-text="navStepProgressText"
+      :loading="isNavLoading"
+      :steps="navDrawerSteps"
+      :current-index="currentNavStepIdx"
+      @close="closeNavDrawer"
+      @prev="prevNavStep"
+      @curr="currNavStep"
+      @next="nextNavStep"
+      @fit-route="fitCurrentRouteBounds"
+    />
 
     <!-- 路径规划控制面板 -->
     <div class="route-panel">
@@ -837,6 +729,7 @@ import 'leaflet/dist/leaflet.css'
 import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
+import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
 
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
@@ -1021,23 +914,8 @@ const currentRouteData = ref(null)
 const currentNavGuideCache = ref(null)
 const currentNavStepIdx = ref(0)
 
-const prevStep = computed(() => {
-  if (!currentNavGuideCache.value || !currentNavGuideCache.value.steps) return null
-  const idx = currentNavStepIdx.value - 1
-  return (idx >= 0 && idx < currentNavGuideCache.value.steps.length) ? currentNavGuideCache.value.steps[idx] : null
-})
-
-const currStep = computed(() => {
-  if (!currentNavGuideCache.value || !currentNavGuideCache.value.steps) return null
-  const idx = currentNavStepIdx.value
-  return (idx >= 0 && idx < currentNavGuideCache.value.steps.length) ? currentNavGuideCache.value.steps[idx] : null
-})
-
-const nextStep = computed(() => {
-  if (!currentNavGuideCache.value || !currentNavGuideCache.value.steps) return null
-  const idx = currentNavStepIdx.value + 1
-  return (idx >= 0 && idx < currentNavGuideCache.value.steps.length) ? currentNavGuideCache.value.steps[idx] : null
-})
+// 传给导航抽屉的分步列表（抽屉内部自己算前一步/当前步/后一步）
+const navDrawerSteps = computed(() => (currentNavGuideCache.value && currentNavGuideCache.value.steps) || [])
 
 let currentNetworkMeta = null
 let currentNetworkBoundary = null
@@ -2314,30 +2192,7 @@ function fitCurrentRouteBounds() {
   }
 }
 
-function formatStepInstruction(instr) {
-  if (!instr) return ''
-  return instr.replace(/【(.*?)】/g, '<strong>$1</strong>')
-}
-
-function getManeuverBadge(maneuver, icon) {
-  const m = (maneuver || icon || '').toLowerCase()
-  if (m === 'depart') {
-    return { cls: 'badge-depart', emoji: '🟢' }
-  }
-  if (m === 'arrive') {
-    return { cls: 'badge-arrive', emoji: '🏁' }
-  }
-  if (m.includes('u-turn') || m.includes('uturn')) {
-    return { cls: 'badge-uturn', emoji: '' }
-  }
-  if (m.includes('left')) {
-    return { cls: 'badge-left', emoji: m.includes('slight') ? '↖️' : (m.includes('sharp') ? '↙️' : '⬅️') }
-  }
-  if (m.includes('right')) {
-    return { cls: 'badge-right', emoji: m.includes('slight') ? '↗️' : (m.includes('sharp') ? '↘️' : '➡️') }
-  }
-  return { cls: 'badge-straight', emoji: '⬆️' }
-}
+// formatStepInstruction / getManeuverBadge 已随分步指引视图迁入 components/routing/NavStepDrawer.vue
 
 function onNavKeyDown(e) {
   if (!isNavDrawerOpen.value) return
@@ -5850,414 +5705,11 @@ select.coord-input option {
   background: #ef4444;
 }
 
-/* ==========================================
-   左侧浮动智能导航指引抽屉面板 (Nav Drawer)
-   ========================================== */
-.nav-drawer-panel {
-  position: absolute;
-  top: 16px;
-  bottom: 16px;
-  left: 16px;
-  z-index: 2000;
-  width: 380px;
-  max-height: calc(100vh - 32px);
-  background: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  color: #f8fafc;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-  transform: translateX(-115%);
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: auto;
-}
-
-.nav-drawer-panel.open,
-.nav-drawer-panel.active {
-  transform: translateX(0) !important;
-}
-
-.nav-drawer-header {
-  padding: 14px 16px 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.92);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.nav-header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
+/* 导航抽屉样式已随组件迁出：见 components/routing/NavStepDrawer.vue */
 
 
 
-.nav-drawer-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #38bdf8;
-  letter-spacing: 0.3px;
-}
 
-.nav-drawer-subtitle {
-  font-size: 11px;
-  color: #94a3b8;
-  margin-top: 2px;
-}
-
-.nav-close-btn {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  font-size: 22px;
-  cursor: pointer;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.nav-close-btn:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.nav-drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nav-drawer-body::-webkit-scrollbar {
-  width: 5px;
-}
-
-.nav-drawer-body::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
-}
-
-.nav-drawer-body::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.28);
-  border-radius: 10px;
-}
-
-.nav-steps-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #e2e8f0;
-  padding: 2px 0 6px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.nav-step-counter {
-  font-size: 11px;
-  color: #38bdf8;
-  font-family: 'Courier New', monospace;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  border-radius: 6px;
-  padding: 2px 8px;
-}
-
-.nav-step-ctrl-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-}
-
-.nav-ctrl-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 7px 4px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.nav-ctrl-btn.btn-prev,
-.nav-ctrl-btn.btn-next {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
-}
-
-.nav-ctrl-btn.btn-prev:hover:not(:disabled),
-.nav-ctrl-btn.btn-next:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
-  transform: translateY(-1px);
-}
-
-.nav-ctrl-btn.btn-curr {
-  background: rgba(14, 165, 233, 0.18);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
-}
-
-.nav-ctrl-btn.btn-curr:hover:not(:disabled) {
-  background: #38bdf8;
-  color: #0f172a;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
-  transform: translateY(-1px);
-}
-
-.nav-ctrl-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  transform: none !important;
-  box-shadow: none !important;
-}
-
-.nav-three-steps-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.nav-three-node-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  cursor: pointer;
-  transition: all 0.22s ease;
-  position: relative;
-}
-
-.nav-three-node-item:hover {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.4);
-  transform: translateX(3px);
-}
-
-.node-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.step-role-tag {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  letter-spacing: 0.2px;
-}
-
-.step-role-tag.prev {
-  color: #94a3b8;
-  background: rgba(148, 163, 184, 0.15);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-}
-
-.step-role-tag.curr {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.22);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
-}
-
-.step-role-tag.next {
-  color: #fbbf24;
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-}
-
-.node-click-hint {
-  font-size: 10.5px;
-  color: #64748b;
-}
-
-.nav-three-node-item:hover .node-click-hint {
-  color: #38bdf8;
-}
-
-.node-body {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-.nav-three-node-item.role-curr {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(30, 41, 59, 0.8));
-  border: 1.5px solid #38bdf8;
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
-}
-
-.nav-three-node-item.role-curr:hover {
-  transform: none;
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
-}
-
-.nav-three-node-item.empty-node {
-  background: rgba(15, 23, 42, 0.4);
-  border: 1px dashed rgba(255, 255, 255, 0.12);
-  cursor: default;
-  opacity: 0.65;
-  transform: none !important;
-}
-
-.empty-hint {
-  font-size: 12px;
-  color: #64748b;
-  text-align: center;
-  padding: 8px 0;
-  font-weight: 500;
-}
-
-.maneuver-badge {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  flex-shrink: 0;
-  font-weight: 700;
-}
-
-.maneuver-badge.badge-depart {
-  background: rgba(16, 185, 129, 0.2);
-  color: #10b981;
-  border: 1px solid rgba(16, 185, 129, 0.4);
-}
-
-.maneuver-badge.badge-straight {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.4);
-}
-
-.maneuver-badge.badge-left {
-  background: rgba(168, 85, 247, 0.2);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.4);
-}
-
-.maneuver-badge.badge-right {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.4);
-}
-
-.maneuver-badge.badge-uturn {
-  background: rgba(244, 63, 94, 0.2);
-  color: #fb7185;
-  border: 1px solid rgba(244, 63, 94, 0.4);
-}
-
-.maneuver-badge.badge-arrive {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.4);
-}
-
-.nav-step-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.nav-step-main {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #f1f5f9;
-  line-height: 1.4;
-}
-
-:deep(.nav-step-main strong) {
-  color: #38bdf8;
-}
-
-.nav-step-sub {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  margin-top: 4px;
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.nav-step-dist {
-  font-family: 'Courier New', monospace;
-  font-weight: 700;
-  color: #10b981;
-}
-
-.nav-drawer-footer {
-  padding: 10px 16px 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(15, 23, 42, 0.98);
-  flex-shrink: 0;
-  display: flex;
-  gap: 10px;
-}
-
-.nav-footer-btn {
-  flex: 1;
-  padding: 8px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  text-align: center;
-  border: 1px solid transparent;
-}
-
-.btn-fit-route {
-  background: rgba(56, 189, 248, 0.15);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.35);
-}
-
-.btn-fit-route:hover {
-  background: rgba(56, 189, 248, 0.3);
-}
-
-.btn-close-nav {
-  background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-.btn-close-nav:hover {
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
-}
 
 .btn-nav-guide {
   width: 100%;
@@ -6284,31 +5736,7 @@ select.coord-input option {
   box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
 }
 
-.nav-loading-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 30px 10px;
-  color: #94a3b8;
-  font-size: 12px;
-}
 
-.nav-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2.5px solid rgba(56, 189, 248, 0.2);
-  border-top-color: #38bdf8;
-  border-radius: 50%;
-  animation: navSpin 0.8s linear infinite;
-}
-
-@keyframes navSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>
 
 <style>

@@ -1,138 +1,109 @@
-# FUNGIS 地图平台 - Vue3 版本
+# FUNGIS 地图平台
 
-基于 Vue3 + Vue Router 的地理信息可视化平台
-
-## 项目结构
-
-```
-html/
-├── src/                    # Vue3 源代码
-│   ├── views/             # 页面组件
-│   │   ├── Home.vue       # 首页
-│   │   ├── CesiumMap.vue  # Cesium 三维地图
-│   │   └── RiverMap.vue   # River 流域地图
-│   ├── App.vue            # 根组件
-│   └── main.js            # 入口文件
-├── cesium/                # Cesium 静态资源
-├── river_sc/              # River 地图静态资源
-├── index.html             # HTML 模板
-├── package.json           # 依赖配置
-├── vite.config.js         # Vite 配置
-└── .gitignore             # Git 忽略配置
-
-```
-
-## 开发环境设置
-
-### 1. 安装依赖
-
-```bash
-cd html
-npm install
-```
-
-### 2. 启动开发服务器
-
-```bash
-npm run dev
-```
-
-访问: http://localhost:3000
-
-### 3. 构建生产版本
-
-```bash
-npm run build
-```
-
-构建完成后，生成的文件在 `dist/` 目录
-
-## 部署到云服务器
-
-### 1. 本地构建
-
-```bash
-cd html
-npm run build
-```
-
-### 2. 上传文件到服务器
-
-使用 SFTP 上传以下文件：
-- `dist/` 目录 → `/etc/nginx/html/dist/`
-- `cesium/` 目录（已存在，无需重复上传）
-- `river_sc/` 目录（已存在，无需重复上传）
-- 更新后的 `nginx.conf` → `/etc/nginx/nginx.conf`
-
-### 3. 重启 Nginx
-
-```bash
-sudo nginx -t          # 测试配置
-sudo systemctl reload nginx   # 重新加载配置
-```
-
-## 路由说明
-
-- `/` - 首页，展示项目入口
-- `/cesium` - Cesium 三维地图
-- `/river` - River 流域地图
-- `/baidu/topic-map` - 百度地图专题图（叠加 GeoServer WMS）
-
-## 功能特性
-
-### Cesium 地图
-- ✅ GPS 照片定位
-- ✅ 三维地球可视化
-- ✅ 天地图/TooMap 图层切换
-- ✅ 当前位置定位（支持GPS和IP定位）
-- ✅ 照片标记与预览
-
-### River 地图
-- ✅ 天地图集成
-- ✅ WMTS 图层展示
-- ✅ 图层透明度控制
-- ✅ 流域边界展示
-
-### Baidu 专题图
-- ✅ 百度地图底图加载
-- ✅ GeoServer WMS 专题图叠加
-- ✅ 按瓦片动态计算 BBOX 请求
-
-## 注意事项
-
-### Git 提交
-项目已配置 `.gitignore`，以下文件不会被提交：
-- `node_modules/` - NPM 依赖包
-- `dist/` - 构建输出
-- `package-lock.json` - 锁文件
-- 其他临时文件
-
-### 推荐工作流程
-1. 本地开发：`npm run dev`
-2. 测试功能
-3. 构建：`npm run build`
-4. 使用 SFTP 工具上传 `dist/` 目录到服务器
-5. 重新加载 Nginx 配置
-
-### SFTP 上传建议
-推荐使用以下工具：
-- **FileZilla** - 免费的 FTP/SFTP 客户端
-- **WinSCP** - Windows 专用 SFTP 客户端
-- **VS Code Remote SSH** - 在 VS Code 中直接编辑远程文件
+基于 Vue 3 + Vue Router 4 + Vite 的多引擎地理信息可视化平台：天地图 / Leaflet / 百度 BD09 / Cesium / MapLibre 五套渲染引擎，覆盖地图工作台、路径与空间算法、三维与物理模拟、GIS 工具箱四大板块。
 
 ## 技术栈
 
-- **Vue 3** - 渐进式 JavaScript 框架
-- **Vue Router 4** - 官方路由管理器
-- **Vite** - 下一代前端构建工具
-- **Cesium** - 三维地球可视化引擎
-- **天地图 API** - 国家地理信息公共服务平台
+| 技术 | 用途 |
+| --- | --- |
+| Vue 3（`<script setup>`） | 视图层，全部单文件组件 |
+| Vue Router 4 | 路由、鉴权守卫、`meta.preloadCesium` 驱动的 Cesium 按需加载 |
+| Vite 5 | 开发与构建（`build.outDir: fungis`） |
+| Cesium / Leaflet / MapLibre / 百度地图 API / 天地图 API | 多引擎渲染 |
+| Three.js | 现切地形、粒子与水系模拟 |
+| proj4 / shpjs / exifr / geotiff | 坐标转换、矢量解析、照片 GPS、影像处理 |
+
+## 目录结构
+
+```text
+fungis/
+├── src/
+│   ├── layouts/                 # 顶层壳层（由路由选择，不再写在 App.vue 里）
+│   │   ├── MainPortalLayout.vue # 主站侧栏：Icon Rail（56px）+ 悬停 peek + 游客 Token
+│   │   ├── MapWorkspaceShell.vue# 地图页统一 HUD：舞台 + 右侧互斥工具坞
+│   │   ├── MobileLayout.vue     # 移动端全屏
+│   │   ├── HhglLayout.vue       # 后台合作页
+│   │   └── AdminLayout.vue      # 服务器后台
+│   ├── router/
+│   │   ├── modules.config.js    # 单一数据源：路由 + 菜单分组 + 图标 + 首页卡片
+│   │   └── index.js             # 路由实例、移动端 UA 兜底、鉴权守卫、Cesium 按需加载
+│   ├── components/              # 跨引擎复用组件
+│   │   ├── TabShell.vue         # Tab 壳（query.tab 驱动 + KeepAlive）
+│   │   ├── LocatePanel.vue ShpPanel.vue JsonPanel.vue MeasurePanel.vue
+│   │   ├── ClickInfoPanel.vue LocationTablePanel.vue
+│   │   ├── UploadBtn.vue LocationBtn.vue
+│   │   └── icons/               # 侧栏与首页卡片图标（字符串 key 注册表）
+│   ├── views/
+│   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
+│   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
+│   │   ├── lab-3d/              # /lab3d/terrain、/lab3d/cesium-river 的 Tab 壳
+│   │   ├── tools/               # /tools/baidu-crs 的 Tab 壳
+│   │   ├── Cesium/ TianDiTu/ Baidu/ Leaflet/ ThreeTianDiTu/ ThreeJS/ Algorithm/
+│   │   ├── Mobile/ Hhgl/ ServerAdmin/
+│   │   └── ...
+│   ├── utils/                   # request、token、各引擎 GeoJSON 渲染器
+│   ├── App.vue                  # 仅 <router-view> + 全局样式
+│   └── main.js
+├── public/                      # 静态资源（瓦片、字体、第三方脚本副本）
+├── docs/项目结构分析与调整方案.md
+├── index.html / blog.html       # 双入口（主站 + 博客）
+├── nginx.conf
+└── vite.config.js
+```
+
+## 路由一览
+
+聚合入口（第二阶段收口后的主路径）：
+
+| 路径 | 页面 | 组成 |
+| --- | --- | --- |
+| `/` | 平台门户首页 | 分类 Tab + 模块卡片 |
+| `/algo/routing?tab=astar\|pgrouting\|river` | 路网与水系路径规划 | AStar3DRoute / Leaflet 道路算路 / 天地图水系溯源 |
+| `/algo/spatial-index?tab=qix\|sbn\|gist` | 空间索引 KNN 步进对比 | 四叉树 / SBN KD 树 / GiST R 树 |
+| `/lab3d/terrain?tab=sandbox\|live\|grid` | 现切三维地形沙盘 | terrainData / LiveSlicedTerrain / DatabaseRiver |
+| `/lab3d/cesium-river?tab=wmts\|shp\|db` | Cesium 水系数据源对比 | WMTS 瓦片 / GeoJSON + Shader / PostGIS |
+| `/tools/baidu-crs?tab=coord\|slice` | 百度坐标系转换与切片实验 | 坐标偏差对比 / BD09MC 切片网格 |
+
+地图工作台与三维实验室：`/cesium/location`、`/cesium/shader`、`/tianditu/location`、`/baidu/location`、`/leaflet/location`、`/maplibre-gl`、`/three/*`。
+
+旧路径（`/algorithm/*`、`/three-tdt/*`、`/tianditu/*-river`、`/baidu/topic-map|tile-slice`、`/leaflet/road-route-calc`、`/tianditu/river-route-calc`）全部保留 `redirect`，自动跳到对应 Tab。
+
+其它入口：`/mobile`（别名 `/m`，UA 命中自动跳转，`?desktop=1` 可逃生）、`/hhgl`、`/server-admin`、`/blog`。
+
+## 开发
+
+```bash
+npm install
+npm run dev        # 默认 3000 端口，scripts/dev-chrome.cjs 会拉起 Chrome
+```
+
+常用变量（`.env.development` / `.env.production`）：`VITE_PROXY_TARGET`（PG 后端）、`TOOMAP_FONTS_DIR`（本地字体目录，dev 由 Vite 中间件映射 `/toomap_fonts/*`）。
+
+## 构建与部署
+
+```bash
+npm run build      # 产物输出到 fungis/（vite.config.js 的 build.outDir）
+```
+
+验证/预发构建建议显式指定目录，避免反复清空 6000+ 文件的 `fungis/`：
+
+```bash
+npx vite build --outDir dist --emptyOutDir
+```
+
+部署要点：
+
+- `fungis/` 产物、`public/` 静态资源分别由 Nginx 托管，`try_files` 兜底到 `index.html`（History 模式）。
+- 瓦片前缀 `/tiles_base`、`/tiles_toomap`、`/tiles_sichuan` 与字体 `/toomap_fonts` 由服务端提供，前端只维护 URL 模板。
+- 详细步骤见 [DEPLOY.md](DEPLOY.md) 与 [nginx.conf](nginx.conf)。
+
+## 功能板块
+
+- **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）、pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化。
+- **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
+- **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 
 ## 浏览器支持
 
-- Chrome (推荐)
-- Firefox
-- Edge
-- Safari
-
-建议使用最新版本的现代浏览器以获得最佳体验。
+Chrome（推荐）、Edge、Firefox、Safari 最新版本。Cesium / Three.js 页面需要 WebGL 2。
