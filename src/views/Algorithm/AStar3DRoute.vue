@@ -192,11 +192,13 @@ import RouteControlPanel from '@/components/routing/RouteControlPanel.vue'
 import NetworkManageModal from '@/components/routing/NetworkManageModal.vue'
 import XzqBuildModal from '@/components/routing/XzqBuildModal.vue'
 import ShpUploadModal from '@/components/routing/ShpUploadModal.vue'
+import { useMapCamera } from '@/composables/routing/useMapCamera'
+import { useNavGuide } from '@/composables/routing/useNavGuide'
+import { useRouteAnimation } from '@/composables/routing/useRouteAnimation'
 
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
 
-const zoomValue = ref('--')
 const selectedLevelFilter = ref('county') // 'city' | 'county' | 'town' | 'village' | 'shp'
 const selectedNetworkId = ref('')
 const networksList = ref([])
@@ -333,43 +335,14 @@ let xzqHighlightLayer = null
 let currentRouteCoords = null
 let multiRouteLayers = []
 
-// A* 寻径动画图层与状态
-let animateCanvasRenderer = null
-let animateLayerGroup = null
-let animOptimalLayerGroup = null
-const animVisitedNodeMarkers = new Map()
-
-let currentAnimateData = null
-let currentAnimationFrames = []
-const showAnimBar = ref(false)
-const animStepIndex = ref(0)
-const animTotalSteps = ref(0)
-const isAnimRunning = ref(false)
-const isAnimPaused = ref(false)
-let animTimer = null
-const animSpeedMs = ref(40)
-const animBadgeText = ref('准备中')
-const animBadgeClass = ref('anim-badge-idle')
-const animNodeInfoText = ref('--')
-const isAnalyzing = ref(false)
+// A* 动画演进图层与状态见 composables/routing/useRouteAnimation.js
 
 // animProgressPercent / animSpeedBadgeText 已随控制栏迁入 components/routing/HeapAnimPlayer.vue
 
-let navSegmentLayer = null
-let navHighlightMarker = null
-let navHighlightSeq = 0
-
-// 导航指引响应式状态
-const isNavDrawerOpen = ref(false)
-const isNavLoading = ref(false)
-const navTripSubtitle = ref('暂无分步指引数据')
-const navStepProgressText = ref('步骤 1 / --')
+// 当前路线数据（父页与导航指引共享）：{ coordinates, totalDistance, guideCache, ... }
 const currentRouteData = ref(null)
-const currentNavGuideCache = ref(null)
-const currentNavStepIdx = ref(0)
 
-// 传给导航抽屉的分步列表（抽屉内部自己算前一步/当前步/后一步）
-const navDrawerSteps = computed(() => (currentNavGuideCache.value && currentNavGuideCache.value.steps) || [])
+// 其余导航指引状态（抽屉开关、指引缓存、高亮图层）见 composables/routing/useNavGuide.js
 
 let currentNetworkMeta = null
 let currentNetworkBoundary = null
@@ -545,12 +518,6 @@ function handleXzqScroll(e) {
       loadXzqList(currentLevel.value, true)
     }
   }
-}
-
-function updateZoomDisplay() {
-  if (!map) return
-  const z = map.getZoom()
-  zoomValue.value = Number.isInteger(z) ? z : z.toFixed(1)
 }
 
 function renderRouteArrows(coords, targetMap) {
@@ -936,63 +903,6 @@ function toggleRoadLayer() {
 
 let currentNetworkLoadSeq = 0
 
-function flyMapToBounds(bounds, options = { padding: [50, 50], duration: 0.8, maxZoom: 17 }) {
-  return new Promise((resolve) => {
-    if (!map || !bounds || (typeof bounds.isValid === 'function' && !bounds.isValid())) {
-      resolve()
-      return
-    }
-    let resolved = false
-    const onMoveEnd = () => {
-      if (!resolved) {
-        resolved = true
-        map.off('moveend', onMoveEnd)
-        resolve()
-      }
-    }
-    map.once('moveend', onMoveEnd)
-    map.fitBounds(bounds, {
-      padding: options.padding || [50, 50],
-      maxZoom: options.maxZoom !== undefined ? options.maxZoom : 17,
-      animate: true,
-      duration: options.duration || 0.8
-    })
-    setTimeout(() => {
-      if (!resolved) {
-        resolved = true
-        map.off('moveend', onMoveEnd)
-        resolve()
-      }
-    }, (options.duration || 0.8) * 1000 + 100)
-  })
-}
-
-function flyMapToCenter(lat, lng, zoom = 15, duration = 0.8) {
-  return new Promise((resolve) => {
-    if (!map || lat == null || lng == null) {
-      resolve()
-      return
-    }
-    let resolved = false
-    const onMoveEnd = () => {
-      if (!resolved) {
-        resolved = true
-        map.off('moveend', onMoveEnd)
-        resolve()
-      }
-    }
-    map.once('moveend', onMoveEnd)
-    map.setView([lat, lng], zoom, { animate: true, duration: duration })
-    setTimeout(() => {
-      if (!resolved) {
-        resolved = true
-        map.off('moveend', onMoveEnd)
-        resolve()
-      }
-    }, duration * 1000 + 100)
-  })
-}
-
 async function loadRoadNetworkRange(networkId) {
   const loadSeq = ++currentNetworkLoadSeq
   currentNetworkMeta = null
@@ -1340,329 +1250,7 @@ function clearMultiRoutes() {
   selectedRouteIdx.value = null
 }
 
-// ==========================================
-// 地图分层管理 (Panes) 确保渲染物理层级稳定
-// ==========================================
-function ensureMapPanes() {
-  if (!map) return
-  if (!map.getPane('routePane')) {
-    const routePane = map.createPane('routePane')
-    routePane.style.zIndex = '450'
-  }
-  if (!map.getPane('navHighlightPane')) {
-    const navPane = map.createPane('navHighlightPane')
-    navPane.style.zIndex = '550'
-    navPane.style.pointerEvents = 'none'
-  }
-}
-
-// ==========================================
-// 智能路径导航与分步指引核心逻辑
-// ==========================================
-function openNavDrawer() {
-  isNavDrawerOpen.value = true
-}
-
-function closeNavDrawer(skipClearHighlight = false) {
-  isNavDrawerOpen.value = false
-  if (!skipClearHighlight) {
-    clearNavHighlight()
-  }
-}
-
-function openAndTriggerNavGuide() {
-  if (currentRouteData.value) {
-    triggerNavigationGuide(currentRouteData.value)
-  } else if (currentRouteCoords && currentRouteCoords.length > 1) {
-    triggerNavigationGuide({ coordinates: currentRouteCoords, totalDistance: 0 })
-  } else {
-    alert('请先完成路径规划！')
-  }
-}
-
-function clearNavHighlight() {
-  navHighlightSeq++
-  if (navSegmentLayer && map) {
-    map.removeLayer(navSegmentLayer)
-    navSegmentLayer = null
-  }
-  if (navHighlightMarker && map) {
-    map.removeLayer(navHighlightMarker)
-    navHighlightMarker = null
-  }
-}
-
-function clearNavGuideContent() {
-  currentNavGuideCache.value = null
-  currentNavStepIdx.value = 0
-  navTripSubtitle.value = '暂无分步指引数据'
-  navStepProgressText.value = '步骤 1 / --'
-}
-
-async function triggerNavigationGuide(routeInfo) {
-  console.log(' 触发导航指引, routeInfo:', routeInfo)
-  if (!routeInfo || !routeInfo.coordinates || routeInfo.coordinates.length < 2) {
-    alert('未检测到有效的路线几何折线，无法生成导航指引！')
-    return
-  }
-
-  currentRouteData.value = routeInfo
-  openNavDrawer()
-
-  // 1. 优先命中导航步骤缓存：若已计算过导航指引，直接秒级呈现，0 次网络请求
-  if (routeInfo.guideCache) {
-    console.log(' 命中路线导航指引缓存，无需请求后端路名接口 ')
-    currentNavGuideCache.value = routeInfo.guideCache
-    currentNavStepIdx.value = 0
-    clearNavHighlight()
-    updateNavGuideInfo(routeInfo.guideCache)
-    if (routeInfo.guideCache.steps && routeInfo.guideCache.steps.length > 0) {
-      highlightNavStep(routeInfo.guideCache.steps[0], false)
-    }
-    return
-  }
-
-  clearNavHighlight()
-  currentNavGuideCache.value = null
-  currentNavStepIdx.value = 0
-  isNavLoading.value = true
-
-  navTripSubtitle.value = '正在获取沿途路段路名与转向拓扑...'
-  navStepProgressText.value = '准备中...'
-
-  let roadData = routeInfo.roadDataCache || null
-  if (!roadData) {
-    try {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), 3500)
-      const resp = await fetch(`${routeDataManageApiBase}/road-names`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          networkId: selectedNetworkId.value || '',
-          coordinates: routeInfo.coordinates
-        }),
-        signal: controller.signal
-      })
-      clearTimeout(timeoutId)
-      if (resp.ok) {
-        const json = await resp.json()
-        if (json.code === 200 && json.data) {
-          roadData = json.data
-          routeInfo.roadDataCache = roadData
-        }
-      }
-    } catch (err) {
-      console.warn('请求后端路名接口失败或超时，采用前端几何转角分析:', err)
-    }
-  }
-
-  isNavLoading.value = false
-
-  try {
-    const guide = BoundaryRouteDecode.generateNavigationGuide(routeInfo.coordinates, roadData)
-    routeInfo.guideCache = guide
-    currentNavGuideCache.value = guide
-    currentNavStepIdx.value = 0
-
-    updateNavGuideInfo(guide)
-
-    if (guide.steps && guide.steps.length > 0) {
-      highlightNavStep(guide.steps[0], false)
-    }
-  } catch (e) {
-    console.error('generateNavigationGuide 异常:', e)
-  }
-}
-
-function updateNavGuideInfo(guide) {
-  const totalDistKm = guide.distanceText || `${(guide.totalDistance / 1000).toFixed(1)}公里`
-  const mainRoadsCount = guide.mainRoads ? guide.mainRoads.length : 0
-  let tripSub = `全程 ${totalDistKm} · 预计用时 ${guide.estimatedMinutes}分钟`
-  if (mainRoadsCount > 0) {
-    tripSub += ` · 途经 ${mainRoadsCount}条主要道路`
-  }
-  navTripSubtitle.value = tripSub
-  navStepProgressText.value = `步骤 1 / ${guide.totalSteps}`
-}
-
-function highlightNavStep(step, panTo = true) {
-  if (!step || !map) return
-
-  clearNavHighlight()
-  const currentSeq = ++navHighlightSeq
-
-  const coords = step.coords && step.coords.length > 0 ? step.coords : (step.coordinate ? [step.coordinate] : null)
-  const latlngs = coords ? coords.map(c => [c[1], c[0]]) : []
-  const targetLatLng = step.coordinate ? [step.coordinate[1], step.coordinate[0]] : (latlngs.length > 0 ? latlngs[0] : null)
-
-  const doRender = () => {
-    if (currentSeq !== navHighlightSeq || !map) return
-
-    ensureMapPanes()
-
-    if (latlngs.length > 1) {
-      // (a) 底层柔和发光外晕 (20px)
-      const halo = L.polyline(latlngs, {
-        pane: 'navHighlightPane',
-        interactive: false,
-        color: '#38bdf8',
-        weight: 20,
-        opacity: 0.38,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'nav-step-halo'
-      })
-
-      // (b) 深色高对比隔离描边 (13px)
-      const casing = L.polyline(latlngs, {
-        pane: 'navHighlightPane',
-        interactive: false,
-        color: '#020617',
-        weight: 13,
-        opacity: 0.95,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'nav-step-casing'
-      })
-
-      // (c) 核心高亮金黄光带 (8px)
-      const core = L.polyline(latlngs, {
-        pane: 'navHighlightPane',
-        interactive: false,
-        color: '#fbbf24',
-        weight: 8,
-        opacity: 1.0,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'nav-step-core'
-      })
-
-      // (d) 动态前进光流核心束 (3.5px)
-      const pulse = L.polyline(latlngs, {
-        pane: 'navHighlightPane',
-        interactive: false,
-        color: '#ffffff',
-        weight: 3.5,
-        opacity: 0.95,
-        dashArray: '10, 16',
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'nav-step-flow-pulse'
-      })
-
-      navSegmentLayer = L.layerGroup([halo, casing, core, pulse]).addTo(map)
-    }
-
-    // 转向决策点雷达波动态发光标记
-    if (targetLatLng) {
-      const beaconIcon = L.divIcon({
-        className: 'nav-pulse-beacon-container',
-        html: `<div class="nav-pulse-beacon">
-                 <div class="nav-pulse-ripple"></div>
-                 <div class="nav-pulse-dot"></div>
-               </div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14]
-      })
-      navHighlightMarker = L.marker(targetLatLng, { icon: beaconIcon }).addTo(map)
-    }
-  }
-
-  let needsPan = false
-  let targetZoom = map.getZoom()
-  if (panTo && targetLatLng) {
-    targetZoom = Math.max(map.getZoom(), 16)
-    const currCenter = map.getCenter()
-    const currZoom = map.getZoom()
-    const dist = currCenter ? map.distance(currCenter, targetLatLng) : 999
-    const zoomDiff = Math.abs(currZoom - targetZoom)
-
-    if (dist > 5 || zoomDiff > 0.05) {
-      needsPan = true
-    }
-  }
-
-  if (needsPan) {
-    let completed = false
-    const onMoveEnd = function () {
-      if (completed) return
-      completed = true
-      map.off('moveend', onMoveEnd)
-      if (currentSeq === navHighlightSeq) {
-        doRender()
-      }
-    }
-
-    map.once('moveend', onMoveEnd)
-    setTimeout(onMoveEnd, 850)
-    map.flyTo(targetLatLng, targetZoom, { duration: 0.55 })
-  } else {
-    doRender()
-  }
-}
-
-function goToNavStep(targetIdx, panTo = true) {
-  if (!currentNavGuideCache.value || !currentNavGuideCache.value.steps) return
-  const total = currentNavGuideCache.value.steps.length
-  if (targetIdx < 0 || targetIdx >= total) return
-
-  currentNavStepIdx.value = targetIdx
-  navStepProgressText.value = `步骤 ${targetIdx + 1} / ${total}`
-
-  const step = currentNavGuideCache.value.steps[targetIdx]
-  if (step) {
-    highlightNavStep(step, panTo)
-  }
-}
-
-function prevNavStep() {
-  if (currentNavStepIdx.value > 0) {
-    goToNavStep(currentNavStepIdx.value - 1, true)
-  }
-}
-
-function currNavStep() {
-  if (currentNavGuideCache.value && currentNavGuideCache.value.steps) {
-    const step = currentNavGuideCache.value.steps[currentNavStepIdx.value]
-    if (step) {
-      highlightNavStep(step, true)
-    }
-  }
-}
-
-function nextNavStep() {
-  if (currentNavGuideCache.value && currentNavGuideCache.value.steps) {
-    if (currentNavStepIdx.value < currentNavGuideCache.value.steps.length - 1) {
-      goToNavStep(currentNavStepIdx.value + 1, true)
-    }
-  }
-}
-
-function fitCurrentRouteBounds() {
-  if (currentRouteData.value && currentRouteData.value.coordinates && currentRouteData.value.coordinates.length > 0 && map) {
-    const latlngs = currentRouteData.value.coordinates.map(c => [c[1], c[0]])
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [80, 80] })
-  }
-}
-
-// formatStepInstruction / getManeuverBadge 已随分步指引视图迁入 components/routing/NavStepDrawer.vue
-
-function onNavKeyDown(e) {
-  if (!isNavDrawerOpen.value) return
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-    if (currentNavStepIdx.value > 0) {
-      e.preventDefault()
-      goToNavStep(currentNavStepIdx.value - 1, true)
-    }
-  } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-    if (currentNavGuideCache.value && currentNavGuideCache.value.steps && currentNavStepIdx.value < currentNavGuideCache.value.steps.length - 1) {
-      e.preventDefault()
-      goToNavStep(currentNavStepIdx.value + 1, true)
-    }
-  }
-}
+// 导航指引：指引生成 / 路段高亮 / 步骤切换 / 键盘翻页见 composables/routing/useNavGuide.js
 
 function renderRouteResult(res, engineType = '') {
   isPlanning.value = false
@@ -2263,680 +1851,7 @@ function resetRoute() {
   resStatusColor.value = '#38bdf8'
 }
 
-// =========================================================================
-// A* 寻径动画演进引擎核心逻辑 (入堆金色/红点，出堆绿色/蓝点，细粒度四阶段演进)
-// =========================================================================
-
-function stopAnimation() {
-  isAnimRunning.value = false
-  isAnimPaused.value = false
-  if (animTimer) {
-    clearTimeout(animTimer)
-    animTimer = null
-  }
-}
-
-function pauseAnimation() {
-  if (isAnimRunning.value && !isAnimPaused.value) {
-    isAnimPaused.value = true
-    if (animTimer) {
-      clearTimeout(animTimer)
-      animTimer = null
-    }
-    animBadgeText.value = '⏸️ 已暂停'
-  }
-}
-
-function clearAnimateLayers() {
-  stopAnimation()
-  if (animateLayerGroup) animateLayerGroup.clearLayers()
-  if (animOptimalLayerGroup) animOptimalLayerGroup.clearLayers()
-  animVisitedNodeMarkers.clear()
-  currentAnimationFrames = []
-  animStepIndex.value = 0
-  animTotalSteps.value = 0
-  showAnimBar.value = false
-  isAnalyzing.value = false
-}
-
-// 绘制最终最优路线折线及起终点吸附蓝色虚线
-function drawOptimalPath() {
-  if (animOptimalLayerGroup) animOptimalLayerGroup.clearLayers()
-  if (currentAnimateData && currentAnimateData.finalPath && currentAnimateData.finalPath.coordinates) {
-    const coords = currentAnimateData.finalPath.coordinates
-    const optLatLngs = coords.map(pt => [pt[1], pt[0]])
-    if (optLatLngs.length >= 2) {
-      // 1. 底层高光加宽线
-      L.polyline(optLatLngs, {
-        renderer: animateCanvasRenderer,
-        color: '#0284c7',
-        weight: 9,
-        opacity: 0.6,
-        lineJoin: 'round'
-      }).addTo(animOptimalLayerGroup)
-
-      // 2. 顶层主干天蓝线
-      L.polyline(optLatLngs, {
-        renderer: animateCanvasRenderer,
-        color: '#38bdf8',
-        weight: 4.5,
-        opacity: 1.0,
-        lineJoin: 'round'
-      }).addTo(animOptimalLayerGroup)
-
-      // 3. 绘制起终点到第一条边和最后一条边的蓝色虚线引线
-      const sLng = (currentAnimateData.start && currentAnimateData.start.lng) || parseFloat(startLng.value)
-      const sLat = (currentAnimateData.start && currentAnimateData.start.lat) || parseFloat(startLat.value)
-      const eLng = (currentAnimateData.end && currentAnimateData.end.lng) || parseFloat(endLng.value)
-      const eLat = (currentAnimateData.end && currentAnimateData.end.lat) || parseFloat(endLat.value)
-
-      const firstPt = [coords[0][1], coords[0][0]]
-      const lastPt = [coords[coords.length - 1][1], coords[coords.length - 1][0]]
-
-      // 起点 -> 第一条边 (首个折点) 的蓝色吸附虚线
-      if (!isNaN(sLat) && !isNaN(sLng)) {
-        L.polyline([[sLat, sLng], firstPt], {
-          renderer: animateCanvasRenderer,
-          color: '#38bdf8',
-          weight: 3,
-          dashArray: '5, 6',
-          opacity: 0.95
-        }).addTo(animOptimalLayerGroup)
-      }
-
-      // 最后一条边 (末尾折点) -> 终点的蓝色吸附虚线
-      if (!isNaN(eLat) && !isNaN(eLng)) {
-        L.polyline([lastPt, [eLat, eLng]], {
-          renderer: animateCanvasRenderer,
-          color: '#38bdf8',
-          weight: 3,
-          dashArray: '5, 6',
-          opacity: 0.95
-        }).addTo(animOptimalLayerGroup)
-      }
-    }
-  }
-}
-
-// 将后端粗粒度 steps 展开为包含细粒度交互的完整动画帧序：
-// Phase 1 (POP): 顶点出堆松弛（本步标红）
-// Phase 2 (PUSH): 邻接入堆（出堆的父节点变蓝，新入堆的所有分支和节点全为浅暗黄）
-// Phase 3 (TOP): 锁定堆顶（选出堆顶候选顶点标蓝）
-// Phase 4 (EDGE): 晚锁定顶点一步连绿线
-function buildAnimationFrames(rawSteps) {
-  const frames = []
-  if (!rawSteps || rawSteps.length === 0) return frames
-
-  for (let i = 0; i < rawSteps.length; i++) {
-    const st = rawSteps[i]
-    if (st.action === 'PUSH') {
-      const fromNode = (st.fromNode !== undefined && st.fromNode !== -1) ? st.fromNode : st.node
-      // 1. PUSH 帧：入堆拓展
-      frames.push({
-        type: 'PUSH',
-        rawIndex: i,
-        rawStep: st,
-        fromNode: fromNode,
-        branches: st.branches || [{ node: st.node, coord: st.coord, cost: st.cost }],
-        desc: `入堆拓展 (Node ${fromNode} 邻接全浅暗黄)`
-      })
-
-      // 查找下一个即将出堆的 POP 步骤
-      let nextPop = null
-      for (let j = i + 1; j < rawSteps.length; j++) {
-        if (rawSteps[j].action === 'POP') {
-          nextPop = rawSteps[j]
-          break
-        }
-      }
-
-      if (nextPop && nextPop.node !== undefined) {
-        const parentOfTop = (nextPop.fromNode !== undefined && nextPop.fromNode !== -1)
-          ? nextPop.fromNode
-          : fromNode
-
-        // 2. TOP 帧：锁定堆顶顶点 (顶点变蓝，线保持浅暗黄，尚未连绿线)
-        frames.push({
-          type: 'TOP',
-          rawIndex: i,
-          rawStep: st,
-          topNode: nextPop.node,
-          parentOfTop: parentOfTop,
-          topStep: nextPop,
-          desc: `锁定堆顶顶点 (Node ${nextPop.node} 变蓝)`
-        })
-
-        // 3. EDGE 帧：渲染绿线要晚锁定顶点一步 (上一步堆顶与现在的顶点用绿线连通)
-        if (parentOfTop !== -1 && parentOfTop !== nextPop.node) {
-          frames.push({
-            type: 'EDGE',
-            rawIndex: i,
-            rawStep: st,
-            topNode: nextPop.node,
-            parentOfTop: parentOfTop,
-            topStep: nextPop,
-            desc: `堆顶连线 (Node ${parentOfTop} ➔ Node ${nextPop.node})`
-          })
-        }
-      }
-    } else if (st.action === 'POP') {
-      // 4. POP 帧：该顶点出堆，本步单独标红
-      frames.push({
-        type: 'POP',
-        rawIndex: i,
-        rawStep: st,
-        node: st.node,
-        fromNode: st.fromNode,
-        desc: `顶点出堆 (Node ${st.node} 标红)`
-      })
-    }
-  }
-  return frames
-}
-
-function renderUpToStep(targetFrame) {
-  if (!currentAnimateData) return
-  const frames = (currentAnimationFrames && currentAnimationFrames.length > 0)
-    ? currentAnimationFrames
-    : buildAnimationFrames(currentAnimateData.steps || [])
-  if (frames.length === 0) return
-
-  if (targetFrame < 1) targetFrame = 1
-  if (targetFrame > frames.length) targetFrame = frames.length
-
-  animStepIndex.value = targetFrame
-
-  if (animateLayerGroup) animateLayerGroup.clearLayers()
-  if (animOptimalLayerGroup) animOptimalLayerGroup.clearLayers()
-  animVisitedNodeMarkers.clear()
-
-  const currFrame = frames[targetFrame - 1]
-  const rawSteps = currentAnimateData.steps || []
-
-  // 1. 收集截至当前帧之前所有已执行 POP 的顶点（Closed Set，已出堆顶点数组）
-  const poppedHistoryNodes = new Set()
-  for (let j = 0; j < targetFrame - 1; j++) {
-    if (frames[j].type === 'POP' && frames[j].node !== undefined && frames[j].node !== -1) {
-      poppedHistoryNodes.add(frames[j].node)
-    }
-  }
-
-  // 2. 当前帧出堆顶点（仅在 POP 帧标红；最后一步完成时清理出堆红点，转入已出堆蓝色集合）
-  let currentPoppedNode = (currFrame.type === 'POP') ? currFrame.node : null
-  if (targetFrame === frames.length) {
-    if (currentPoppedNode !== null) {
-      poppedHistoryNodes.add(currentPoppedNode)
-      currentPoppedNode = null
-    }
-  }
-
-  // 3. 当前帧堆顶候选顶点（在 TOP 帧和 EDGE 帧高亮为蓝）
-  const currentTopNode = (currFrame.type === 'TOP' || currFrame.type === 'EDGE') ? currFrame.topNode : null
-
-  // 4. 收集当前帧可见的所有边和节点
-  const edgesMap = new Map()
-  const nodesMap = new Map()
-
-  const limitRawIdx = currFrame.rawIndex
-  for (let i = 0; i <= limitRawIdx; i++) {
-    const st = rawSteps[i]
-    if (st.action === 'PUSH') {
-      if (st.branches && Array.isArray(st.branches) && st.branches.length > 0) {
-        st.branches.forEach(b => {
-          if (b.coord && b.coord.length >= 2) {
-            const nKey = (b.node !== undefined && b.node !== -1) ? b.node : `${b.coord[0]}_${b.coord[1]}`
-            nodesMap.set(nKey, { lat: b.coord[1], lng: b.coord[0], node: b.node })
-          }
-          let latlngs = []
-          if (b.edgeCoords && b.edgeCoords.length >= 2) {
-            latlngs = b.edgeCoords.map(pt => [pt[1], pt[0]])
-          } else if (st.fromCoord && b.coord) {
-            latlngs = [[st.fromCoord[1], st.fromCoord[0]], [b.coord[1], b.coord[0]]]
-          }
-          if (latlngs.length >= 2) {
-            const eKey = (st.fromNode !== undefined && b.node !== undefined)
-              ? `${st.fromNode}_${b.node}`
-              : `${latlngs[0]}_${latlngs[latlngs.length - 1]}`
-            edgesMap.set(eKey, {
-              latlngs: latlngs,
-              fromNode: st.fromNode,
-              toNode: b.node,
-              key: eKey
-            })
-          }
-        })
-      } else if (st.coord && st.coord.length >= 2) {
-        const nKey = (st.node !== undefined && st.node !== -1) ? st.node : `${st.coord[0]}_${st.coord[1]}`
-        nodesMap.set(nKey, { lat: st.coord[1], lng: st.coord[0], node: st.node })
-      }
-    } else if (st.action === 'POP') {
-      if (st.coord && st.coord.length >= 2) {
-        const nKey = (st.node !== undefined && st.node !== -1) ? st.node : `${st.coord[0]}_${st.coord[1]}`
-        nodesMap.set(nKey, { lat: st.coord[1], lng: st.coord[0], node: st.node })
-      }
-    }
-  }
-
-  // 5. 节点分类
-  const redNodes = []
-  const blueNodes = []
-  const yellowNodes = []
-
-  nodesMap.forEach(n => {
-    if (currentPoppedNode !== null && n.node === currentPoppedNode) {
-      // 本步正出堆的顶点 -> 独占标红
-      redNodes.push(n)
-    } else if (poppedHistoryNodes.has(n.node) || (currentTopNode !== null && n.node === currentTopNode)) {
-      // 历史已出堆的顶点，或当前选中的堆顶候选顶点 -> 标记为蓝色
-      blueNodes.push(n)
-    } else {
-      // 其它的未出堆候选拓展顶点 -> 浅暗黄色
-      yellowNodes.push(n)
-    }
-  })
-
-  // 6. 边渲染规则
-  const greenEdgeKeys = new Set()
-  for (let j = 0; j < targetFrame; j++) {
-    const f = frames[j]
-    if (f.type === 'EDGE') {
-      if (f.parentOfTop !== undefined && f.topNode !== undefined && f.parentOfTop !== -1) {
-        greenEdgeKeys.add(`${f.parentOfTop}_${f.topNode}`)
-        greenEdgeKeys.add(`${f.topNode}_${f.parentOfTop}`)
-      }
-    } else if (f.type === 'POP') {
-      if (f.fromNode !== undefined && f.fromNode !== -1 && f.node !== undefined) {
-        greenEdgeKeys.add(`${f.fromNode}_${f.node}`)
-        greenEdgeKeys.add(`${f.node}_${f.fromNode}`)
-      }
-    }
-  }
-
-  const greenEdges = []
-  const yellowEdges = []
-
-  edgesMap.forEach(e => {
-    const k1 = `${e.fromNode}_${e.toNode}`
-    const k2 = `${e.toNode}_${e.fromNode}`
-    let isGreen = false
-
-    if (greenEdgeKeys.has(k1) || greenEdgeKeys.has(k2)) {
-      isGreen = true
-    } else if (currFrame.type === 'EDGE') {
-      if (e.toNode === currFrame.topNode && (e.fromNode === currFrame.parentOfTop || e.fromNode === -1 || e.fromNode === undefined)) {
-        isGreen = true
-      }
-    }
-
-    if (isGreen) {
-      greenEdges.push(e)
-    } else {
-      yellowEdges.push(e)
-    }
-  })
-
-  // 6.1 绘制底层浅暗黄色边 (未选候选分支)
-  yellowEdges.forEach(e => {
-    L.polyline(e.latlngs, {
-      renderer: animateCanvasRenderer,
-      color: '#d97706',
-      weight: 2.8,
-      opacity: 0.70,
-      lineJoin: 'round'
-    }).addTo(animateLayerGroup)
-  })
-
-  // 6.2 绘制绿色边 (上一步堆顶点 -> 现在顶点的连线)
-  greenEdges.forEach(e => {
-    L.polyline(e.latlngs, {
-      renderer: animateCanvasRenderer,
-      color: '#10b981',
-      weight: 4.2,
-      opacity: 0.95,
-      lineJoin: 'round'
-    }).addTo(animateLayerGroup)
-  })
-
-  // 7. 节点渲染
-  // 7.1 黄色候选拓展节点
-  yellowNodes.forEach(n => {
-    const marker = L.circleMarker([n.lat, n.lng], {
-      renderer: animateCanvasRenderer,
-      radius: 4.5,
-      color: '#78350f',
-      weight: 1.5,
-      fillColor: '#d97706',
-      fillOpacity: 0.85
-    }).addTo(animateLayerGroup)
-    animVisitedNodeMarkers.set(n.node, marker)
-  })
-
-  // 7.2 蓝色已出堆/堆顶节点
-  blueNodes.forEach(n => {
-    const marker = L.circleMarker([n.lat, n.lng], {
-      renderer: animateCanvasRenderer,
-      radius: 6,
-      color: '#1e3a8a',
-      weight: 2,
-      fillColor: '#3b82f6',
-      fillOpacity: 1.0
-    }).addTo(animateLayerGroup)
-    animVisitedNodeMarkers.set(n.node, marker)
-  })
-
-  // 7.3 红色本步出堆节点
-  redNodes.forEach(n => {
-    const marker = L.circleMarker([n.lat, n.lng], {
-      renderer: animateCanvasRenderer,
-      radius: 6.5,
-      color: '#991b1b',
-      weight: 2,
-      fillColor: '#ef4444',
-      fillOpacity: 1.0
-    }).addTo(animateLayerGroup)
-    animVisitedNodeMarkers.set(n.node, marker)
-  })
-
-  // 7.4 单步演进过程中，绘制起点到第一条边的吸附蓝色虚线引线
-  if (targetFrame < frames.length && currentAnimateData && currentAnimateData.finalPath && currentAnimateData.finalPath.coordinates) {
-    const coords = currentAnimateData.finalPath.coordinates
-    if (coords.length > 0) {
-      const sLng = (currentAnimateData.start && currentAnimateData.start.lng) || parseFloat(startLng.value)
-      const sLat = (currentAnimateData.start && currentAnimateData.start.lat) || parseFloat(startLat.value)
-      if (!isNaN(sLat) && !isNaN(sLng)) {
-        L.polyline([[sLat, sLng], [coords[0][1], coords[0][0]]], {
-          renderer: animateCanvasRenderer,
-          color: '#38bdf8',
-          weight: 2.8,
-          dashArray: '5, 6',
-          opacity: 0.90
-        }).addTo(animateLayerGroup)
-      }
-    }
-  }
-
-  // 8. 看板指标与状态同步
-  if (currFrame.type === 'POP') {
-    animBadgeClass.value = 'anim-badge-pop'
-    animBadgeText.value = '🔴 顶点出堆松弛'
-    animNodeInfoText.value = `Node ${currFrame.node} 顶点出堆松弛 | 已出堆 ${poppedHistoryNodes.size + 1} 点(蓝)`
-  } else if (currFrame.type === 'PUSH') {
-    const bCount = (currFrame.branches && Array.isArray(currFrame.branches)) ? currFrame.branches.length : 1
-    animBadgeClass.value = 'anim-badge-push'
-    animBadgeText.value = '🟡 邻接分支入堆'
-    animNodeInfoText.value = `Node ${currFrame.fromNode}(蓝) 拓展入堆 -> ${bCount}`
-  } else if (currFrame.type === 'TOP') {
-    animBadgeClass.value = 'anim-badge-top'
-    animBadgeText.value = '🔵 锁定堆顶顶点'
-    animNodeInfoText.value = `堆顶 Node ${currFrame.topNode}(蓝) 锁定`
-  } else if (currFrame.type === 'EDGE') {
-    animBadgeClass.value = 'anim-badge-edge'
-    animBadgeText.value = '🟢 堆顶连线'
-    animNodeInfoText.value = `上一步堆顶 Node ${currFrame.parentOfTop} ➔ 现在堆顶 Node ${currFrame.topNode}`
-  }
-
-  if (targetFrame === frames.length) {
-    drawOptimalPath()
-    animBadgeClass.value = 'anim-badge-done'
-    animBadgeText.value = '✅ 最优路径生成完成'
-    animNodeInfoText.value = '终点命中，生成最优路径'
-
-    if (currentAnimateData && currentAnimateData.finalPath) {
-      showResultCard.value = true
-      resStatusColor.value = '#10b981'
-      resStatus.value = 'A* 寻径动画演进完成 '
-      resDistance.value = ((currentAnimateData.finalPath.totalDistance || 0) / 1000).toFixed(3) + ' km'
-      const stats = currentAnimateData.statistics || {}
-      resNodes.value = `总步数: ${frames.length} (POP: ${stats.popCount || '--'}, PUSH: ${stats.pushCount || '--'})`
-    }
-  }
-}
-
-function runAnimateLoop() {
-  if (!isAnimRunning.value || isAnimPaused.value) return
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-
-  // 速度为 0 时直接完成全部渲染并终止定时器
-  if (animSpeedMs.value === 0) {
-    if (animTimer) {
-      clearTimeout(animTimer)
-      animTimer = null
-    }
-    if (animStepIndex.value !== currentAnimationFrames.length) {
-      renderUpToStep(currentAnimationFrames.length)
-      finishAnimation()
-    }
-    return
-  }
-
-  if (animStepIndex.value < currentAnimationFrames.length) {
-    animStepIndex.value++
-    renderUpToStep(animStepIndex.value)
-    animTimer = setTimeout(runAnimateLoop, animSpeedMs.value)
-  } else {
-    finishAnimation()
-  }
-}
-
-function finishAnimation() {
-  isAnimRunning.value = false
-  isAnimPaused.value = false
-  if (animTimer) {
-    clearTimeout(animTimer)
-    animTimer = null
-  }
-
-  animBadgeClass.value = 'anim-badge-done'
-  animBadgeText.value = '✅ 最优路径生成完成'
-  animNodeInfoText.value = '终点命中，生成最优路径'
-
-  // 若最优路径图层尚未绘制，才调用 drawOptimalPath()，避免同一帧内重复清空和重绘
-  if (animOptimalLayerGroup && animOptimalLayerGroup.getLayers().length === 0) {
-    drawOptimalPath()
-  }
-
-  if (currentAnimateData && currentAnimateData.finalPath) {
-    showResultCard.value = true
-    resStatusColor.value = '#10b981'
-    resStatus.value = 'A* 寻径动画演进完成 '
-    resDistance.value = ((currentAnimateData.finalPath.totalDistance || 0) / 1000).toFixed(3) + ' km'
-    const stats = currentAnimateData.statistics || {}
-    const totalFrames = (currentAnimationFrames && currentAnimationFrames.length > 0) ? currentAnimationFrames.length : currentAnimateData.steps.length
-    resNodes.value = `总演进步数: ${totalFrames} (POP: ${stats.popCount || '--'}, PUSH: ${stats.pushCount || '--'})`
-  }
-
-  isAnalyzing.value = false
-}
-
-function startAnimation(animateData) {
-  clearAnimateLayers()
-  currentAnimateData = animateData
-  currentAnimationFrames = buildAnimationFrames(animateData.steps || [])
-  const totalFrames = currentAnimationFrames.length
-  animTotalSteps.value = totalFrames
-  if (totalFrames === 0) return
-
-  showAnimBar.value = true
-
-  // 若速度设置为 0ms：不用步进，直接渲染出 route_animate 返回的全部内容
-  if (animSpeedMs.value === 0) {
-    renderUpToStep(totalFrames)
-    finishAnimation()
-    return
-  }
-
-  // 速度大于 0：初始为暂停状态，停在第1步，而不是自动播放
-  animStepIndex.value = 1
-  isAnimRunning.value = true
-  isAnimPaused.value = true
-
-  renderUpToStep(1)
-}
-
-// 悬浮控制栏按钮与交互方法
-function jumpFirstAnimStep() {
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-  pauseAnimation()
-  renderUpToStep(1)
-}
-
-function prevAnimStep() {
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-  pauseAnimation()
-  if (animStepIndex.value > 1) {
-    renderUpToStep(animStepIndex.value - 1)
-  }
-}
-
-function nextAnimStep() {
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-  pauseAnimation()
-  if (animStepIndex.value < currentAnimationFrames.length) {
-    renderUpToStep(animStepIndex.value + 1)
-  }
-}
-
-function jumpLastAnimStep() {
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-  pauseAnimation()
-  renderUpToStep(currentAnimationFrames.length)
-}
-
-function replayAnimation() {
-  if (currentAnimateData) {
-    startAnimation(currentAnimateData)
-  }
-}
-
-function togglePlayPauseAnim() {
-  if (!currentAnimationFrames || currentAnimationFrames.length === 0) return
-
-  if (animSpeedMs.value === 0) {
-    renderUpToStep(currentAnimationFrames.length)
-    finishAnimation()
-    return
-  }
-
-  if (animStepIndex.value >= currentAnimationFrames.length) {
-    animStepIndex.value = 0
-    isAnimPaused.value = false
-    isAnimRunning.value = true
-    runAnimateLoop()
-    return
-  }
-
-  if (isAnimRunning.value && !isAnimPaused.value) {
-    pauseAnimation()
-  } else {
-    isAnimPaused.value = false
-    isAnimRunning.value = true
-    runAnimateLoop()
-  }
-}
-
-function onAnimSpeedInput() {
-  if (animSpeedMs.value === 0 && currentAnimationFrames && currentAnimationFrames.length > 0) {
-    if (animTimer) {
-      clearTimeout(animTimer)
-      animTimer = null
-    }
-    isAnimRunning.value = false
-    isAnimPaused.value = false
-
-    // 核心防闪烁：若当前已经是最后一步，直接 return，严禁重复清空画布！
-    if (animStepIndex.value === currentAnimationFrames.length) {
-      return
-    }
-
-    renderUpToStep(currentAnimationFrames.length)
-    finishAnimation()
-  }
-}
-
-// 控制栏速度滑杆（组件只抛值，写回 ref 后复用原逻辑）
-function onAnimSpeedChange(val) {
-  animSpeedMs.value = Number(val) || 0
-  onAnimSpeedInput()
-}
-
-// 点击“分析路径”按钮核心请求逻辑
-async function handleAnimateRoute() {
-  if (currentParadigm.value === '1_to_n' || currentParadigm.value === 'n_to_1') {
-    alert('1对N和N对1模式暂不支持路径演进分析，请切换为1对1模式！')
-    return
-  }
-  if (!selectedNetworkId.value) {
-    alert('请先选择有效的路网！')
-    return
-  }
-
-  const sLng = parseFloat(startLng.value)
-  const sLat = parseFloat(startLat.value)
-  const eLng = parseFloat(endLng.value)
-  const eLat = parseFloat(endLat.value)
-
-  if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
-    alert('请先在地图上选定或输入有效的起点与终点经纬度坐标！')
-    return
-  }
-
-  if (!isPointInCurrentBoundary(sLng, sLat)) {
-    showBoundaryWarningPopup([sLat, sLng], '起点坐标超出路网边界范围')
-    return
-  }
-
-  if (!isPointInCurrentBoundary(eLng, eLat)) {
-    showBoundaryWarningPopup([eLat, eLng], '终点坐标超出路网边界范围')
-    return
-  }
-
-  clearSingleRouteLayers()
-  clearMultiRoutes()
-  clearNavHighlight()
-  clearNavGuideContent()
-  closeNavDrawer(true)
-  clearAnimateLayers()
-
-  showResultCard.value = true
-  resStatusColor.value = '#fbbf24'
-  resStatus.value = 'A* 动画数据分析中...'
-  resDistance.value = '-- km'
-  resNodes.value = '-- -> --'
-  isAnalyzing.value = true
-
-  try {
-    const resp = await fetch(`${pgrbApiBase}/route_animate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        networkId: selectedNetworkId.value,
-        startLng: sLng,
-        startLat: sLat,
-        endLng: eLng,
-        endLat: eLat,
-        directed: true,
-        maxSteps: 0
-      })
-    })
-
-    const json = await resp.json()
-    if (json && json.code === 200 && json.data) {
-      isAnalyzing.value = false
-      startAnimation(json.data)
-    } else {
-      isAnalyzing.value = false
-      const errMsg = (json && (json.msg || json.message)) ? (json.msg || json.message) : '起点与终点之间未找到连通路径'
-      resStatusColor.value = '#ef4444'
-      resStatus.value = errMsg
-      alert(errMsg)
-    }
-  } catch (e) {
-    isAnalyzing.value = false
-    resStatusColor.value = '#ef4444'
-    resStatus.value = '请求动画接口异常: ' + e.message
-    alert('请求动画接口异常: ' + e.message)
-  }
-}
+// 动画演进引擎：帧序构建 / 逐帧渲染 / 播放控制 / 结果回写见 composables/routing/useRouteAnimation.js
 
 function openManageModal() {
   editableNetworks.value = networksList.value.map(net => ({
@@ -3591,6 +2506,51 @@ async function submitXzqBuild() {
   }
 }
 
+// 地图相机 / 视野 / pane：缩放徽章、飞行定位、路线视野适配均由 useMapCamera 维护
+const { zoomValue, updateZoomDisplay, ensureMapPanes, flyMapToBounds, flyMapToCenter, fitCurrentRouteBounds } = useMapCamera({
+  getMap: () => map,
+  routeDataRef: currentRouteData
+})
+
+// 导航指引：状态与逻辑由 useNavGuide 维护
+const {
+  isNavDrawerOpen, isNavLoading, navTripSubtitle, navStepProgressText,
+  currentNavGuideCache, currentNavStepIdx, navDrawerSteps,
+  openNavDrawer, closeNavDrawer, openAndTriggerNavGuide, clearNavHighlight, clearNavGuideContent,
+  triggerNavigationGuide, updateNavGuideInfo, highlightNavStep, goToNavStep,
+  prevNavStep, currNavStep, nextNavStep, onNavKeyDown
+} = useNavGuide({
+  getMap: () => map,
+  ensureMapPanes,
+  routeDataRef: currentRouteData,
+  getRouteCoords: () => currentRouteCoords,
+  selectedNetworkId,
+  routeDataManageApiBase
+})
+
+// A* 动画演进：状态与逻辑由 useRouteAnimation 维护
+const {
+  showAnimBar, animStepIndex, animTotalSteps, isAnimRunning, isAnimPaused,
+  animSpeedMs, animBadgeText, animBadgeClass, animNodeInfoText, isAnalyzing,
+  initAnimationLayers, destroyAnimationLayers, clearAnimateLayers, handleAnimateRoute, startAnimation,
+  jumpFirstAnimStep, prevAnimStep, nextAnimStep, jumpLastAnimStep,
+  replayAnimation, togglePlayPauseAnim, onAnimSpeedInput, onAnimSpeedChange
+} = useRouteAnimation({
+  getMap: () => map,
+  currentParadigm,
+  selectedNetworkId,
+  startLng, startLat, endLng, endLat,
+  showResultCard, resStatus, resStatusColor, resDistance, resNodes,
+  isPointInCurrentBoundary,
+  showBoundaryWarningPopup,
+  clearSingleRouteLayers,
+  clearMultiRoutes,
+  clearNavHighlight,
+  clearNavGuideContent,
+  closeNavDrawer,
+  pgrbApiBase
+})
+
 onMounted(() => {
   const targetBounds = L.latLngBounds(
     [26.04, 97.34],
@@ -3632,9 +2592,7 @@ onMounted(() => {
   baseMapGroup = L.layerGroup([vecLayer, cvaLayer])
 
   // A* 动画专用 Canvas 渲染器与独立图层组
-  animateCanvasRenderer = L.canvas({ padding: 0.5 })
-  animateLayerGroup = L.layerGroup().addTo(map)
-  animOptimalLayerGroup = L.layerGroup().addTo(map)
+  initAnimationLayers()
 
   // 2. WMTS 背景瓦片
   const wmtsTileUrl = `${apiBaseUrl || 'http://localhost:8080'}/geoserver/gwc/service/wmts?` +
@@ -3668,16 +2626,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  stopAnimation()
   clearAnimateLayers()
-  if (animateLayerGroup && map) {
-    map.removeLayer(animateLayerGroup)
-    animateLayerGroup = null
-  }
-  if (animOptimalLayerGroup && map) {
-    map.removeLayer(animOptimalLayerGroup)
-    animOptimalLayerGroup = null
-  }
+  destroyAnimationLayers()
   clearBuildTimers()
   window.removeEventListener('keydown', onNavKeyDown)
   clearNavHighlight()
