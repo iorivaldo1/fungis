@@ -1,13 +1,7 @@
 <template>
-  <div class="location-page">
-    <div id="mapDiv"></div>
-
-    <!-- 右下角照片上传与定位公共组件 -->
-    <UploadBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="100" />
-    <LocationBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="30" />
-
-    <!-- 顶部控制面板区域 -->
-    <div class="top-panels-container">
+  <MapWorkspaceShell :tools="dockTools">
+    <!-- 面板插槽：右侧工具坞互斥展开，同一时刻只显示一个 -->
+    <template #panel-click>
       <!-- 点击信息面板 -->
       <ClickInfoPanel 
         :point="clickPoint" 
@@ -15,10 +9,14 @@
         @change="handleClickCheckedChange" 
         crs="wgs84" 
       />
+    </template>
 
+    <template #panel-locate>
       <!-- 坐标定位面板 -->
       <LocatePanel @locate="handleLocate" @clear="handleClear" />
+    </template>
 
+    <template #panel-shp>
       <!-- SHP 文件面板 -->
       <ShpPanel 
         default-crs="wgs84"
@@ -31,7 +29,9 @@
         @change-layer-style="rebuildShpLayer"
         @clear-all="handleShpClearAll" 
       />
+    </template>
 
+    <template #panel-json>
       <!-- JSON 文件面板 -->
       <JsonPanel 
         default-crs="wgs84"
@@ -43,10 +43,14 @@
         @toggle-label-field="handleJsonToggleLabelField"
         @clear-all="handleJsonClearAll" 
       />
+    </template>
 
+    <template #panel-measure>
       <!-- 地图测量工具面板 -->
       <MeasurePanel :map="mapInstance" />
+    </template>
 
+    <template #panel-points>
       <!-- 定位结果表格面板 -->
       <LocationTablePanel 
         :points="locationList" 
@@ -55,12 +59,20 @@
         @focus-item="handleFocusItem"
         @clear-all="handleClear"
       />
+    </template>
+
+    <!-- 地图舞台：地图容器 + 右下角悬浮按钮 -->
+    <div class="location-page">
+      <div id="mapDiv"></div>
+
+      <UploadBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="100" />
+      <LocationBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="30" />
     </div>
-  </div>
+  </MapWorkspaceShell>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { loadTiandituScript } from '@/utils/tiandituToken.js'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
@@ -70,12 +82,23 @@ import LocationTablePanel from '@/components/LocationTablePanel.vue'
 import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
 import MeasurePanel from '@/components/MeasurePanel.vue'
+import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 import { renderGeoJsonToTianditu, flashFeatureTianditu, renderGeoJsonLabelsTianditu } from '@/utils/shpMapRenderer.js'
 
 const clickPoint = ref(null)
 const isClickChecked = ref(false)
 const locationList = ref([])
 const mapInstance = ref(null)
+
+// 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
+const dockTools = computed(() => [
+  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'locate', label: '坐标定位', short: '定位' },
+  { key: 'shp', label: 'SHP 图层', short: 'SHP' },
+  { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
+  { key: 'measure', label: '地图测量', short: '测量' },
+  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 }
+])
 
 let map = null
 let clickMarker = null
@@ -412,21 +435,16 @@ onUnmounted(() => {
   height: 100%;
 }
 
-.top-panels-container {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  z-index: 450;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 15px;
-  align-items: flex-start;
-  pointer-events: none;
-}
-
-.top-panels-container > * {
-  pointer-events: auto;
+/* 面板进右侧工具坞后占满抽屉宽度（覆盖各自自带的 min-width / max-width） */
+.click-info-panel,
+.locate-control-panel,
+.shp-control-panel,
+.json-control-panel,
+.measure-control-panel,
+.location-table-panel {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
 }
 </style>
 

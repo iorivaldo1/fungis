@@ -1,24 +1,13 @@
 <template>
-  <div class="location-page">
-    <!-- Leaflet 地图容器 -->
-    <div id="map" ref="mapContainer"></div>
-
-    <!-- 实时 Zoom 悬浮显示 DOM 控件 -->
-    <div class="zoom-badge">
-      <span class="zoom-label">Zoom Level</span>
-      <span class="zoom-num">{{ zoomValue }}</span>
-    </div>
-
-    <!-- 右下角照片上传与定位公共组件 -->
-    <UploadBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="100" />
-    <LocationBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="30" />
-
-    <!-- 顶部控制面板区域 -->
-    <div class="top-panels-container">
+  <MapWorkspaceShell :tools="dockTools">
+    <!-- 面板插槽：右侧工具坞互斥展开，同一时刻只显示一个 -->
+    <template #panel-click>
       <!-- 点击信息面板 -->
       <ClickInfoPanel :point="clickPoint" v-model:checked="isClickChecked" @change="handleClickCheckedChange"
         crs="wgs84" theme="dark" />
+    </template>
 
+    <template #panel-layer>
       <!-- 图层控制面板（参考 Cesium 页面设计） -->
       <div class="layer-control" :class="{ collapsed: isLayerCollapsed }">
         <div class="info-title" @click="toggleLayerCollapse">
@@ -64,10 +53,14 @@
           </div>
         </transition>
       </div>
+    </template>
 
+    <template #panel-locate>
       <!-- 坐标定位面板 -->
       <LocatePanel theme="dark" crs="wgs84" @locate="handleLocate" @clear="handleClear" />
+    </template>
 
+    <template #panel-shp>
       <!-- SHP 文件面板 -->
       <ShpPanel 
         ref="shpPanelRef"
@@ -82,7 +75,9 @@
         @change-layer-style="rebuildShpLayer"
         @clear-all="handleShpClearAll" 
       />
+    </template>
 
+    <template #panel-json>
       <!-- JSON 文件面板 -->
       <JsonPanel 
         ref="jsonPanelRef"
@@ -96,7 +91,9 @@
         @toggle-label-field="handleJsonToggleLabelField"
         @clear-all="handleJsonClearAll" 
       />
+    </template>
 
+    <template #panel-points>
       <!-- 定位结果表格面板 -->
       <LocationTablePanel 
         ref="locationTablePanelRef"
@@ -108,12 +105,27 @@
         @focus-item="handleFocusItem" 
         @clear-all="handleClear" 
       />
+    </template>
+
+    <!-- 地图舞台：地图容器 + Zoom 徽章 + 右下角悬浮按钮 -->
+    <div class="location-page">
+      <!-- Leaflet 地图容器 -->
+      <div id="map" ref="mapContainer"></div>
+
+      <!-- 实时 Zoom 悬浮显示 DOM 控件 -->
+      <div class="zoom-badge">
+        <span class="zoom-label">Zoom Level</span>
+        <span class="zoom-num">{{ zoomValue }}</span>
+      </div>
+
+      <UploadBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="100" />
+      <LocationBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="30" />
     </div>
-  </div>
+  </MapWorkspaceShell>
 </template>
 
 <script setup>
-import { ref, shallowRef, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
@@ -125,6 +137,7 @@ import LocatePanel from '@/components/LocatePanel.vue'
 import LocationTablePanel from '@/components/LocationTablePanel.vue'
 import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
+import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 
 import {
   renderGeoJsonToLeaflet,
@@ -140,6 +153,16 @@ const zoomValue = ref('--')
 const clickPoint = ref(null)
 const isClickChecked = ref(false)
 const locationList = ref([])
+
+// 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
+const dockTools = computed(() => [
+  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'layer', label: '图层控制', short: '图层' },
+  { key: 'locate', label: '坐标定位', short: '定位' },
+  { key: 'shp', label: 'SHP 图层', short: 'SHP' },
+  { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
+  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 }
+])
 const selectedPointId = ref(null)
 const locationTablePanelRef = ref(null)
 const shpPanelRef = ref(null)
@@ -753,22 +776,16 @@ const handleJsonClearAll = () => {
   font-size: 15px;
 }
 
-/* 顶部控制面板容器 */
-.top-panels-container {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  z-index: 1000;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-  pointer-events: none;
-}
-
-.top-panels-container>* {
-  pointer-events: auto;
+/* 面板进右侧工具坞后占满抽屉宽度（覆盖各自自带的 min-width / max-width） */
+.layer-control,
+.click-info-panel,
+.locate-control-panel,
+.shp-control-panel,
+.json-control-panel,
+.location-table-panel {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
 }
 
 /* 图层控制面板（暗色玻璃拟态风格，与 Cesium 页面保持统一） */

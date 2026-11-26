@@ -1,10 +1,7 @@
 <template>
-  <div class="cesium-page">
-    <UploadBtn :map="viewerInstance" />
-    <LocationBtn :map="viewerInstance" />
-
-    <div id="cesiumContainer">
-      <div class="top-panels-container">
+  <MapWorkspaceShell :tools="dockTools">
+    <!-- 面板插槽：右侧工具坞互斥展开，同一时刻只显示一个 -->
+    <template #panel-camera>
         <div class="camera-info" :class="{ collapsed: isCollapsed }">
           <div class="info-title" @click="toggleCollapse">
             <span>镜头信息</span>
@@ -20,7 +17,9 @@
             </div>
           </transition>
         </div>
+    </template>
 
+    <template #panel-click>
         <ClickInfoPanel 
           :point="clickPoint" 
           v-model:checked="isClickChecked" 
@@ -28,7 +27,9 @@
           crs="wgs84" 
           theme="dark" 
         />
+    </template>
 
+    <template #panel-layer>
         <div class="layer-control" :class="{ collapsed: isLayerCollapsed }">
           <div class="info-title" @click="toggleLayerCollapse">
             <span>图层控制</span>
@@ -51,9 +52,13 @@
             </div>
           </transition>
         </div>
+    </template>
 
+    <template #panel-locate>
         <LocatePanel theme="dark" @locate="handleLocate" @clear="handleClear" />
+    </template>
 
+    <template #panel-shp>
         <ShpPanel 
           theme="dark"
           default-crs="wgs84"
@@ -66,7 +71,9 @@
           @change-layer-style="rebuildShpLayer"
           @clear-all="handleShpClearAll" 
         />
+    </template>
 
+    <template #panel-json>
         <JsonPanel 
           theme="dark"
           default-crs="wgs84"
@@ -78,7 +85,9 @@
           @toggle-label-field="handleJsonToggleLabelField"
           @clear-all="handleJsonClearAll" 
         />
+    </template>
 
+    <template #panel-points>
         <LocationTablePanel 
           theme="dark"
           :points="locationList" 
@@ -87,8 +96,10 @@
           @focus-item="handleFocusItem"
           @clear-all="handleClear"
         />
+    </template>
 
-        <div class="layer-control dmal-result-panel" v-show="dmalResultVisible"
+    <template #panel-dmal>
+        <div class="layer-control dmal-result-panel"
           :class="{ collapsed: isDmalResultCollapsed }">
           <div class="info-title" @click="isDmalResultCollapsed = !isDmalResultCollapsed">
             <span>查询结果</span>
@@ -107,33 +118,38 @@
             </div>
           </transition>
         </div>
-      </div>
-
-      <div v-show="dmalToolVisible" class="dmal-tool-popup"
-        :style="{ left: dmalToolPos.x + 'px', top: dmalToolPos.y + 'px' }">
-        <div class="dmal-tool-header">
-          <span>查询附近管理范围线</span>
-          <div class="close-btn" @click="dmalToolVisible = false">×</div>
-        </div>
-        <div class="dmal-tool-body">
-          <div class="locate-item">
-            <label>范围(km): </label>
-            <input type="number" v-model="dmalQueryDistance" min="1" max="50" class="locate-input"
-              style="width:80px;" />
+    </template>
+    
+    <!-- 地图舞台：引擎容器 + 右下角悬浮按钮 -->
+    <div class="cesium-page">
+      <UploadBtn :map="viewerInstance" />
+      <LocationBtn :map="viewerInstance" />
+    
+      <div id="cesiumContainer">
+        <div v-show="dmalToolVisible" class="dmal-tool-popup"
+          :style="{ left: dmalToolPos.x + 'px', top: dmalToolPos.y + 'px' }">
+          <div class="dmal-tool-header">
+            <span>查询附近管理范围线</span>
+            <div class="close-btn" @click="dmalToolVisible = false">×</div>
           </div>
-          <button class="locate-btn" style="width:100%; margin-top:10px;" @click="queryDmal" :disabled="isDmalLoading">
-            {{ isDmalLoading ? '查询中...' : '查询' }}
-          </button>
+          <div class="dmal-tool-body">
+            <div class="locate-item">
+              <label>范围(km): </label>
+              <input type="number" v-model="dmalQueryDistance" min="1" max="50" class="locate-input"
+                style="width:80px;" />
+            </div>
+            <button class="locate-btn" style="width:100%; margin-top:10px;" @click="queryDmal" :disabled="isDmalLoading">
+              {{ isDmalLoading ? '查询中...' : '查询' }}
+            </button>
+          </div>
         </div>
       </div>
-
-
     </div>
-  </div>
+  </MapWorkspaceShell>
 </template>
 
 <script setup>
-import { ref, reactive, shallowRef, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, shallowRef, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import * as Cesium from 'cesium'
 import proj4 from 'proj4'
@@ -148,6 +164,7 @@ import LocatePanel from '@/components/LocatePanel.vue'
 import LocationTablePanel from '@/components/LocationTablePanel.vue'
 import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
+import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 import { renderGeoJsonToCesium, flashFeatureCesium, clearCesiumHighlight, renderGeoJsonLabelsCesium, clearGeoJsonLabelsCesium } from '@/utils/shpMapRenderer.js'
 
 
@@ -226,6 +243,18 @@ const isDmalResultCollapsed = ref(false)
 const dmalResults = ref([])
 let lastInputCartesian = null
 const isDmalLoading = ref(false)
+
+// 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
+const dockTools = computed(() => [
+  { key: 'camera', label: '镜头信息', short: '镜头' },
+  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'layer', label: '图层控制', short: '图层' },
+  { key: 'locate', label: '坐标定位', short: '定位' },
+  { key: 'shp', label: 'SHP 图层', short: 'SHP' },
+  { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
+  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 },
+  { key: 'dmal', label: '查询结果', short: '查询', disabled: !dmalResultVisible.value }
+])
 
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
@@ -946,21 +975,17 @@ onUnmounted(() => {
   left: 0;
 }
 
-.top-panels-container {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  z-index: 450;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 15px;
-  align-items: flex-start;
-  pointer-events: none;
-}
-
-.top-panels-container>* {
-  pointer-events: auto;
+/* 面板进右侧工具坞后占满抽屉宽度（覆盖各自自带的 min-width / max-width） */
+.camera-info,
+.layer-control,
+.click-info-panel,
+.locate-control-panel,
+.shp-control-panel,
+.json-control-panel,
+.location-table-panel {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
 }
 
 .camera-info {
