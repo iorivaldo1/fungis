@@ -6,7 +6,8 @@
 <script setup>
 import TabShell from '../../components/TabShell.vue'
 
-// 三个原页面原样懒加载，内部实现一律不改；keep-alive 保留各自的步进队列与日志状态，便于来回对比
+// 三页共用 composables/spatial/useSpatialKnnMap 的地图底座与叠置物，索引展开逻辑各自独立；
+// keep-alive 保留各自的步进队列与日志状态，便于来回对比
 const tabs = [
   {
     key: 'qix', label: 'QIX 四叉树',

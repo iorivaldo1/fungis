@@ -63,46 +63,34 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { parseGist } from '@/utils/spatialIndexParser.mjs'
-import { initBBoxLayer } from '@/utils/spatialRender.mjs'
+import { useSpatialKnnMap } from '@/composables/spatial/useSpatialKnnMap.js'
+import { useSpatialKnnStep } from '@/composables/spatial/useSpatialKnnStep.js'
 import { getToken } from '@/utils/request.js'
 import { loadTiandituScript } from '@/utils/tiandituToken.js'
+
+const knnMap = useSpatialKnnMap()
+
+const {
+  showRiverLayer, showMouseCoord, mouseLng, mouseLat,
+  initMap, toggleLayer, releaseMap, getMap,
+  distToBBox, distToSegment,
+  drawBBox, createPolygon, addOverlayToBBoxLayer,
+  clearCurrentBBoxes, pushBox, getBoxParams,
+  pushShape, getShapesLen, trimShapesTo,
+  setMarker, clearHighlight, highlightBBox, highlightPolyline, clearMap
+} = knnMap
+
+const {
+  pq, logs, canStep, canPrev, logContentRef, displayQueue, logMsg,
+  resetHistory, getHistoryLen, pushStepSnapshot, restoreStep
+} = useSpatialKnnStep({ knnMap })
 
 const inputX = ref(103.00)
 const inputY = ref(30.00)
 const loading = ref(false)
 const startBtnText = ref('开始分析')
-const canPrev = ref(false)
-const canStep = ref(false)
-
-const pq = ref([])
-const logs = ref([])
-const showRiverLayer = ref(false)
-const showMouseCoord = ref(false)
-const mouseLng = ref(0)
-const mouseLat = ref(0)
-
-const handleMapMouseMove = (e) => {
-  if (e && e.lnglat) {
-    mouseLng.value = typeof e.lnglat.getLng === 'function' ? e.lnglat.getLng() : e.lnglat.lng
-    mouseLat.value = typeof e.lnglat.getLat === 'function' ? e.lnglat.getLat() : e.lnglat.lat
-  }
-}
-
-const logContentRef = ref(null)
-
-const displayQueue = computed(() => {
-  const top10 = pq.value.slice(0, 10)
-  if (pq.value.length > 10) {
-    top10.push({ isMore: true })
-  }
-  return top10
-})
-
-let map = null
-let lay = null
-let bboxLayer = null
 
 let pageMap = new Map() // pageIndex -> Page Object
 let relFilePath = ''
@@ -110,71 +98,7 @@ let bestDist = Infinity
 let bestItem = null
 
 let stepCount = 0
-let pMarker = null
 let px = 0, py = 0
-
-let currentBBoxes = []
-let permanentShapes = []
-let historyStates = []
-let activeHighlightPolygon = null
-let activeHighlightPolylines = []
-
-
-
-const initMap = () => {
-  map = new window.T.Map("mapDiv")
-  map.centerAndZoom(new window.T.LngLat(103, 30), 8)
-
-  const imageURL =
-    `${import.meta.env.VITE_API_BASE_URL || ''}/geoserver/gwc/service/wmts?` +
-    'Request=GetTile' +
-    '&Service=WMTS' +
-    '&Version=1.0.0' +
-    '&LAYER=hydro%3Aya_river' +
-    '&STYLE=' +
-    '&Format=image%2Fpng' +
-    '&TILEMATRIXSET=EPSG%3A900913' +
-    '&TILEMATRIX=EPSG%3A900913%3A{z}' +
-    '&TILEROW={y}' +
-    '&TILECOL={x}'
-
-  const southWest = new window.T.LngLat(101.96, 28.86)
-  const northEast = new window.T.LngLat(103.41, 30.92)
-  const f_bounds = new window.T.LngLatBounds(southWest, northEast)
-
-  lay = new window.T.TileLayer(imageURL, { minZoom: 1, maxZoom: 18, bounds: f_bounds })
-  lay.setZIndex(1000)
-
-  if (initBBoxLayer) {
-    bboxLayer = initBBoxLayer(map)
-  }
-
-  map.addEventListener('mousemove', handleMapMouseMove)
-}
-
-const toggleLayer = () => {
-  if (showRiverLayer.value) {
-    map.addLayer(lay)
-  } else {
-    map.removeLayer(lay)
-  }
-}
-
-const distToBBox = (px, py, xmin, ymin, xmax, ymax) => {
-  const dx = Math.max(xmin - px, 0, px - xmax)
-  const dy = Math.max(ymin - py, 0, py - ymax)
-  return Math.sqrt(dx * dx + dy * dy)
-}
-
-const distToSegment = (px, py, x1, y1, x2, y2) => {
-  const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2
-  if (l2 === 0) return Math.sqrt((px - x1) ** 2 + (py - y1) ** 2)
-  let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2
-  t = Math.max(0, Math.min(1, t))
-  const projX = x1 + t * (x2 - x1)
-  const projY = y1 + t * (y2 - y1)
-  return Math.sqrt((px - projX) ** 2 + (py - projY) ** 2)
-}
 
 const parseGeoJsonParts = (geoJsonStr) => {
   if (!geoJsonStr) return null
@@ -234,62 +158,6 @@ const getTupleExactDistanceAsync = async (op_blkid, ip_posid, bbox, px, py) => {
   return { dist: null, river: null, parts: null }
 }
 
-const clearHighlight = () => {
-  if (activeHighlightPolygon) {
-    map.removeOverLay(activeHighlightPolygon)
-    activeHighlightPolygon = null
-  }
-  if (activeHighlightPolylines && activeHighlightPolylines.length > 0) {
-    activeHighlightPolylines.forEach(pl => map.removeOverLay(pl))
-    activeHighlightPolylines = []
-  }
-}
-
-const highlightBBox = (xmin, ymin, xmax, ymax) => {
-  clearHighlight()
-  const points = [
-    new window.T.LngLat(xmin, ymin),
-    new window.T.LngLat(xmax, ymin),
-    new window.T.LngLat(xmax, ymax),
-    new window.T.LngLat(xmin, ymax)
-  ]
-  activeHighlightPolygon = new window.T.Polygon(points, {
-    color: "#ffeb3b", weight: 6, opacity: 1,
-    fillColor: "#ffeb3b", fillOpacity: 0.5
-  })
-  map.addOverLay(activeHighlightPolygon)
-
-  const cx = (xmin + xmax) / 2
-  const cy = (ymin + ymax) / 2
-  map.panTo(new window.T.LngLat(cx, cy))
-}
-
-const highlightPolyline = (parts) => {
-  clearHighlight()
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-
-  parts.forEach(part => {
-    const polyline = new window.T.Polyline(part, {
-      color: "#ff0000", weight: 6, opacity: 1, lineStyle: "solid"
-    })
-    map.addOverLay(polyline)
-    activeHighlightPolylines.push(polyline)
-
-    part.forEach(pt => {
-      if (pt.lng < minX) minX = pt.lng
-      if (pt.lng > maxX) maxX = pt.lng
-      if (pt.lat < minY) minY = pt.lat
-      if (pt.lat > maxY) maxY = pt.lat
-    })
-  })
-
-  if (minX !== Infinity) {
-    const cx = (minX + maxX) / 2
-    const cy = (minY + maxY) / 2
-    map.panTo(new window.T.LngLat(cx, cy))
-  }
-}
-
 const handleQueueItemClick = async (item) => {
   if (item.isMore) return
   if (item.type === 'node' && item.bbox) {
@@ -305,68 +173,6 @@ const handleQueueItemClick = async (item) => {
       else if (item.bbox) highlightBBox(item.bbox.xmin, item.bbox.ymin, item.bbox.xmax, item.bbox.ymax)
     }
   }
-}
-
-const addOverlayToBBoxLayer = (overlay) => {
-  if (bboxLayer && bboxLayer.addLayer) bboxLayer.addLayer(overlay)
-  else {
-    map.addOverLay(overlay)
-    if (bboxLayer) bboxLayer.push(overlay)
-  }
-}
-
-const createPolygon = (b) => {
-  const points = [
-    new window.T.LngLat(b.xmin, b.ymin),
-    new window.T.LngLat(b.xmax, b.ymin),
-    new window.T.LngLat(b.xmax, b.ymax),
-    new window.T.LngLat(b.xmin, b.ymax)
-  ]
-  const polygon = new window.T.Polygon(points, {
-    color: b.color, weight: b.weight, opacity: 0.8,
-    fillColor: b.color, fillOpacity: 0.1
-  })
-  addOverlayToBBoxLayer(polygon)
-  return polygon
-}
-
-const drawBBox = (xmin, ymin, xmax, ymax, color, weight = 2) => {
-  const params = { xmin, ymin, xmax, ymax, color, weight }
-  const p = createPolygon(params)
-  currentBBoxes.push({ p, params })
-}
-
-const clearMap = () => {
-  if (bboxLayer && bboxLayer.clearLayers) bboxLayer.clearLayers()
-  else if (bboxLayer) {
-    bboxLayer.forEach(p => map.removeOverLay(p))
-    bboxLayer.length = 0
-  }
-
-  currentBBoxes = []
-
-  permanentShapes.forEach(item => {
-    if (bboxLayer && bboxLayer.removeLayer) bboxLayer.removeLayer(item.p)
-    else map.removeOverLay(item.p)
-  })
-  permanentShapes = []
-
-  if (pMarker) {
-    map.removeOverLay(pMarker)
-    pMarker = null
-  }
-  clearHighlight()
-  historyStates = []
-}
-
-const logMsg = (step, title, actions) => {
-  logs.value.forEach(log => log.collapsed = true)
-  logs.value.push({ step, title, actions, collapsed: false })
-  nextTick(() => {
-    if (logContentRef.value) {
-      logContentRef.value.scrollTop = logContentRef.value.scrollHeight
-    }
-  })
 }
 
 const initAlgorithm = () => {
@@ -405,10 +211,10 @@ const handleStart = () => {
   py = inputY.value
 
   clearMap()
+  resetHistory()
   logs.value = []
 
-  pMarker = new window.T.Marker(new window.T.LngLat(px, py))
-  map.addOverLay(pMarker)
+  setMarker(px, py)
 
   if (pageMap.size === 0) {
     loading.value = true
@@ -455,63 +261,22 @@ const handleStart = () => {
 }
 
 const handlePrev = () => {
-  if (historyStates.length === 0) return
-  const state = historyStates.pop()
+  const restored = restoreStep()
+  if (!restored) return
 
-  pq.value = state.pq.map(i => ({ ...i }))
-  stepCount = state.stepCount
-  bestDist = state.bestDist
-  bestItem = state.bestItem ? { ...state.bestItem } : null
-
-  clearHighlight()
-
-  currentBBoxes.forEach(item => {
-    if (bboxLayer && bboxLayer.removeLayer) bboxLayer.removeLayer(item.p)
-    else {
-      map.removeOverLay(item.p)
-      if (bboxLayer) {
-        const idx = bboxLayer.indexOf(item.p)
-        if (idx > -1) bboxLayer.splice(idx, 1)
-      }
-    }
-  })
-  currentBBoxes = []
-
-  if (state.permanentShapesLen !== undefined) {
-    while (permanentShapes.length > state.permanentShapesLen) {
-      const item = permanentShapes.pop()
-      if (bboxLayer && bboxLayer.removeLayer) bboxLayer.removeLayer(item.p)
-      else {
-        map.removeOverLay(item.p)
-        if (bboxLayer) {
-          const idx = bboxLayer.indexOf(item.p)
-          if (idx > -1) bboxLayer.splice(idx, 1)
-        }
-      }
-    }
-  }
-
-  state.currBoxes.forEach(b => {
-    if (b.type === 'polyline') {
-      const pl = new window.T.Polyline(b.part, b.options)
-      addOverlayToBBoxLayer(pl)
-      currentBBoxes.push({ p: pl, params: b })
-    } else {
-      currentBBoxes.push({ p: createPolygon(b), params: b })
-    }
-  })
-
-  logs.value = state.logs.map(i => ({ ...i }))
+  stepCount = restored.stepCount
+  bestDist = restored.bestDist
+  bestItem = restored.bestItem
 
   canStep.value = true
-  canPrev.value = historyStates.length > 0
+  canPrev.value = getHistoryLen() > 0
 }
 
 const handleStep = async () => {
   if (pq.value.length === 0) {
     logMsg("结束", "队列已空", ["已完成全图 GiST 索引搜寻"])
     canStep.value = false
-    canPrev.value = historyStates.length > 0
+    canPrev.value = getHistoryLen() > 0
     return
   }
 
@@ -519,27 +284,9 @@ const handleStep = async () => {
   canPrev.value = false
   clearHighlight()
 
-  historyStates.push({
-    stepCount: stepCount,
-    bestDist: bestDist,
-    bestItem: bestItem ? { ...bestItem } : null,
-    pq: pq.value.map(i => ({ ...i })),
-    currBoxes: currentBBoxes.map(i => i.params),
-    permanentShapesLen: permanentShapes.length,
-    logs: logs.value.map(i => ({ ...i }))
-  })
+  pushStepSnapshot({ stepCount, bestDist, bestItem })
 
-  currentBBoxes.forEach(item => {
-    if (bboxLayer && bboxLayer.removeLayer) bboxLayer.removeLayer(item.p)
-    else {
-      map.removeOverLay(item.p)
-      if (bboxLayer) {
-        const idx = bboxLayer.indexOf(item.p)
-        if (idx > -1) bboxLayer.splice(idx, 1)
-      }
-    }
-  })
-  currentBBoxes = []
+  clearCurrentBBoxes()
 
   stepCount++
   const topItem = pq.value.shift()
@@ -629,7 +376,7 @@ const handleStep = async () => {
         const options = { color: "#00bcd4", weight: 3, opacity: 0.8, lineStyle: "dashed" }
         const polyline = new window.T.Polyline(part, options)
         addOverlayToBBoxLayer(polyline)
-        permanentShapes.push({
+        pushShape({
           p: polyline,
           params: { type: 'polyline', part: part, options: options }
         })
@@ -737,9 +484,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (map) {
-    map = null
-  }
+  releaseMap()
 })
 </script>
 
