@@ -180,10 +180,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, shallowRef, onMounted, onUnmounted, markRaw } from 'vue'
+import { ref, reactive, computed, shallowRef, onMounted, onUnmounted, markRaw } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
 import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
@@ -196,6 +195,14 @@ import { useMapCamera } from '@/composables/routing/useMapCamera'
 import { useNavGuide } from '@/composables/routing/useNavGuide'
 import { useRouteAnimation } from '@/composables/routing/useRouteAnimation'
 import { useNetworkBuild } from '@/composables/routing/useNetworkBuild'
+import { useRoadNetworkData } from '@/composables/routing/useRoadNetworkData'
+import { useRouteRendering } from '@/composables/routing/useRouteRendering'
+import { useMapPicking } from '@/composables/routing/useMapPicking'
+import { useNetworkManage } from '@/composables/routing/useNetworkManage'
+import { useRoutePlan } from '@/composables/routing/useRoutePlan'
+import { useBoundaryGuard } from '@/composables/routing/useBoundaryGuard'
+import { useLayerVisibility } from '@/composables/routing/useLayerVisibility'
+import { useNetworkHelpers } from '@/composables/routing/useNetworkHelpers'
 
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
@@ -293,8 +300,6 @@ const xzqMsg = reactive({
   color: ''
 })
 
-// 建网进度与倒计时状态见 composables/routing/useNetworkBuild.js
-
 const xzqBuildSteps = [
   { key: 'intersect', name: '空间相交' },
   { key: 'insert', name: '批量入库' },
@@ -309,17 +314,9 @@ let vecLayer = null
 let cvaLayer = null
 let baseMapGroup = null
 let wmtsRoadLayer = null
-let startMarker = null
-let endMarker = null
-let routeCasingLayer = null
-let routeGlowLayer = null
-let routeCoreLayer = null
-let startDashLayer = null
-let endDashLayer = null
-let routeArrowLayer = null
+// 起终点标记与图标见 composables/routing/useMapPicking.js
+// 路线渲染图层句柄与当前路线坐标见 composables/routing/useRouteRendering.js
 let xzqHighlightLayer = null
-let currentRouteCoords = null
-let multiRouteLayers = []
 
 // A* 动画演进图层与状态见 composables/routing/useRouteAnimation.js
 
@@ -330,8 +327,7 @@ const currentRouteData = ref(null)
 
 // 其余导航指引状态（抽屉开关、指引缓存、高亮图层）见 composables/routing/useNavGuide.js
 
-let currentNetworkMeta = null
-let currentNetworkBoundary = null
+// 当前路网元数据与边界由 useRoadNetworkData 内部维护，通过 getNetworkMeta/getNetworkBoundary 读取
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
 const routeDataManageApiBase = `${apiBaseUrl}/get_geo_pg/geo/route/data-manage`
@@ -345,39 +341,7 @@ const ROUTE_PALETTE = [
   '#8b5cf6', '#eab308'
 ]
 
-const iconStart = L.divIcon({
-  className: 'pin-start',
-  iconSize: [20, 20],
-  iconAnchor: [10, 10]
-})
-
-const iconEnd = L.divIcon({
-  className: 'pin-end',
-  iconSize: [20, 20],
-  iconAnchor: [10, 10]
-})
-
-function createPointIcon(label, color = '#38bdf8') {
-  return L.divIcon({
-    className: 'custom-multi-pin',
-    html: `<div style="
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 24px;
-      height: 24px;
-      background: ${color};
-      border: 2px solid #ffffff;
-      border-radius: 50%;
-      color: #ffffff;
-      font-size: 10.5px;
-      font-weight: 800;
-      box-shadow: 0 0 10px ${color}, 0 2px 5px rgba(0,0,0,0.6);
-    ">${label}</div>`,
-    iconSize: [24, 24],
-    iconAnchor: [12, 12]
-  })
-}
+// 标记图标（起终点 / 连续选点序号）见 composables/routing/useMapPicking.js
 
 const paradigmBadgeText = computed(() => {
   if (currentParadigm.value === '1_to_n') return '1 对 N'
@@ -391,59 +355,6 @@ const paradigmBadgeClass = computed(() => {
   return 'badge-3d'
 })
 
-function getXzqItemFullName(item) {
-  if (!item) return ''
-  if (item.fields && typeof item.fields === 'object') {
-    const vals = []
-    for (const key of Object.keys(item.fields)) {
-      const val = item.fields[key]
-      if (val && typeof val === 'string' && val.trim() !== '') {
-        vals.push(val.trim())
-      }
-    }
-    if (vals.length > 0) {
-      return vals.join('')
-    }
-  }
-  return item.name || String(item.id || '')
-}
-
-function getNetworkLevel(net) {
-  if (!net) return 'county'
-
-  // 1. 优先按系统规范 ID 前缀强判定（100% 精确唯一，不受数据库 level 字段历史误标影响）
-  const id = String(net.id || net.networkId || '').toLowerCase()
-  if (id.startsWith('shp_') || id.includes('upload') || (!id.startsWith('xzq_') && id !== 'shjd_road')) return 'shp'
-  if (id.startsWith('xzq_city_') || id.includes('_city_')) return 'city'
-  if (id.startsWith('xzq_county_') || id.includes('_county_')) return 'county'
-  if (id.startsWith('xzq_town_') || id.includes('_town_')) return 'town'
-  if (id.startsWith('xzq_village_') || id.startsWith('xzq_street_') || id.includes('_village_') || id.includes('_street_') || id.startsWith('shjd')) return 'village'
-
-  // 2. 其次按明确的 level 枚举值标准匹配（避免模糊匹配导致成都市全沦为 city）
-  if (net.level) {
-    const l = String(net.level).trim().toLowerCase()
-    if (l === 'shp' || l === 'custom' || l.includes('自定义')) return 'shp'
-    if (l === 'city' || l === '市级') return 'city'
-    if (l === 'county' || l === '区县') return 'county'
-    if (l === 'town' || l === '乡镇') return 'town'
-    if (l === 'village' || l === 'street' || l === '街道') return 'village'
-  }
-
-  // 3. 语义推断兜底（从细粒度街道/村到粗粒度依次推断）
-  const name = String(net.name || net.networkName || '')
-  if (name.includes('街道') || name.includes('村') || name.includes('社区')) return 'village'
-  if (name.includes('镇') || name.includes('乡')) return 'town'
-  if (name.includes('区') || name.includes('县') || name.includes('旗')) return 'county'
-  if (name.includes('市') || name.includes('州') || name.includes('盟')) return 'city'
-
-  return 'county'
-}
-
-function countByLevel(level) {
-  if (!Array.isArray(editableNetworks.value)) return 0
-  return editableNetworks.value.filter(net => getNetworkLevel(net) === level).length
-}
-
 const filteredNetworksList = computed(() => {
   if (!Array.isArray(networksList.value)) return []
   return networksList.value.filter(net => getNetworkLevel(net) === selectedLevelFilter.value)
@@ -455,1363 +366,19 @@ const filteredEditableNetworks = computed(() => {
   return editableNetworks.value.filter(net => getNetworkLevel(net) === manageLevelFilter.value)
 })
 
-function getExistingXzqIdSet(level) {
-  const idSet = new Set()
-  if (!Array.isArray(networksList.value)) return idSet
-
-  const prefix = `xzq_${level}_`
-  for (const net of networksList.value) {
-    if (!net || !net.id) continue
-    if (net.id.startsWith(prefix)) {
-      const featId = net.id.replace(prefix, '').replace(/_3d$/, '')
-      idSet.add(String(featId).trim().toLowerCase())
-    } else if (getNetworkLevel(net) === level) {
-      idSet.add(String(net.id).replace(/_3d$/, '').trim().toLowerCase())
-    }
-  }
-  return idSet
-}
-
-function getExistingXzqNameSet(level) {
-  const nameSet = new Set()
-  if (!Array.isArray(networksList.value)) return nameSet
-
-  for (const net of networksList.value) {
-    if (getNetworkLevel(net) === level && net.name) {
-      nameSet.add(net.name.trim().toLowerCase())
-    }
-  }
-  return nameSet
-}
-
-const currentLevelExistingCount = computed(() => {
-  return getExistingXzqIdSet(currentLevel.value).size
-})
-
-let searchDebounceTimer = null
-watch(xzqSearchKeyword, () => {
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = setTimeout(() => {
-    loadXzqList(currentLevel.value, false)
-  }, 250)
-})
-
-function handleXzqScroll(e) {
-  const el = e.target
-  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 35) {
-    if (xzqHasMore.value && !isXzqLoadingMore.value && !xzqListLoading.value) {
-      xzqPage.value++
-      loadXzqList(currentLevel.value, true)
-    }
-  }
-}
-
-function renderRouteArrows(coords, targetMap) {
-  if (routeArrowLayer) {
-    targetMap.removeLayer(routeArrowLayer)
-    routeArrowLayer = null
-  }
-  if (!coords || coords.length < 2) return
-
-  const arrowMarkers = []
-  const minPixelDistance = 75
-  let lastPixelPoint = null
-
-  for (let i = 0; i < coords.length - 1; i++) {
-    const p1LatLng = L.latLng(coords[i][1], coords[i][0])
-    const p2LatLng = L.latLng(coords[i + 1][1], coords[i + 1][0])
-
-    const pt1 = targetMap.latLngToContainerPoint(p1LatLng)
-    const pt2 = targetMap.latLngToContainerPoint(p2LatLng)
-
-    const dx = pt2.x - pt1.x
-    const dy = pt2.y - pt1.y
-    const segLenSq = dx * dx + dy * dy
-
-    if (segLenSq < 100) continue
-
-    if (!lastPixelPoint || Math.pow(pt2.x - lastPixelPoint.x, 2) + Math.pow(pt2.y - lastPixelPoint.y, 2) >= minPixelDistance * minPixelDistance) {
-      const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI)
-      const midLatLng = L.latLng((p1LatLng.lat + p2LatLng.lat) / 2, (p1LatLng.lng + p2LatLng.lng) / 2)
-
-      const arrowIcon = L.divIcon({
-        className: 'route-arrow-icon',
-        html: `<div style="transform: rotate(${angleDeg}deg); width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">
-                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                   <path d="M4 3L20 12L4 21L8 12L4 3Z" fill="#ffffff" stroke="#f43f5e" stroke-width="2.5" stroke-linejoin="round"/>
-                 </svg>
-               </div>`,
-        iconSize: [22, 22],
-        iconAnchor: [11, 11]
-      })
-
-      const marker = L.marker(midLatLng, { icon: arrowIcon, interactive: false })
-      arrowMarkers.push(marker)
-      lastPixelPoint = pt2
-    }
-  }
-
-  if (arrowMarkers.length > 0) {
-    routeArrowLayer = L.layerGroup(arrowMarkers).addTo(targetMap)
-  }
-}
-
-function isPointInGeoJSONPolygon(pt, ring) {
-  const x = pt[0], y = pt[1]
-  let inside = false
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0], yi = ring[i][1]
-    const xj = ring[j][0], yj = ring[j][1]
-    const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)
-    if (intersect) inside = !inside
-  }
-  return inside
-}
-
-function isPointInGeoJSONBoundary(lng, lat, geojson) {
-  if (!geojson) return true
-  const geom = geojson.type === 'Feature' ? geojson.geometry : (geojson.type === 'FeatureCollection' ? (geojson.features[0] && geojson.features[0].geometry) : geojson)
-  if (!geom) return true
-
-  const pt = [lng, lat]
-  if (geom.type === 'Polygon') {
-    if (!geom.coordinates || geom.coordinates.length === 0) return true
-    if (!isPointInGeoJSONPolygon(pt, geom.coordinates[0])) return false
-    for (let i = 1; i < geom.coordinates.length; i++) {
-      if (isPointInGeoJSONPolygon(pt, geom.coordinates[i])) return false
-    }
-    return true
-  } else if (geom.type === 'MultiPolygon') {
-    if (!geom.coordinates || geom.coordinates.length === 0) return true
-    for (const poly of geom.coordinates) {
-      if (poly && poly.length > 0 && isPointInGeoJSONPolygon(pt, poly[0])) {
-        let inHole = false
-        for (let i = 1; i < poly.length; i++) {
-          if (isPointInGeoJSONPolygon(pt, poly[i])) {
-            inHole = true
-            break
-          }
-        }
-        if (!inHole) return true
-      }
-    }
-    return false
-  }
-  return true
-}
-
-function isPointInCurrentBoundary(lng, lat) {
-  if (currentNetworkBoundary && typeof currentNetworkBoundary.contains === 'function') {
-    return currentNetworkBoundary.contains(lng, lat)
-  }
-  if (currentNetworkMeta && currentNetworkMeta.bbox) {
-    const b = currentNetworkMeta.bbox
-    return (lng >= b.minLng && lng <= b.maxLng && lat >= b.minLat && lat <= b.maxLat)
-  }
-  return true
-}
-
-function showBoundaryWarningPopup(latlng, message) {
-  if (!map) return
-  const popup = L.popup({
-    closeButton: false,
-    autoClose: true,
-    closeOnClick: true,
-    className: 'boundary-warning-popup',
-    offset: [0, -8]
-  })
-    .setLatLng(latlng)
-    .setContent(`<div style="display:flex; align-items:center; gap:8px; color:#fecdd3; font-weight:600; font-size:12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; white-space: nowrap;">
-      <span style="display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:rgba(239,68,68,0.25); color:#f87171; flex-shrink:0;">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-          <line x1="12" y1="9" x2="12" y2="13"/>
-          <line x1="12" y1="17" x2="12.01" y2="17"/>
-        </svg>
-      </span>
-      <span>${message}</span>
-    </div>`)
-    .openOn(map)
-
-  setTimeout(() => {
-    if (map && map.hasLayer(popup)) {
-      map.closePopup(popup)
-    }
-  }, 2500)
-}
-
-function updateMarkers() {
-  if (!map) return
-  const sLon = parseFloat(startLng.value)
-  const sLat = parseFloat(startLat.value)
-  const eLon = parseFloat(endLng.value)
-  const eLat = parseFloat(endLat.value)
-
-  if (!isNaN(sLon) && !isNaN(sLat)) {
-    if (!isPointInCurrentBoundary(sLon, sLat)) {
-      showBoundaryWarningPopup([sLat, sLon], '起点坐标超出路网边界范围')
-      startLng.value = ''
-      startLat.value = ''
-      if (startMarker) { startMarker.remove(); startMarker = null }
-    } else {
-      if (startMarker) {
-        startMarker.setLatLng([sLat, sLon])
-        if (!map.hasLayer(startMarker)) startMarker.addTo(map)
-      } else {
-        startMarker = markRaw(L.marker([sLat, sLon], { icon: iconStart }).addTo(map))
-      }
-    }
-  } else if (startMarker) {
-    startMarker.remove()
-    startMarker = null
-  }
-
-  if (!isNaN(eLon) && !isNaN(eLat)) {
-    if (!isPointInCurrentBoundary(eLon, eLat)) {
-      showBoundaryWarningPopup([eLat, eLon], '终点坐标超出路网边界范围')
-      endLng.value = ''
-      endLat.value = ''
-      if (endMarker) { endMarker.remove(); endMarker = null }
-    } else {
-      if (endMarker) {
-        endMarker.setLatLng([eLat, eLon])
-        if (!map.hasLayer(endMarker)) endMarker.addTo(map)
-      } else {
-        endMarker = markRaw(L.marker([eLat, eLon], { icon: iconEnd }).addTo(map))
-      }
-    }
-  } else if (endMarker) {
-    endMarker.remove()
-    endMarker = null
-  }
-}
-
-function togglePickMode(mode) {
-  if (pickingMode.value === mode) {
-    resetPickingMode()
-  } else {
-    stopContinuousPicking()
-    pickingMode.value = mode
-  }
-}
-
-function resetPickingMode() {
-  pickingMode.value = null
-}
-
-function switchParadigm(newParadigm) {
-  if (currentParadigm.value === newParadigm) return
-  currentParadigm.value = newParadigm
-  resetRoute()
-}
-
-function toggleContinuousPicking(type) {
-  if (isContinuousPicking.value === type) {
-    stopContinuousPicking()
-  } else {
-    isContinuousPicking.value = type
-    resetPickingMode()
-  }
-}
-
-function stopContinuousPicking() {
-  isContinuousPicking.value = false
-}
-
-function removeDestPoint(idx) {
-  const target = multiDestPoints.value[idx]
-  if (target && target.marker) {
-    target.marker.remove()
-  }
-  multiDestPoints.value.splice(idx, 1)
-  multiDestPoints.value.forEach((pt, i) => {
-    pt.color = ROUTE_PALETTE[i % ROUTE_PALETTE.length]
-    if (pt.marker) {
-      pt.marker.setLatLng([pt.lat, pt.lng])
-      pt.marker.setIcon(createPointIcon(`D${i + 1}`, pt.color))
-      pt.marker.bindTooltip(`终点 D${i + 1}: [${pt.lng}, ${pt.lat}]`, { direction: 'top', offset: [0, -12] })
-    }
-  })
-  clearMultiRoutes()
-  showResultCard.value = false
-}
-
-function clearDestPoints() {
-  multiDestPoints.value.forEach(pt => {
-    if (pt && pt.marker) pt.marker.remove()
-  })
-  multiDestPoints.value = []
-  clearMultiRoutes()
-  showResultCard.value = false
-}
-
-function removeOrigPoint(idx) {
-  const target = multiOrigPoints.value[idx]
-  if (target && target.marker) {
-    target.marker.remove()
-  }
-  multiOrigPoints.value.splice(idx, 1)
-  multiOrigPoints.value.forEach((pt, i) => {
-    pt.color = ROUTE_PALETTE[i % ROUTE_PALETTE.length]
-    if (pt.marker) {
-      pt.marker.setLatLng([pt.lat, pt.lng])
-      pt.marker.setIcon(createPointIcon(`S${i + 1}`, pt.color))
-      pt.marker.bindTooltip(`起点 S${i + 1}: [${pt.lng}, ${pt.lat}]`, { direction: 'top', offset: [0, -12] })
-    }
-  })
-  clearMultiRoutes()
-  showResultCard.value = false
-}
-
-function clearOrigPoints() {
-  multiOrigPoints.value.forEach(pt => {
-    if (pt && pt.marker) pt.marker.remove()
-  })
-  multiOrigPoints.value = []
-  clearMultiRoutes()
-  showResultCard.value = false
-}
-
-function handleMapClick(e) {
-  const lon = parseFloat(e.latlng.lng.toFixed(6))
-  const lat = parseFloat(e.latlng.lat.toFixed(6))
-
-  // 1. 连续选点模式
-  if (isContinuousPicking.value) {
-    if (!isPointInCurrentBoundary(lon, lat)) {
-      showBoundaryWarningPopup(e.latlng, '不能超出边界范围选点')
-      return
-    }
-
-    if (isContinuousPicking.value === 'dests') {
-      const idx = multiDestPoints.value.length
-      const color = ROUTE_PALETTE[idx % ROUTE_PALETTE.length]
-      const marker = markRaw(L.marker([lat, lon], { icon: createPointIcon(`D${idx + 1}`, color) }).addTo(map))
-      marker.bindTooltip(`终点 D${idx + 1}: [${lon}, ${lat}]`, { direction: 'top', offset: [0, -12] })
-      multiDestPoints.value.push({ id: Date.now() + Math.random(), lng: lon, lat: lat, color, marker })
-      clearMultiRoutes()
-      showResultCard.value = false
-    } else if (isContinuousPicking.value === 'origins') {
-      const idx = multiOrigPoints.value.length
-      const color = ROUTE_PALETTE[idx % ROUTE_PALETTE.length]
-      const marker = markRaw(L.marker([lat, lon], { icon: createPointIcon(`S${idx + 1}`, color) }).addTo(map))
-      marker.bindTooltip(`起点 S${idx + 1}: [${lon}, ${lat}]`, { direction: 'top', offset: [0, -12] })
-      multiOrigPoints.value.push({ id: Date.now() + Math.random(), lng: lon, lat: lat, color, marker })
-      clearMultiRoutes()
-      showResultCard.value = false
-    }
-    return
-  }
-
-  // 2. 经典 1:1 单选模式
-  if (!pickingMode.value) return
-
-  if (!isPointInCurrentBoundary(lon, lat)) {
-    const pointName = pickingMode.value === 'start' ? '起点' : '终点'
-    showBoundaryWarningPopup(e.latlng, `不能超出边界范围设置${pointName}`)
-    resetPickingMode()
-    return
-  }
-
-  if (pickingMode.value === 'start') {
-    startLng.value = lon
-    startLat.value = lat
-  } else if (pickingMode.value === 'end') {
-    endLng.value = lon
-    endLat.value = lat
-  }
-
-  updateMarkers()
-  resetPickingMode()
-}
-
-function updateRouteVisibility() {
-  const isVisible = chkShowRoute.value
-    // 1:1 单路线图层
-    ;[routeCasingLayer, routeGlowLayer, routeCoreLayer, startDashLayer, endDashLayer, routeArrowLayer].forEach(layer => {
-      if (layer && map) {
-        if (isVisible) {
-          if (!map.hasLayer(layer)) map.addLayer(layer)
-        } else {
-          if (map.hasLayer(layer)) map.removeLayer(layer)
-        }
-      }
-    })
-  // 1:N 与 N:1 多路线图层
-  if (Array.isArray(multiRouteLayers)) {
-    multiRouteLayers.forEach(r => {
-      if (r.glowLayer && map) {
-        if (isVisible) {
-          if (!map.hasLayer(r.glowLayer)) map.addLayer(r.glowLayer)
-        } else {
-          if (map.hasLayer(r.glowLayer)) map.removeLayer(r.glowLayer)
-        }
-      }
-      if (r.coreLayer && map) {
-        if (isVisible) {
-          if (!map.hasLayer(r.coreLayer)) map.addLayer(r.coreLayer)
-        } else {
-          if (map.hasLayer(r.coreLayer)) map.removeLayer(r.coreLayer)
-        }
-      }
-      if (Array.isArray(r.dashLayers)) {
-        r.dashLayers.forEach(d => {
-          if (d && map) {
-            if (isVisible) {
-              if (!map.hasLayer(d)) map.addLayer(d)
-            } else {
-              if (map.hasLayer(d)) map.removeLayer(d)
-            }
-          }
-        })
-      }
-    })
-  }
-}
-
-function toggleBaseMap() {
-  if (!map || !baseMapGroup) return
-  if (chkShowBaseMap.value) {
-    if (!map.hasLayer(baseMapGroup)) map.addLayer(baseMapGroup)
-  } else {
-    if (map.hasLayer(baseMapGroup)) map.removeLayer(baseMapGroup)
-  }
-}
-
-function toggleRoadLayer() {
-  if (!map || !wmtsRoadLayer) return
-  if (chkShowRoads.value) {
-    if (!map.hasLayer(wmtsRoadLayer)) map.addLayer(wmtsRoadLayer)
-  } else {
-    if (map.hasLayer(wmtsRoadLayer)) map.removeLayer(wmtsRoadLayer)
-  }
-}
-
-let currentNetworkLoadSeq = 0
-
-async function loadRoadNetworkRange(networkId) {
-  const loadSeq = ++currentNetworkLoadSeq
-  currentNetworkMeta = null
-  currentNetworkBoundary = null
-
-  // 1. 切换区域/路网时立即重置并清除已有路径、起终点标注与结果面板
-  resetRoute()
-
-  // 2. 切换路网时立即移除旧边界，避免移动时残留漂移
-  if (xzqHighlightLayer && map) {
-    map.removeLayer(xzqHighlightLayer)
-    xzqHighlightLayer = null
-  }
-  if (!networkId) return
-
-  try {
-    const targetNet = Array.isArray(networksList.value) ? networksList.value.find(n => n.id === networkId) : null
-    const metaUrl = `${pgrbApiBase}/meta?networkId=${encodeURIComponent(networkId)}`
-    const boundaryUrl = `${pgrbApiBase}/boundary-binary?networkId=${encodeURIComponent(networkId)}`
-    console.log(`[PGRB Meta]  从服务端获取轻量元数据与统一边界流 (零全量拓扑下载，杜绝泄露): ${networkId}`)
-
-    const [metaResp, boundaryResp] = await Promise.all([
-      fetch(metaUrl),
-      fetch(boundaryUrl)
-    ])
-
-    if (!metaResp.ok) {
-      throw new Error(`获取服务端路网元数据失败 HTTP ${metaResp.status}`)
-    }
-    const res = await metaResp.json()
-    if (res.code !== 200 || !res.data) {
-      throw new Error(`元数据响应异常: ${res.message || res.msg || '未知错误'}`)
-    }
-
-    if (loadSeq !== currentNetworkLoadSeq || selectedNetworkId.value !== networkId) return
-
-    const meta = res.data
-    currentNetworkMeta = meta
-
-    // 解析边界二进制流 (由 Header.version 统筹，体积缩减 80%+)
-    if (boundaryResp.ok) {
-      const boundaryBuf = await boundaryResp.arrayBuffer()
-      if (boundaryBuf && boundaryBuf.byteLength >= 8) {
-        try {
-          currentNetworkBoundary = BoundaryRouteDecode.decodeBoundary(boundaryBuf)
-          console.log(`[PGRB Boundary] ✅ 边界二进制解码成功: ${currentNetworkBoundary.ringCount} 环, ${currentNetworkBoundary.totalPointCount} 顶点, 体积 ${(boundaryBuf.byteLength / 1024).toFixed(1)} KB`)
-        } catch (bErr) {
-          console.warn(`[PGRB Boundary] 边界流解码异常:`, bErr)
-        }
-      }
-    }
-
-    console.log(`[PGRB v${meta.version || 4}] 服务端常驻内存图就绪: ${meta.nodeCount} 节点, ${meta.edgeCount} 边${meta.boundaryPointCount > 0 ? `, 边界点: ${meta.boundaryPointCount}` : ''}${meta.boundaryRingCount ? `, 边界环: ${meta.boundaryRingCount}` : ''} `)
-
-    // 2. 地图平滑移动/缩放至路网 BBOX 范围
-    if (meta.bbox && map) {
-      const bounds = L.latLngBounds(
-        [meta.bbox.minLat, meta.bbox.minLng],
-        [meta.bbox.maxLat, meta.bbox.maxLng]
-      )
-      await flyMapToBounds(bounds, { padding: [50, 50], duration: 0.8 })
-    } else if (targetNet && targetNet.centerLat && targetNet.centerLng) {
-      const zoom = targetNet.defaultZoom || 15
-      await flyMapToCenter(targetNet.centerLat, targetNet.centerLng, zoom, 0.8)
-    }
-
-    if (loadSeq !== currentNetworkLoadSeq || selectedNetworkId.value !== networkId) return
-
-    // 3. 待地图平移到位后，直接利用解析出的边界 GeoJSON 渲染高亮虚线框
-    let boundaryGeo = currentNetworkBoundary ? currentNetworkBoundary.geojson : meta.boundaryGeoJSON
-    if (!boundaryGeo && selectedNetworkId.value === networkId) {
-      try {
-        const xzqBResp = await fetch(`${xzqApiBase}/boundary?networkId=${encodeURIComponent(networkId)}`).then(r => r.json())
-        if (xzqBResp.code === 200 && xzqBResp.data && xzqBResp.data.geojson) {
-          const rawGj = xzqBResp.data.geojson
-          boundaryGeo = typeof rawGj === 'string' ? JSON.parse(rawGj) : rawGj
-        }
-      } catch (e) { }
-    }
-    if (map && selectedNetworkId.value === networkId && boundaryGeo) {
-      if (xzqHighlightLayer) {
-        map.removeLayer(xzqHighlightLayer)
-      }
-      xzqHighlightLayer = L.geoJSON(boundaryGeo, {
-        renderer: L.svg({ padding: 2.0 }),
-        style: {
-          stroke: true,
-          color: '#38bdf8',
-          weight: 3,
-          opacity: 1.0,
-          dashArray: '8, 8',
-          fill: false,
-          fillOpacity: 0
-        }
-      }).addTo(map)
-    }
-  } catch (err) {
-    console.error('[PGRB Meta] 服务端元数据或边界加载失败:', err)
-  }
-}
-
-const xzqListCache = new Map()
-
-async function getXzqListByLevel(level) {
-  if (xzqListCache.has(level)) {
-    return xzqListCache.get(level)
-  }
-  try {
-    const res = await fetch(`${xzqApiBase}/list?level=${level}`).then(r => r.json())
-    if (res.code === 200 && res.data && Array.isArray(res.data.list)) {
-      xzqListCache.set(level, res.data.list)
-      return res.data.list
-    }
-  } catch (e) {
-    console.error(`加载 ${level} 行政区划列表失败:`, e)
-  }
-  return []
-}
-
-async function enrichNetworksWithFullName(rawList) {
-  if (!Array.isArray(rawList)) return []
-
-  const levelsNeeded = new Set()
-  for (const net of rawList) {
-    if (net.id && net.id.startsWith('xzq_')) {
-      const parts = net.id.split('_')
-      if (parts.length >= 3) {
-        levelsNeeded.add(parts[1])
-      }
-    }
-  }
-
-  await Promise.all(Array.from(levelsNeeded).map(lvl => getXzqListByLevel(lvl)))
-
-  return rawList.map(net => {
-    if (net.name && (net.name.includes('市') || net.name.includes('州'))) {
-      return { ...net }
-    }
-
-    if (net.id && net.id.startsWith('xzq_')) {
-      const parts = net.id.split('_')
-      if (parts.length >= 3) {
-        const lvl = parts[1] // 'county' | 'town' | 'village'
-        let featId = parts.slice(2).join('_')
-        if (featId.endsWith('_3d')) {
-          featId = featId.slice(0, -3)
-        }
-        const list = xzqListCache.get(lvl) || []
-
-        const matchItem = list.find(item =>
-          String(item.id) === String(featId) ||
-          item.name === net.name ||
-          (item.fields && Object.values(item.fields).some(v => v === net.name))
-        )
-
-        if (matchItem && matchItem.fields) {
-          const full = Object.values(matchItem.fields).filter(v => v && typeof v === 'string' && v.trim() !== '').join('')
-          if (full) {
-            return { ...net, name: full }
-          }
-        }
-      }
-    } else if (net.id === 'shjd_road' && (!net.name || !net.name.includes('市'))) {
-      return { ...net, name: '成都市成华区沙河街道' }
-    }
-
-    return { ...net }
-  })
-}
-
-async function fetchRoadNetworks(targetSelectId = null, autoSwitchMap = true) {
-  networksLoading.value = true
-  try {
-    let listData = []
-    try {
-      const pgrbRes = await fetch(`${pgrbApiBase}/list?level=all`).then(r => r.json())
-      if (pgrbRes.code === 200 && Array.isArray(pgrbRes.data) && pgrbRes.data.length > 0) {
-        listData = pgrbRes.data.map(p => {
-          let lvl = p.level
-          if (p.networkId && p.networkId.startsWith('xzq_city_')) lvl = 'city'
-          else if (p.networkId && p.networkId.startsWith('xzq_county_')) lvl = 'county'
-          else if (p.networkId && p.networkId.startsWith('xzq_town_')) lvl = 'town'
-          else if (p.networkId && (p.networkId.startsWith('xzq_village_') || p.networkId.startsWith('xzq_street_'))) lvl = 'village'
-          else if (p.networkId && (p.networkId.startsWith('shp_') || p.level === 'shp')) lvl = 'shp'
-          const cleanName = String(p.networkName || '').replace(/[\s\(\（]*3D(?:立体分层)?[\)\）]*/g, '').trim()
-          return {
-            id: p.networkId,
-            networkId: p.networkId,
-            name: cleanName,
-            networkName: cleanName,
-            level: lvl,
-            fileName: p.fileName,
-            filePath: p.filePath,
-            fileSize: p.fileSize,
-            fileSizeFmt: p.fileSizeFmt,
-            nodeCount: p.nodeCount,
-            edgeCount: p.edgeCount,
-            pointCount: p.pointCount,
-            boundaryPointCount: p.boundaryPointCount,
-            centerLng: p.centerLng,
-            centerLat: p.centerLat,
-            defaultZoom: p.defaultZoom || 15,
-            buildTime: p.buildTime,
-            roadTable: `3d_road.${p.networkId}_base`,
-            nodedTable: `3d_road.${p.networkId}_base_noded`
-          }
-        })
-      }
-    } catch (e) {
-      console.warn('获取服务端 PGRB 列表失败，回退到历史 networks 接口:', e)
-    }
-
-    // 始终补充检测 PostgreSQL 中已构建但可能尚未落盘 .pgrb 的 3D 路网，避免路网丢失
-    try {
-      const response = await fetch(`${routeDataManageApiBase}/networks?mode=3d`)
-      const res = await response.json()
-      if (res.code === 200 && Array.isArray(res.data)) {
-        const pgrbIds = new Set(listData.map(item => item.id))
-        const uncompiled3d = res.data.filter(net => {
-          const is3d = (net.roadTable && net.roadTable.includes('3d_road')) ||
-            (net.id && (net.id.endsWith('_3d') || net.id.includes('3d_')))
-          return is3d && !pgrbIds.has(net.id)
-        })
-        for (const net of uncompiled3d) {
-          let lvl = net.level
-          if (net.id && net.id.startsWith('xzq_city_')) lvl = 'city'
-          else if (net.id && net.id.startsWith('xzq_county_')) lvl = 'county'
-          else if (net.id && net.id.startsWith('xzq_town_')) lvl = 'town'
-          else if (net.id && (net.id.startsWith('xzq_village_') || net.id.startsWith('xzq_street_'))) lvl = 'village'
-          else if (net.id && (net.id.startsWith('shp_') || net.level === 'shp')) lvl = 'shp'
-          const cleanName = String(net.name || net.id).replace(/[\s\(\（]*3D(?:立体分层)?[\)\）]*/g, '').trim()
-          listData.push({
-            ...net,
-            networkId: net.id,
-            level: lvl,
-            name: cleanName,
-            networkName: cleanName
-          })
-          // 异步触发生成 .pgrb 二进制加速文件
-          fetch(`${pgrbApiBase}/recompile?networkId=${encodeURIComponent(net.id)}`, { method: 'POST' }).catch(() => { })
-        }
-      }
-    } catch (e) {
-      console.warn('同步检测 PostgreSQL 3D 路网失败:', e)
-    }
-
-    if (listData.length > 0) {
-      const enrichedList = await enrichNetworksWithFullName(listData)
-      networksList.value = enrichedList
-      editableNetworks.value = enrichedList.map(net => ({
-        ...net,
-        editingName: net.name || net.id
-      }))
-
-      if (!autoSwitchMap) {
-        return
-      }
-
-      let targetNet = null
-      if (targetSelectId) {
-        targetNet = enrichedList.find(n => n.id === targetSelectId)
-      } else if (selectedNetworkId.value) {
-        targetNet = enrichedList.find(n => n.id === selectedNetworkId.value)
-      }
-
-      if (targetNet) {
-        selectedLevelFilter.value = getNetworkLevel(targetNet)
-        selectedNetworkId.value = targetNet.id
-      } else {
-        const currentMatch = enrichedList.filter(n => getNetworkLevel(n) === selectedLevelFilter.value)
-        if (currentMatch.length > 0) {
-          selectedNetworkId.value = currentMatch[0].id
-        } else {
-          const firstNet = enrichedList[0]
-          selectedLevelFilter.value = getNetworkLevel(firstNet)
-          selectedNetworkId.value = firstNet.id
-        }
-      }
-      loadRoadNetworkRange(selectedNetworkId.value)
-    } else {
-      networksList.value = []
-      editableNetworks.value = []
-      if (autoSwitchMap) {
-        selectedNetworkId.value = ''
-        loadRoadNetworkRange(null)
-      }
-    }
-  } catch (err) {
-    console.error('获取路网配置列表异常:', err)
-    networksList.value = []
-    editableNetworks.value = []
-    if (autoSwitchMap) {
-      selectedNetworkId.value = ''
-      loadRoadNetworkRange(null)
-    }
-  } finally {
-    networksLoading.value = false
-  }
-}
-
-function onLevelFilterChange() {
-  const currentFiltered = filteredNetworksList.value
-  if (currentFiltered.length > 0) {
-    const exists = currentFiltered.some(net => net.id === selectedNetworkId.value)
-    if (!exists) {
-      selectedNetworkId.value = currentFiltered[0].id
-      loadRoadNetworkRange(selectedNetworkId.value)
-    }
-  } else {
-    selectedNetworkId.value = ''
-    loadRoadNetworkRange(null)
-  }
-}
-
-function onNetworkChange() {
-  loadRoadNetworkRange(selectedNetworkId.value)
-}
-
-function clearSingleRouteLayers() {
-  if (map) {
-    if (routeCasingLayer) { map.removeLayer(routeCasingLayer); routeCasingLayer = null }
-    if (routeGlowLayer) { map.removeLayer(routeGlowLayer); routeGlowLayer = null }
-    if (routeCoreLayer) { map.removeLayer(routeCoreLayer); routeCoreLayer = null }
-    if (startDashLayer) { map.removeLayer(startDashLayer); startDashLayer = null }
-    if (endDashLayer) { map.removeLayer(endDashLayer); endDashLayer = null }
-    if (routeArrowLayer) { map.removeLayer(routeArrowLayer); routeArrowLayer = null }
-  }
-  currentRouteCoords = null
-}
-
-function clearMultiRoutes() {
-  if (multiRouteLayers && multiRouteLayers.length > 0) {
-    multiRouteLayers.forEach(r => {
-      if (r.glowLayer && map && map.hasLayer(r.glowLayer)) map.removeLayer(r.glowLayer)
-      if (r.coreLayer && map && map.hasLayer(r.coreLayer)) map.removeLayer(r.coreLayer)
-      if (Array.isArray(r.dashLayers)) {
-        r.dashLayers.forEach(d => {
-          if (d && map && map.hasLayer(d)) map.removeLayer(d)
-        })
-      }
-    })
-    multiRouteLayers = []
-  }
-  multiRouteListItems.value = []
-  selectedRouteIdx.value = null
-}
-
-// 导航指引：指引生成 / 路段高亮 / 步骤切换 / 键盘翻页见 composables/routing/useNavGuide.js
-
-function renderRouteResult(res, engineType = '') {
-  isPlanning.value = false
-  clearMultiRoutes()
-
-  if (res.code === 200 && res.data && res.data.geometry) {
-    resStatusColor.value = '#10b981'
-    resStatus.value = engineType ? `计算成功 (${engineType})` : '计算成功'
-    resDistance.value = `${(res.data.totalDistance / 1000).toFixed(2)} km`
-    resNodes.value = `${res.data.startNode || '-'} -> ${res.data.endNode || '-'}`
-
-    clearSingleRouteLayers()
-
-    const geojson = res.data.geometry
-    currentRouteCoords = (geojson.type === 'FeatureCollection' && geojson.features && geojson.features[0])
-      ? geojson.features[0].geometry.coordinates
-      : (geojson.geometry ? geojson.geometry.coordinates : geojson.coordinates)
-
-    ensureMapPanes()
-
-    const navClickFn = function (e) {
-      if (e && e.originalEvent) {
-        e.originalEvent.stopPropagation()
-      }
-      console.log('路线被点击，弹出导航指引')
-      if (currentRouteData.value) {
-        triggerNavigationGuide(currentRouteData.value)
-      }
-    }
-
-    // 1. 深色外边框高对比描边层 (Casing Layer, weight 12)
-    routeCasingLayer = L.geoJSON(geojson, {
-      pane: 'routePane',
-      style: {
-        color: '#07162c',
-        weight: 12,
-        opacity: 0.85,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'route-interactive-line'
-      },
-      onEachFeature: function (feat, layer) {
-        layer.on('click', navClickFn)
-      }
-    }).addTo(map)
-
-    // 2. 科技蓝柔和流光外晕层 (Glow Layer, weight 16)
-    routeGlowLayer = L.geoJSON(geojson, {
-      pane: 'routePane',
-      style: {
-        color: '#0284c7',
-        weight: 16,
-        opacity: 0.35,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'route-interactive-line'
-      },
-      onEachFeature: function (feat, layer) {
-        layer.on('click', navClickFn)
-      }
-    }).addTo(map)
-
-    // 3. 核心高饱和亮蓝主干层 (Core Layer, weight 6)
-    routeCoreLayer = L.geoJSON(geojson, {
-      pane: 'routePane',
-      style: {
-        color: '#38bdf8',
-        weight: 6,
-        opacity: 1.0,
-        lineCap: 'round',
-        lineJoin: 'round',
-        className: 'route-interactive-line'
-      },
-      onEachFeature: function (feat, layer) {
-        layer.on('click', navClickFn)
-      }
-    }).addTo(map)
-
-    routeCasingLayer.on('click', navClickFn)
-    routeCoreLayer.on('click', navClickFn)
-    routeGlowLayer.on('click', navClickFn)
-
-    // 缓存当前路线数据供导航使用
-    currentRouteData.value = {
-      coordinates: currentRouteCoords,
-      totalDistance: res.data.totalDistance,
-      geometry: geojson,
-      startNode: res.data.startNode,
-      endNode: res.data.endNode
-    }
-
-    // 3. 绘制起止点引线
-    if (currentRouteCoords && currentRouteCoords.length > 0) {
-      const firstCoord = currentRouteCoords[0]
-      const lastCoord = currentRouteCoords[currentRouteCoords.length - 1]
-
-      const sLngVal = parseFloat(startLng.value)
-      const sLatVal = parseFloat(startLat.value)
-      const eLngVal = parseFloat(endLng.value)
-      const eLatVal = parseFloat(endLat.value)
-
-      if (!isNaN(sLngVal) && !isNaN(sLatVal)) {
-        startDashLayer = L.polyline(
-          [[sLatVal, sLngVal], [firstCoord[1], firstCoord[0]]],
-          { pane: 'routePane', color: '#10b981', weight: 2.5, dashArray: '4, 6', opacity: 0.85 }
-        ).addTo(map)
-      }
-
-      if (!isNaN(eLngVal) && !isNaN(eLatVal)) {
-        endDashLayer = L.polyline(
-          [[eLatVal, eLngVal], [lastCoord[1], lastCoord[0]]],
-          { pane: 'routePane', color: '#ef4444', weight: 2.5, dashArray: '4, 6', opacity: 0.85 }
-        ).addTo(map)
-      }
-
-      // 4. 沿路网绘制方向箭头
-      renderRouteArrows(currentRouteCoords, map)
-
-      // 5. 聚焦到规划路径范围
-      const allPoints = [[sLatVal, sLngVal], [eLatVal, eLngVal], ...currentRouteCoords.map(c => [c[1], c[0]])]
-      const validPoints = allPoints.filter(p => !isNaN(p[0]) && !isNaN(p[1]))
-      if (validPoints.length > 0) {
-        map.fitBounds(L.latLngBounds(validPoints), { padding: [60, 60] })
-      }
-    }
-    updateRouteVisibility()
-  } else {
-    resStatusColor.value = '#ef4444'
-    resStatus.value = `计算失败: ${res.msg || '无连通路径'}`
-    resDistance.value = '-- km'
-    resNodes.value = '-- -> --'
-  }
-}
-
-function renderMultiRoutesResult(routes, calcCostStr, paradigm) {
-  isPlanning.value = false
-  clearSingleRouteLayers()
-  clearMultiRoutes()
-
-  if (!Array.isArray(routes) || routes.length === 0) {
-    resStatusColor.value = '#ef4444'
-    resStatus.value = '未找到有效连通路径'
-    return
-  }
-
-  resStatusColor.value = '#10b981'
-  resStatus.value = calcCostStr ? `规划成功 (${calcCostStr})` : '规划成功'
-
-  resMultiCount.value = `${routes.length} 条有效路径`
-
-  let minDist = Infinity
-  let maxDist = -Infinity
-  let allLatLngs = []
-  const listItems = []
-
-  routes.forEach((rt, idx) => {
-    const color = rt.color || ROUTE_PALETTE[idx % ROUTE_PALETTE.length]
-    const label = rt.label || (paradigm === '1_to_n' ? `D${idx + 1}` : `S${idx + 1}`)
-    const distKm = (rt.totalDistance / 1000).toFixed(2)
-    if (rt.totalDistance < minDist) minDist = rt.totalDistance
-    if (rt.totalDistance > maxDist) maxDist = rt.totalDistance
-
-    const geojson = rt.geometry
-    const coords = (geojson.type === 'FeatureCollection' && geojson.features && geojson.features[0])
-      ? geojson.features[0].geometry.coordinates
-      : (geojson.geometry ? geojson.geometry.coordinates : (geojson.coordinates || []))
-
-    ensureMapPanes()
-
-    const handleMultiRouteClick = (e) => {
-      if (e && e.originalEvent) e.originalEvent.stopPropagation()
-      focusRoute(idx)
-      triggerNavigationGuide({
-        coordinates: coords,
-        totalDistance: rt.totalDistance,
-        geometry: geojson,
-        name: `路线 ${idx + 1}`
-      })
-    }
-
-    // 1. 发光外轮廓
-    const glow = L.geoJSON(geojson, {
-      pane: 'routePane',
-      style: { color: color, weight: 14, opacity: 0.35, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
-      onEachFeature: (feat, layer) => {
-        layer.on('click', handleMultiRouteClick)
-      }
-    }).addTo(map)
-
-    // 2. 核心流光层
-    const core = L.geoJSON(geojson, {
-      pane: 'routePane',
-      style: { color: color, weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
-      onEachFeature: (feat, layer) => {
-        layer.on('click', handleMultiRouteClick)
-      }
-    }).addTo(map)
-
-    core.on('click', handleMultiRouteClick)
-    glow.on('click', handleMultiRouteClick)
-
-    const tooltipText = paradigm === '1_to_n'
-      ? `中心起点 ➔ 终点 ${label}: ${distKm} km`
-      : `起点 ${label} ➔ 汇聚终点: ${distKm} km`
-    core.bindTooltip(tooltipText, { sticky: true })
-
-    // 绘制起终点虚线引线
-    const dashLayers = []
-    if (coords && coords.length > 0) {
-      const firstCoord = [coords[0][1], coords[0][0]]
-      const lastCoord = [coords[coords.length - 1][1], coords[coords.length - 1][0]]
-
-      if (paradigm === '1_to_n') {
-        const sLngVal = parseFloat(startLng.value)
-        const sLatVal = parseFloat(startLat.value)
-        if (!isNaN(sLngVal) && !isNaN(sLatVal)) {
-          allLatLngs.push([sLatVal, sLngVal])
-          const sDash = L.polyline([[sLatVal, sLngVal], firstCoord], { pane: 'routePane', color: '#10b981', weight: 2.5, dashArray: '4, 6', opacity: 0.85 }).addTo(map)
-          dashLayers.push(sDash)
-        }
-        if (rt.destPoint && !isNaN(rt.destPoint.lat) && !isNaN(rt.destPoint.lng)) {
-          allLatLngs.push([rt.destPoint.lat, rt.destPoint.lng])
-          const dDash = L.polyline([[rt.destPoint.lat, rt.destPoint.lng], lastCoord], { pane: 'routePane', color: color, weight: 2.5, dashArray: '4, 6', opacity: 0.85 }).addTo(map)
-          dashLayers.push(dDash)
-        }
-      } else if (paradigm === 'n_to_1') {
-        const eLngVal = parseFloat(endLng.value)
-        const eLatVal = parseFloat(endLat.value)
-        if (rt.origPoint && !isNaN(rt.origPoint.lat) && !isNaN(rt.origPoint.lng)) {
-          allLatLngs.push([rt.origPoint.lat, rt.origPoint.lng])
-          const oDash = L.polyline([[rt.origPoint.lat, rt.origPoint.lng], firstCoord], { pane: 'routePane', color: color, weight: 2.5, dashArray: '4, 6', opacity: 0.85 }).addTo(map)
-          dashLayers.push(oDash)
-        }
-        if (!isNaN(eLngVal) && !isNaN(eLatVal)) {
-          allLatLngs.push([eLatVal, eLngVal])
-          const eDash = L.polyline([lastCoord, [eLatVal, eLngVal]], { pane: 'routePane', color: '#ef4444', weight: 2.5, dashArray: '4, 6', opacity: 0.85 }).addTo(map)
-          dashLayers.push(eDash)
-        }
-      }
-    }
-
-    coords.forEach(c => allLatLngs.push([c[1], c[0]]))
-    multiRouteLayers.push({ id: idx, glowLayer: glow, coreLayer: core, dashLayers: dashLayers, coords: coords, totalDistance: rt.totalDistance })
-
-    listItems.push({
-      id: idx,
-      label,
-      color,
-      distKm,
-      nodeCount: rt.path ? rt.path.length : '-'
-    })
-  })
-
-  const minKm = (minDist / 1000).toFixed(2)
-  const maxKm = (maxDist / 1000).toFixed(2)
-  resMultiExtremes.value = `${minKm} km / ${maxKm} km`
-  multiRouteListItems.value = listItems
-
-  // 默认选择第一条多路线并准备导航数据
-  if (routes.length > 0) {
-    const first = routes[0]
-    const firstCoords = (first.geometry.type === 'FeatureCollection' && first.geometry.features && first.geometry.features[0])
-      ? first.geometry.features[0].geometry.coordinates
-      : (first.geometry.geometry ? first.geometry.geometry.coordinates : (first.geometry.coordinates || []))
-    currentRouteData.value = {
-      coordinates: firstCoords,
-      totalDistance: first.totalDistance,
-      geometry: first.geometry,
-      name: '路线 1'
-    }
-    clearNavHighlight()
-    clearNavGuideContent()
-  }
-
-  if (allLatLngs.length > 0) {
-    map.fitBounds(L.latLngBounds(allLatLngs), { padding: [50, 50] })
-  }
-  updateRouteVisibility()
-}
-
-function focusRoute(idx) {
-  selectedRouteIdx.value = idx
-  multiRouteLayers.forEach((r, i) => {
-    if (i === idx) {
-      r.glowLayer.setStyle({ weight: 16, opacity: 0.8 })
-      r.coreLayer.setStyle({ weight: 7, opacity: 1.0 })
-      if (Array.isArray(r.dashLayers)) {
-        r.dashLayers.forEach(d => { if (d && d.setStyle) d.setStyle({ opacity: 1.0, weight: 3 }) })
-      }
-      if (r.coords && r.coords.length > 0) {
-        const pts = r.coords.map(c => [c[1], c[0]])
-        if (Array.isArray(r.dashLayers)) {
-          r.dashLayers.forEach(d => {
-            if (d && d.getLatLngs) {
-              const dPts = d.getLatLngs()
-              if (dPts && dPts.length > 0) pts.push(dPts[0], dPts[dPts.length - 1])
-            }
-          })
-        }
-        const bounds = L.latLngBounds(pts)
-        map.fitBounds(bounds, { padding: [60, 60] })
-      }
-      currentRouteData.value = {
-        coordinates: r.coords,
-        totalDistance: r.totalDistance,
-        geometry: r.coreLayer.toGeoJSON ? r.coreLayer.toGeoJSON() : null,
-        name: `路线 ${idx + 1}`
-      }
-      clearNavHighlight()
-      clearNavGuideContent()
-      if (isNavDrawerOpen.value) {
-        triggerNavigationGuide(currentRouteData.value)
-      }
-    } else {
-      r.glowLayer.setStyle({ weight: 6, opacity: 0.2 })
-      r.coreLayer.setStyle({ weight: 3, opacity: 0.4 })
-      if (Array.isArray(r.dashLayers)) {
-        r.dashLayers.forEach(d => { if (d && d.setStyle) d.setStyle({ opacity: 0.25, weight: 1.5 }) })
-      }
-    }
-  })
-}
-
-async function planRoute() {
-  resetPickingMode()
-  stopContinuousPicking()
-
-  clearSingleRouteLayers()
-  clearMultiRoutes()
-  clearAnimateLayers()
-  clearNavHighlight()
-  clearNavGuideContent()
-  closeNavDrawer(true)
-  currentRouteData.value = null
-  currentNavGuideCache.value = null
-
-  const isDirected = true
-
-  if (!selectedNetworkId.value) {
-    alert('请先选择有效的路网！')
-    return
-  }
-
-  // ========================================================
-  // 规划范式 1: 1 对 N (单起点 -> 多终点)
-  // ========================================================
-  if (currentParadigm.value === '1_to_n') {
-    const sLng = parseFloat(startLng.value)
-    const sLat = parseFloat(startLat.value)
-
-    if (isNaN(sLng) || isNaN(sLat)) {
-      alert('请先在地图上选定或输入有效的中心起点坐标！')
-      return
-    }
-
-    if (!isPointInCurrentBoundary(sLng, sLat)) {
-      showBoundaryWarningPopup([sLat, sLng], '起点坐标超出路网边界范围')
-      return
-    }
-
-    if (!multiDestPoints.value || multiDestPoints.value.length === 0) {
-      alert('请点击“➕ 在地图上连续选终点”，至少添加 1 个目标终点！')
-      return
-    }
-
-    clearSingleRouteLayers()
-    clearMultiRoutes()
-
-    showResultCard.value = true
-    resStatusColor.value = '#38bdf8'
-    resStatus.value = '1对N 多目标规划中...'
-    isPlanning.value = true
-
-    const t0 = performance.now()
-    try {
-      const planRes = await fetch(`${pgrbApiBase}/plan-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          networkId: selectedNetworkId.value,
-          mode: '1_to_n',
-          center: { lng: sLng, lat: sLat },
-          points: multiDestPoints.value.map((d, i) => ({ id: d.id, idx: i, lng: d.lng, lat: d.lat })),
-          directed: isDirected
-        })
-      }).then(r => r.json())
-
-      const t1 = performance.now()
-      const calcCostMs = (t1 - t0).toFixed(1)
-
-      if (planRes && planRes.code === 200 && planRes.data && planRes.data.routes) {
-        const routes = planRes.data.routes.map(r => ({
-          destId: r.id,
-          destIdx: r.idx,
-          destPoint: r.point,
-          color: (multiDestPoints.value[r.idx] && multiDestPoints.value[r.idx].color) || null,
-          label: `D${r.idx + 1}`,
-          totalDistance: r.totalDistance,
-          startNode: r.startNode,
-          endNode: r.endNode,
-          geometry: r.geometry
-        }))
-        renderMultiRoutesResult(routes, `${planRes.data.costTimeMs || calcCostMs} ms 服务端算路 `, '1_to_n')
-      } else {
-        isPlanning.value = false
-        resStatusColor.value = '#ef4444'
-        resStatus.value = (planRes && planRes.message) || '1对N 规划失败'
-      }
-    } catch (e) {
-      isPlanning.value = false
-      resStatusColor.value = '#ef4444'
-      resStatus.value = '服务端算路请求异常: ' + e.message
-    }
-    return
-  }
-
-  // ========================================================
-  // 规划范式 2: N 对 1 (多起点 -> 单终点)
-  // ========================================================
-  if (currentParadigm.value === 'n_to_1') {
-    const eLng = parseFloat(endLng.value)
-    const eLat = parseFloat(endLat.value)
-
-    if (isNaN(eLng) || isNaN(eLat)) {
-      alert('请先在地图上选定或输入有效的目标终点坐标！')
-      return
-    }
-
-    if (!isPointInCurrentBoundary(eLng, eLat)) {
-      showBoundaryWarningPopup([eLat, eLng], '终点坐标超出路网边界范围')
-      return
-    }
-
-    if (!multiOrigPoints.value || multiOrigPoints.value.length === 0) {
-      alert('请点击“➕ 在地图上连续选起点”，至少添加 1 个起点！')
-      return
-    }
-
-    clearSingleRouteLayers()
-    clearMultiRoutes()
-
-    showResultCard.value = true
-    resStatusColor.value = '#38bdf8'
-    resStatus.value = 'N对1 多起点汇聚中...'
-    isPlanning.value = true
-
-    const t0 = performance.now()
-    try {
-      const planRes = await fetch(`${pgrbApiBase}/plan-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          networkId: selectedNetworkId.value,
-          mode: 'n_to_1',
-          center: { lng: eLng, lat: eLat },
-          points: multiOrigPoints.value.map((o, i) => ({ id: o.id, idx: i, lng: o.lng, lat: o.lat })),
-          directed: isDirected
-        })
-      }).then(r => r.json())
-
-      const t1 = performance.now()
-      const calcCostMs = (t1 - t0).toFixed(1)
-
-      if (planRes && planRes.code === 200 && planRes.data && planRes.data.routes) {
-        const routes = planRes.data.routes.map(r => ({
-          origId: r.id,
-          origIdx: r.idx,
-          origPoint: r.point,
-          color: (multiOrigPoints.value[r.idx] && multiOrigPoints.value[r.idx].color) || null,
-          label: `S${r.idx + 1}`,
-          totalDistance: r.totalDistance,
-          startNode: r.startNode,
-          endNode: r.endNode,
-          geometry: r.geometry
-        }))
-        renderMultiRoutesResult(routes, `${planRes.data.costTimeMs || calcCostMs} ms 服务端算路 `, 'n_to_1')
-      } else {
-        isPlanning.value = false
-        resStatusColor.value = '#ef4444'
-        resStatus.value = (planRes && planRes.message) || 'N对1 汇聚规划失败'
-      }
-    } catch (e) {
-      isPlanning.value = false
-      resStatusColor.value = '#ef4444'
-      resStatus.value = '服务端算路请求异常: ' + e.message
-    }
-    return
-  }
-
-  // ========================================================
-  // 规划范式 3: 经典 1 对 1 (单起点 -> 单终点)
-  // ========================================================
-  const sLng = parseFloat(startLng.value)
-  const sLat = parseFloat(startLat.value)
-  const eLng = parseFloat(endLng.value)
-  const eLat = parseFloat(endLat.value)
-
-  if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
-    alert('请先在地图上点击选点或输入有效的起点与终点经纬度坐标！')
-    return
-  }
-
-  if (!isPointInCurrentBoundary(sLng, sLat)) {
-    showBoundaryWarningPopup([sLat, sLng], '起点坐标超出边界范围')
-    return
-  }
-
-  if (!isPointInCurrentBoundary(eLng, eLat)) {
-    showBoundaryWarningPopup([eLat, eLng], '终点坐标超出边界范围')
-    return
-  }
-
-  clearSingleRouteLayers()
-  clearMultiRoutes()
-
-  showResultCard.value = true
-  resStatusColor.value = '#38bdf8'
-  resStatus.value = '计算中...'
-  resDistance.value = '-- km'
-  resNodes.value = '-- -> --'
-  isPlanning.value = true
-
-  const t0 = performance.now()
-  try {
-    const planResp = await fetch(`${pgrbApiBase}/plan-binary`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        networkId: selectedNetworkId.value,
-        startLng: sLng,
-        startLat: sLat,
-        endLng: eLng,
-        endLat: eLat,
-        directed: isDirected
-      })
-    })
-
-    let planRes
-    if (planResp.ok) {
-      const arrayBuf = await planResp.arrayBuffer()
-      if (BoundaryRouteDecode.isPGRP(arrayBuf)) {
-        planRes = BoundaryRouteDecode.decodeRoutePath(arrayBuf)
-        console.log(`[PGRP Route]  路径二进制解码成功: 距离 ${(planRes.data.totalDistance / 1000).toFixed(2)} km, 点数 ${planRes.data.coordCount}, 字节 ${arrayBuf.byteLength} B`)
-      } else {
-        planRes = JSON.parse(new TextDecoder().decode(arrayBuf))
-      }
-    } else {
-      try {
-        const errBuf = await planResp.arrayBuffer()
-        if (BoundaryRouteDecode.isPGRP(errBuf)) {
-          planRes = BoundaryRouteDecode.decodeRoutePath(errBuf)
-        } else {
-          planRes = JSON.parse(new TextDecoder().decode(errBuf))
-        }
-      } catch (e) {
-        planRes = { code: planResp.status, message: `HTTP ${planResp.status}` }
-      }
-    }
-
-    const t1 = performance.now()
-    const calcCostMs = (t1 - t0).toFixed(1)
-
-    if (planRes && planRes.code === 200 && planRes.data) {
-      renderRouteResult(planRes, `${planRes.data.costTimeMs || calcCostMs} ms PGRP二进制算路 `)
-    } else {
-      isPlanning.value = false
-      resStatusColor.value = '#ef4444'
-      resStatus.value = (planRes && (planRes.message || planRes.msg)) ? (planRes.message || planRes.msg) : '起点与终点之间未找到连通路径 (服务端算路)'
-    }
-  } catch (e) {
-    isPlanning.value = false
-    resStatusColor.value = '#ef4444'
-    resStatus.value = '服务端算路请求异常: ' + e.message
-  }
-}
+// 已抽离到 composables/routing/ 的职责索引：
+//   useBoundaryGuard    边界几何判定、当前路网边界校验与越界气泡提示
+//   useLayerVisibility  底图 / 道路瓦片显隐开关
+//   useMapCamera        缩放徽章、pane 初始化、飞行定位与路线视野适配
+//   useMapPicking       起终点标记同步、单点与连续选点、范式切换、多选点增删
+//   useNavGuide         导航指引生成、路段高亮、步骤切换与键盘翻页
+//   useNetworkBuild     行政区划建网管线（进度模拟、落盘轮询、倒计时与重试）
+//   useNetworkHelpers   区划全名拼接、级别判定、已建集合、搜索防抖与滚动加载
+//   useNetworkManage    弹窗开关、路网 CRUD、SHP 上传建网与区划列表加载
+//   useRoadNetworkData  路网列表拉取与全名补全、级别过滤、元数据与边界流加载
+//   useRouteAnimation   A* 动画演进：帧序构建、逐帧渲染、播放控制
+//   useRoutePlan        1:1 / 1:N / N:1 三种范式的自检、请求与状态推进
+//   useRouteRendering   单/多路线绘制与清理、图层显隐与聚焦、方向箭头
 
 function resetRoute() {
   resetPickingMode()
@@ -1839,401 +406,69 @@ function resetRoute() {
 
 // 动画演进引擎：帧序构建 / 逐帧渲染 / 播放控制 / 结果回写见 composables/routing/useRouteAnimation.js
 
-function openManageModal() {
-  editableNetworks.value = networksList.value.map(net => ({
-    ...net,
-    editingName: net.name || net.id
-  }))
-  manageLevelFilter.value = selectedLevelFilter.value || 'county'
-  showManageModal.value = true
-}
+// 弹窗开关、路网改名/重编译/删除、SHP 上传建网与区划列表加载见 composables/routing/useNetworkManage.js
 
-function openXzqFromManage() {
-  showManageModal.value = false
-  xzqMsg.show = false
-  selectedXzqItem.value = null
-  xzqSearchKeyword.value = ''
-  showXzqModal.value = true
-  initXzqLevels()
-}
+// 地图相机 / 视野 / pane：缩放徽章、飞行定位、路线视野适配均由 useMapCamera 维护
+const { zoomValue, updateZoomDisplay, ensureMapPanes, flyMapToBounds, flyMapToCenter, fitCurrentRouteBounds } = useMapCamera({
+  getMap: () => map,
+  routeDataRef: currentRouteData
+})
 
-function openUploadModal(mode = 'folder') {
-  uploadMode.value = mode
-  showManageModal.value = false
-  showXzqModal.value = false
-  showUploadModal.value = true
-  uploadMsg.show = false
-  shpFilesSummary.show = false
-  uploadNetId.value = ''
-  uploadNetName.value = ''
-  uploadEncoding.value = 'GBK'
-  detectedShpFile = null
-  detectedMatchedFiles = []
-  isUploadingShp.value = false
-  uploadSubmitText.value = '⏳ 处理中...'
-  // file input 由 v-if 重新挂载，无需再手动清空（清空逻辑见 ShpUploadModal 内 watch(uploadMode)）
-}
+// 区划/路网通用工具：全名拼接、级别判定、已建集合与搜索防抖由 useNetworkHelpers 维护
+const {
+  getXzqItemFullName, getNetworkLevel, countByLevel,
+  getExistingXzqIdSet, getExistingXzqNameSet, currentLevelExistingCount, handleXzqScroll
+} = useNetworkHelpers({
+  networksList,
+  editableNetworks,
+  currentLevel,
+  xzqSearchKeyword,
+  xzqHasMore,
+  isXzqLoadingMore,
+  xzqListLoading,
+  xzqPage,
+  loadXzqList: (level, append) => loadXzqList(level, append)
+})
 
-function openUploadFromManage(mode = 'folder') {
-  showManageModal.value = false
-  openUploadModal(mode)
-}
+// 路网数据：列表拉取、全名补全、元数据与边界流加载由 useRoadNetworkData 维护
+const {
+  getNetworkMeta, getNetworkBoundary,
+  loadRoadNetworkRange, getXzqListByLevel, enrichNetworksWithFullName,
+  fetchRoadNetworks, onLevelFilterChange, onNetworkChange
+} = useRoadNetworkData({
+  getMap: () => map,
+  networksList,
+  editableNetworks,
+  networksLoading,
+  selectedNetworkId,
+  selectedLevelFilter,
+  filteredNetworksList,
+  getNetworkLevel,
+  getXzqHighlightLayer: () => xzqHighlightLayer,
+  setXzqHighlightLayer: (layer) => { xzqHighlightLayer = layer },
+  resetRoute,
+  flyMapToBounds,
+  flyMapToCenter,
+  pgrbApiBase,
+  routeDataManageApiBase,
+  xzqApiBase
+})
 
-function switchUploadMode(mode) {
-  if (uploadMode.value === mode) return
-  uploadMode.value = mode
-  detectedShpFile = null
-  detectedMatchedFiles = []
-  shpFilesSummary.show = false
-  uploadNetId.value = ''
-  uploadNetName.value = ''
-  // 切换方案后 file input 由 ShpUploadModal 内部 watch(uploadMode) 清空
-}
+// 边界守卫：几何判定、边界校验与越界气泡由 useBoundaryGuard 维护
+const { isPointInCurrentBoundary, showBoundaryWarningPopup } = useBoundaryGuard({
+  getMap: () => map,
+  getNetworkBoundary,
+  getNetworkMeta
+})
 
-function handleShpFilesChange(e, mode = uploadMode.value) {
-  const files = e.target.files
-  if (!files || files.length === 0) {
-    detectedShpFile = null
-    detectedMatchedFiles = []
-    shpFilesSummary.show = false
-    return
-  }
-
-  const shpRelatedExtensions = ['.shp', '.dbf', '.shx', '.prj', '.cpg', '.sbn', '.sbx']
-  detectedMatchedFiles = []
-  detectedShpFile = null
-
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i]
-    const name = f.name.toLowerCase()
-    const ext = name.substring(name.lastIndexOf('.'))
-    if (shpRelatedExtensions.includes(ext)) {
-      detectedMatchedFiles.push(f)
-      if (ext === '.shp' && !detectedShpFile) {
-        detectedShpFile = f
-      }
-    }
-  }
-
-  if (!detectedShpFile) {
-    shpFilesSummary.show = true
-    shpFilesSummary.color = '#ef4444'
-    shpFilesSummary.text = mode === 'folder'
-      ? '⚠️ 未在选择的文件夹中检测到 .shp 主图层文件，请确认选择的是正确的 Shapefile 目录！'
-      : '⚠️ 未包含 .shp 主图层文件，请确保多选的文件中含有 .shp 几何主文件！'
-    return
-  }
-
-  const rawBaseName = detectedShpFile.name.replace(/\.shp$/i, '')
-  const cleanId = 'shp_' + rawBaseName.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '')
-
-  if (!uploadNetId.value || uploadNetId.value.startsWith('shp_')) {
-    uploadNetId.value = cleanId
-  }
-  if (!uploadNetName.value || uploadNetName.value.endsWith('(SHP)')) {
-    uploadNetName.value = `${rawBaseName} (SHP)`
-  }
-
-  const foundExts = new Set(detectedMatchedFiles.map(f => {
-    const n = f.name.toLowerCase()
-    return n.substring(n.lastIndexOf('.'))
-  }))
-
-  const requiredCore = ['.shp', '.dbf', '.shx', '.prj']
-  const missingCore = requiredCore.filter(ext => !foundExts.has(ext))
-
-  if (mode === 'files' && missingCore.length > 0) {
-    shpFilesSummary.show = true
-    shpFilesSummary.color = '#f59e0b'
-    shpFilesSummary.text = `⚠️ 核心文件未齐备：已选择 [ ${Array.from(foundExts).join(', ')} ]，缺少必备文件 [ ${missingCore.join(', ')} ]，请多选至少包含这 4 个基本文件！`
-    return
-  }
-
-  shpFilesSummary.show = true
-  shpFilesSummary.color = '#10b981'
-  if (missingCore.length === 0) {
-    shpFilesSummary.text = `✅ 4个核心要素文件已齐备: ${detectedShpFile.name} (含 ${Array.from(foundExts).join(', ')}，共 ${detectedMatchedFiles.length} 个文件)`
-  } else {
-    shpFilesSummary.text = `✅ 检测到主矢量文件: ${detectedShpFile.name} (含配套格式: ${Array.from(foundExts).join(', ')}，共 ${detectedMatchedFiles.length} 个相关文件)`
-  }
-}
-
-async function submitShpUpload() {
-  if (!detectedShpFile || detectedMatchedFiles.length === 0) {
-    alert(uploadMode.value === 'folder' ? '请先选择包含有效 .shp 矢量文件的本地文件夹！' : '请先多选包含 .shp、.dbf、.shx、.prj 核心文件的文件列表！')
-    return
-  }
-
-  if (uploadMode.value === 'files') {
-    const foundExts = new Set(detectedMatchedFiles.map(f => f.name.toLowerCase().substring(f.name.lastIndexOf('.'))))
-    const requiredCore = ['.shp', '.dbf', '.shx', '.prj']
-    const missingCore = requiredCore.filter(ext => !foundExts.has(ext))
-    if (missingCore.length > 0) {
-      alert(`⚠️ 缺少必需的核心 Shapefile 文件：${missingCore.join(', ')}！\nShapefile 构网必须同时包含 .shp、.dbf、.shx、.prj 这 4 个基本文件。`)
-      return
-    }
-  }
-
-  const netId = uploadNetId.value.trim()
-  const netName = uploadNetName.value.trim() || netId
-  const encoding = uploadEncoding.value || 'GBK'
-
-  if (!netId) {
-    alert('请输入路网唯一标识 Code！')
-    return
-  }
-  if (!/^[a-zA-Z0-9_]+$/.test(netId)) {
-    alert('路网标识 Code 仅支持英文字母、数字和下划线！')
-    return
-  }
-
-  isUploadingShp.value = true
-  uploadSubmitText.value = '⏳ 上传中...'
-  uploadMsg.show = true
-  uploadMsg.color = '#38bdf8'
-  uploadMsg.text = '⏳ [步骤 1/2] 正在上传 Shapefile 并在 PostGIS 中生成拓扑节点...'
-
-  try {
-    const formData = new FormData()
-    for (const f of detectedMatchedFiles) {
-      formData.append('files', f)
-    }
-    formData.append('networkId', netId)
-    formData.append('networkName', netName)
-    formData.append('encoding', encoding)
-
-    const uploadRes = await fetch(`${routeDataManageApiBase}/upload-shp-folder`, {
-      method: 'POST',
-      body: formData
-    }).then(r => r.json())
-
-    if (uploadRes.code !== 200) {
-      throw new Error(uploadRes.msg || '上传并在 PostGIS 构建拓扑失败')
-    }
-
-    uploadSubmitText.value = '⏳ 编译 V4...'
-    uploadMsg.text = '⏳ [步骤 2/2] PostGIS 拓扑构建成功，正在编译落盘为 V4 紧凑二进制路网与统一多环边界...'
-    const compileParams = new URLSearchParams()
-    compileParams.append('networkId', netId)
-    compileParams.append('level', 'shp')
-
-    const compileRes = await fetch(`${pgrbApiBase}/recompile`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: compileParams
-    }).then(r => r.json())
-
-    if (compileRes.code !== 200) {
-      throw new Error(compileRes.msg || '编译 V4 PGRB 失败')
-    }
-
-    const sizeFmt = compileRes.data && compileRes.data.fileSizeFmt ? compileRes.data.fileSizeFmt : '就绪'
-    uploadMsg.color = '#10b981'
-    uploadMsg.text = `✅ 路网创建并落盘成功！最新文件体积: ${sizeFmt}`
-
-    setTimeout(() => {
-      showUploadModal.value = false
-      selectedLevelFilter.value = 'shp'
-      fetchRoadNetworks(netId)
-    }, 1200)
-  } catch (err) {
-    console.error('SHP Upload and Build Error:', err)
-    isUploadingShp.value = false
-    uploadSubmitText.value = ' 上传并编译为 V4 路网'
-    uploadMsg.color = '#ef4444'
-    uploadMsg.text = `❌ ${err.message}`
-  }
-}
-
-async function saveNetworkName(net) {
-  const newName = net.editingName ? net.editingName.trim() : ''
-  if (!newName) {
-    alert('路网名称不能为空！')
-    return
-  }
-
-  try {
-    const formData = new URLSearchParams()
-    formData.append('networkId', net.id)
-    formData.append('networkName', newName)
-    const res = await fetch(`${pgrbApiBase}/update-name`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: formData
-    }).then(r => r.json())
-    if (res.code === 200) {
-      alert(`✅ ${res.msg || '名称更新成功！'}`)
-      fetchRoadNetworks(net.id)
-    } else {
-      alert(`❌ 更新失败: ${res.msg}`)
-    }
-  } catch (err) {
-    alert(`❌ 请求异常: ${err.message}`)
-  }
-}
-
-async function recompileNetwork(net) {
-  if (!confirm(`确认要重新编译路网【${net.name || net.id}】并刷新服务器磁盘 .pgrb 文件吗？`)) {
-    return
-  }
-  try {
-    const formData = new URLSearchParams()
-    formData.append('networkId', net.id)
-    const lvl = getNetworkLevel(net)
-    if (lvl) formData.append('level', lvl)
-    const res = await fetch(`${pgrbApiBase}/recompile`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: formData
-    }).then(r => r.json())
-    if (res.code === 200) {
-      alert(`✅ 重新编译落盘成功！最新文件体积: ${res.data ? res.data.fileSizeFmt : '就绪'}`)
-      fetchRoadNetworks(net.id)
-    } else {
-      alert(`❌ 重新编译失败: ${res.msg}`)
-    }
-  } catch (err) {
-    alert(`❌ 重新编译异常: ${err.message}`)
-  }
-}
-
-async function deleteNetwork(net) {
-  if (!confirm(`⚠️ 删除确认：路网【${net.name || net.id}】\n\n点击【确定】将彻底删除服务器磁盘 .pgrb 文件并级联清理 PostgreSQL 拓扑表 (${net.id}_base 和 ${net.id}_base_noded)\n点击【取消】中止操作。`)) {
-    return
-  }
-
-  try {
-    const formData = new URLSearchParams()
-    formData.append('networkId', net.id)
-    formData.append('deleteDbTable', 'true')
-    const res = await fetch(`${pgrbApiBase}/delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: formData
-    }).then(r => r.json())
-    if (res.code === 200) {
-      alert(`✅ ${res.msg || '删除成功！'}`)
-      fetchRoadNetworks()
-    } else {
-      alert(`❌ 删除失败: ${res.msg}`)
-    }
-  } catch (err) {
-    alert(`❌ 请求异常: ${err.message}`)
-  }
-}
-
-async function initXzqLevels() {
-  try {
-    const res = await fetch(`${xzqApiBase}/levels`).then(r => r.json())
-    if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
-      xzqLevels.value = res.data
-      currentLevel.value = res.data[0].key
-      loadXzqList(currentLevel.value)
-    }
-  } catch (err) {
-    console.error('Fetch XZQ levels error:', err)
-  }
-}
-
-async function switchXzqLevel(levelKey) {
-  currentLevel.value = levelKey
-  xzqSearchKeyword.value = ''
-  selectedXzqItem.value = null
-  loadXzqList(levelKey)
-}
-
-async function loadXzqList(level, isAppend = false) {
-  if (!isAppend) {
-    xzqPage.value = 1
-    xzqList.value = []
-    xzqListLoading.value = true
-  } else {
-    isXzqLoadingMore.value = true
-  }
-
-  try {
-    const kw = encodeURIComponent(xzqSearchKeyword.value || '')
-    const url = `${xzqApiBase}/list?level=${level}&page=${xzqPage.value}&pageSize=${xzqPageSize.value}&keyword=${kw}`
-    const res = await fetch(url).then(r => r.json())
-
-    if (res.code === 200 && res.data) {
-      xzqFields.value = res.data.fields || []
-      const rawList = res.data.list || []
-      xzqTotal.value = res.data.total || 0
-
-      const existingIdSet = getExistingXzqIdSet(level)
-      const existingNameSet = getExistingXzqNameSet(level)
-
-      const deduplicatedList = rawList.filter(item => {
-        const itemId = String(item.id || '').trim().toLowerCase()
-        if (itemId && existingIdSet.has(itemId)) return false
-
-        const fullName = getXzqItemFullName(item)
-        if (fullName && existingNameSet.has(fullName.trim().toLowerCase())) return false
-        if (item.name && existingNameSet.has(item.name.trim().toLowerCase())) return false
-
-        return true
-      })
-
-      if (isAppend) {
-        xzqList.value = [...xzqList.value, ...deduplicatedList]
-      } else {
-        xzqList.value = deduplicatedList
-      }
-      xzqHasMore.value = xzqList.value.length < xzqTotal.value
-    }
-  } catch (err) {
-    console.error('Fetch XZQ list error:', err)
-  } finally {
-    xzqListLoading.value = false
-    isXzqLoadingMore.value = false
-  }
-}
-
-async function onSelectXzqItem(item) {
-  selectedXzqItem.value = item
-  if (xzqHighlightLayer && map) {
-    map.removeLayer(xzqHighlightLayer)
-    xzqHighlightLayer = null
-  }
-
-  try {
-    const res = await fetch(`${xzqApiBase}/detail?level=${currentLevel.value}&featureId=${item.id}`).then(r => r.json())
-    if (res.code === 200 && res.data && map) {
-      const detail = res.data
-      const geoData = detail.geojson ? (typeof detail.geojson === 'string' ? JSON.parse(detail.geojson) : detail.geojson) : null
-
-      if (detail.bbox && Array.isArray(detail.bbox) && detail.bbox.length === 4) {
-        const bounds = L.latLngBounds(
-          [detail.bbox[1], detail.bbox[0]],
-          [detail.bbox[3], detail.bbox[2]]
-        )
-        await flyMapToBounds(bounds, { padding: [50, 50], duration: 0.8 })
-      }
-
-      if (map && geoData && selectedXzqItem.value && selectedXzqItem.value.id === item.id) {
-        if (xzqHighlightLayer) map.removeLayer(xzqHighlightLayer)
-        xzqHighlightLayer = L.geoJSON(geoData, {
-          renderer: L.svg({ padding: 2.0 }),
-          style: {
-            stroke: true,
-            color: '#38bdf8',
-            weight: 3,
-            opacity: 1.0,
-            dashArray: '8, 8',
-            fill: false,
-            fillOpacity: 0
-          }
-        }).addTo(map)
-      }
-    }
-  } catch (err) {
-    console.error('Fetch detail error:', err)
-  }
-}
-
-// 建网异步管线：进度推进 / 落盘轮询 / 成功倒计时 / 失败重试见 composables/routing/useNetworkBuild.js
-
+// 图层显隐：底图与道路瓦片开关由 useLayerVisibility 维护
+const { toggleBaseMap, toggleRoadLayer } = useLayerVisibility({
+  getMap: () => map,
+  getBaseMapGroup: () => baseMapGroup,
+  getWmtsRoadLayer: () => wmtsRoadLayer,
+  chkShowBaseMap,
+  chkShowRoads
+})
 
 // 建网异步管线：进度与逻辑由 useNetworkBuild 维护
 const {
@@ -2256,12 +491,6 @@ const {
   routeDataManageApiBase
 })
 
-// 地图相机 / 视野 / pane：缩放徽章、飞行定位、路线视野适配均由 useMapCamera 维护
-const { zoomValue, updateZoomDisplay, ensureMapPanes, flyMapToBounds, flyMapToCenter, fitCurrentRouteBounds } = useMapCamera({
-  getMap: () => map,
-  routeDataRef: currentRouteData
-})
-
 // 导航指引：状态与逻辑由 useNavGuide 维护
 const {
   isNavDrawerOpen, isNavLoading, navTripSubtitle, navStepProgressText,
@@ -2273,9 +502,112 @@ const {
   getMap: () => map,
   ensureMapPanes,
   routeDataRef: currentRouteData,
-  getRouteCoords: () => currentRouteCoords,
+  getRouteCoords: () => getRouteCoords(),
   selectedNetworkId,
   routeDataManageApiBase
+})
+
+// 路线渲染：图层绘制、清理、显隐与聚焦由 useRouteRendering 维护
+const {
+  getRouteCoords, renderRouteArrows, updateRouteVisibility,
+  clearSingleRouteLayers, clearMultiRoutes,
+  renderRouteResult, renderMultiRoutesResult, focusRoute
+} = useRouteRendering({
+  getMap: () => map,
+  chkShowRoute,
+  startLng,
+  startLat,
+  endLng,
+  endLat,
+  currentRouteData,
+  ensureMapPanes,
+  triggerNavigationGuide,
+  clearNavHighlight,
+  clearNavGuideContent,
+  isNavDrawerOpen,
+  isPlanning,
+  resStatus,
+  resStatusColor,
+  resDistance,
+  resNodes,
+  resMultiCount,
+  resMultiExtremes,
+  multiRouteListItems,
+  selectedRouteIdx,
+  ROUTE_PALETTE
+})
+
+// 地图选点：标注同步、单点拾取与连续多点拾取由 useMapPicking 维护
+const {
+  updateMarkers, togglePickMode, resetPickingMode, switchParadigm,
+  toggleContinuousPicking, stopContinuousPicking,
+  removeDestPoint, clearDestPoints, removeOrigPoint, clearOrigPoints, handleMapClick
+} = useMapPicking({
+  getMap: () => map,
+  startLng,
+  startLat,
+  endLng,
+  endLat,
+  pickingMode,
+  isContinuousPicking,
+  multiDestPoints,
+  multiOrigPoints,
+  currentParadigm,
+  ROUTE_PALETTE,
+  isPointInCurrentBoundary,
+  showBoundaryWarningPopup,
+  clearMultiRoutes,
+  showResultCard,
+  resetRoute
+})
+
+// 路网管理：弹窗开关、路网 CRUD、SHP 上传与区划列表由 useNetworkManage 维护
+const {
+  openManageModal, openXzqFromManage, openUploadModal, openUploadFromManage,
+  switchUploadMode, handleShpFilesChange, submitShpUpload,
+  saveNetworkName, recompileNetwork, deleteNetwork,
+  initXzqLevels, switchXzqLevel, loadXzqList, onSelectXzqItem
+} = useNetworkManage({
+  getMap: () => map,
+  networksList,
+  editableNetworks,
+  selectedLevelFilter,
+  showManageModal,
+  manageLevelFilter,
+  showXzqModal,
+  xzqLevels,
+  currentLevel,
+  xzqFields,
+  xzqList,
+  xzqSearchKeyword,
+  xzqListLoading,
+  isXzqLoadingMore,
+  selectedXzqItem,
+  xzqPage,
+  xzqPageSize,
+  xzqTotal,
+  xzqHasMore,
+  xzqMsg,
+  showUploadModal,
+  uploadMode,
+  uploadNetId,
+  uploadNetName,
+  uploadEncoding,
+  isUploadingShp,
+  uploadSubmitText,
+  uploadMsg,
+  shpFilesSummary,
+  getXzqItemFullName,
+  getNetworkLevel,
+  getExistingXzqIdSet,
+  getExistingXzqNameSet,
+  fetchRoadNetworks,
+  flyMapToBounds,
+  getXzqHighlightLayer: () => xzqHighlightLayer,
+  setXzqHighlightLayer: (layer) => { xzqHighlightLayer = layer },
+  pgrbApiBase,
+  routeDataManageApiBase,
+  xzqApiBase
 })
 
 // A* 动画演进：状态与逻辑由 useRouteAnimation 维护
@@ -2299,6 +631,21 @@ const {
   clearNavGuideContent,
   closeNavDrawer,
   pgrbApiBase
+})
+
+// 路径规划编排：1:1 / 1:N / N:1 三种范式的请求与状态推进由 useRoutePlan 维护
+const { planRoute } = useRoutePlan({
+  pgrbApiBase,
+  selectedNetworkId,
+  currentParadigm,
+  startLng, startLat, endLng, endLat,
+  multiDestPoints, multiOrigPoints,
+  showResultCard, resStatus, resStatusColor, resDistance, resNodes, isPlanning,
+  currentRouteData, currentNavGuideCache,
+  isPointInCurrentBoundary, showBoundaryWarningPopup,
+  resetPickingMode, stopContinuousPicking,
+  clearSingleRouteLayers, clearMultiRoutes, renderMultiRoutesResult, renderRouteResult,
+  clearAnimateLayers, clearNavHighlight, clearNavGuideContent, closeNavDrawer
 })
 
 onMounted(() => {
@@ -2366,8 +713,8 @@ onMounted(() => {
   map.on('zoom zoomend move', updateZoomDisplay)
   map.on('click', handleMapClick)
   map.on('zoomend', () => {
-    if (currentRouteCoords && currentRouteCoords.length > 1) {
-      renderRouteArrows(currentRouteCoords, map)
+    if (getRouteCoords() && getRouteCoords().length > 1) {
+      renderRouteArrows(getRouteCoords(), map)
     }
   })
 
