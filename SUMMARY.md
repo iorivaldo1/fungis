@@ -49,8 +49,28 @@
 
 ### 第三阶段：拆巨石组件，再做组件级合并 🚧 进行中
 
-- 目标：`AStar3DRoute.vue`（6794 行 = 模板 831 + 脚本 3552 + 样式 2410）拆成 composable + 子组件，再对 `/algo/routing`、`/algo/spatial-index` 做真合并（共享地图与步进状态机）。
-- 计划落点：`components/routing/`（RouteControlPanel / NetworkManageModal / HeapAnimPlayer / NavStepDrawer）、`composables/`（`useMapAdapter`、`useSpatialKnnStep`）。
+**1. `AStar3DRoute.vue` 拆分（只包壳 / 只搬不改）✅ 已完成**
+
+| 子组件（`components/routing/`） | 行数 | 职责 |
+| --- | --- | --- |
+| `XzqBuildModal.vue` | 1015 | 行政区划裁剪建网：级别切换 / 搜索分页 / 6 阶段进度卡片 |
+| `RouteControlPanel.vue` | 855 | 起终点、1:1 / 1:N / N:1、路网与范式选择 |
+| `NavStepDrawer.vue` | 608 | 分步转向导航抽屉 |
+| `NetworkManageModal.vue` | 511 | 已建路网管理：改名 / 重编译 / 删除 |
+| `ShpUploadModal.vue` | 430 | SHP 文件夹 / 多选文件上传建网 |
+| `HeapAnimPlayer.vue` | 392 | A* 堆动画演进控制栏 |
+| `RouteResultPanel.vue` | 190 | 路径结果卡片（嵌在控制面板内） |
+
+- 父页 6794 → **3927 行（−42%）**：模板 831 → 180，脚本 3552 → 3508，样式 2410 → 234（scoped 56 + 全局 178）。
+- 地图 / 算法 / 路网状态全部留在父页：子组件只收只读 props 与 `defineModel`，动作一律 `emit` 外抛；`countByLevel` / `getNetworkLevel` / `getXzqItemFullName` 等纯函数以 props 传入。
+- scoped 样式不穿透子组件，共用控件类（`.pick-btn` / `.btn-submit` / `.coord-input` / `.level-radio-*` 等）按需在组件内复制；三个弹窗迁出后父页约 300 行无消费者样式整段删除。
+- 每刀验证：`npx vite build --outDir dist --emptyOutDir` + 浏览器实测（三弹窗开关、进度卡片、上传方案切换、整页布局），零 error 零 warn。
+
+提交：`c4faa3b`、`a321d5d`、`1615861`、`6c0fe5f`
+
+**2. 组件级真合并 🔲 未开始**
+
+- 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/useMapAdapter`、`useSpatialKnnStep`），实现同一坐标下 QIX / SBN / GiST 对比。
 
 ## 三、关键技术决定
 
@@ -67,7 +87,8 @@
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
 2. `MapLibre_GL.vue` 仍动态加载 jQuery 与 `public/Public/js/` 原生脚本，尚未替换为 Vue 公共组件（第三阶段最后一步）。
-3. `AStar3DRoute.vue` 样式块 2410 行，拆组件时需要同步切分样式。
+3. `AStar3DRoute.vue` 脚本仍有 3508 行（地图、路由、建网、动画逻辑全在父页），composable（`useAStarRoute` / `useNetworkBuild`）化未开始。
+4. 拆分过程中确认的既有小瑕疵（非本次回归引入）：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认、`showXzqModal=true` 不会自动初始化行政区划列表、`clearAnimateLayers` 不复位动画徽章文案。
 
 ## 五、开发与验证
 

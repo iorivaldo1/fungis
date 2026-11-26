@@ -29,6 +29,14 @@ fungis/
 │   │   └── index.js             # 路由实例、移动端 UA 兜底、鉴权守卫、Cesium 按需加载
 │   ├── components/              # 跨引擎复用组件
 │   │   ├── TabShell.vue         # Tab 壳（query.tab 驱动 + KeepAlive）
+│   │   ├── routing/             # A* 算路页拆分产物（父页 6794 → 3927 行）
+│   │   │   ├── RouteControlPanel.vue  # 起终点 / 1:1 / 1:N / N:1 表单面板
+│   │   │   ├── RouteResultPanel.vue   # 路径结果卡片（嵌在控制面板内）
+│   │   │   ├── XzqBuildModal.vue      # 行政区划裁剪建网（含 6 阶段进度卡片）
+│   │   │   ├── ShpUploadModal.vue     # SHP 文件夹 / 多选文件上传建网
+│   │   │   ├── NetworkManageModal.vue # 已建路网管理（改名 / 重编译 / 删除）
+│   │   │   ├── NavStepDrawer.vue      # 分步转向导航抽屉
+│   │   │   └── HeapAnimPlayer.vue     # A* 堆动画演进播放器
 │   │   ├── LocatePanel.vue ShpPanel.vue JsonPanel.vue MeasurePanel.vue
 │   │   ├── ClickInfoPanel.vue LocationTablePanel.vue
 │   │   ├── UploadBtn.vue LocationBtn.vue
@@ -100,7 +108,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）、pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航，界面已拆为 `components/routing/` 下 7 个子组件）、pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化。
 - **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 
