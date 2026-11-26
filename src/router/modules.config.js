@@ -1,6 +1,10 @@
 import { RouterView } from 'vue-router'
 import Home from '../views/Home.vue'
-// 首页保持静态导入保首屏，其余视图均懒加载
+import MainPortalLayout from '../layouts/MainPortalLayout.vue'
+// 首页主门户壳层静态导入保首屏，其余三套子壳层按需懒加载
+const MobileLayout = () => import('../layouts/MobileLayout.vue')
+const HhglLayout = () => import('../layouts/HhglLayout.vue')
+const AdminLayout = () => import('../layouts/AdminLayout.vue')
 
 /**
  * 路由配置中心（单一数据源）
@@ -32,34 +36,15 @@ export const MODULE_GROUPS = [
   { key: 'server-admin',  label: '服务器监控后台', hidden: true }
 ]
 
-export const routes = [
+// 主站门户（MainPortalLayout）下的全部页面：首页 + 26 个演示页 + /blog
+// 子路由保留绝对路径 / 别名 / name，URL 与既有书签完全不变
+const portalRoutes = [
   {
-    path: '/',
+    path: '',
     name: 'Homev',
     component: Home,
     alias: '/gispros',
     meta: { group: 'home', title: '平台总览', icon: 'home' }
-  },
-  {
-    // 移动端专用页面：隐藏左侧导航、跳过游客 Token 自动登录，仅保留地图
-    // 三层机制之一：index.html 内联 UA 拦截 + 守卫兜底（见 router/index.js）+ 此处 meta
-    path: '/mobile',
-    alias: ['/m'],
-    name: 'MobileMap',
-    component: () => import('../views/Mobile/MapView.vue'),
-    meta: { group: 'mobile', title: '移动端地图', hideSidebar: true, skipAutoLogin: true }
-  },
-  {
-    path: '/hhgl',
-    name: 'HhglLogin',
-    component: () => import('../views/Hhgl/Login.vue'),
-    meta: { group: 'hhgl', title: '河湖管理登录' }
-  },
-  {
-    path: '/hhgl/tdt',
-    name: 'HhglTdt',
-    component: () => import('../views/Hhgl/Tdt.vue'),
-    meta: { group: 'hhgl', title: '河湖管理地图', requiresAuth: true }
   },
   {
     path: '/cesium',
@@ -302,16 +287,71 @@ export const routes = [
       }
     ]
   },
+]
+
+/**
+ * 顶层路由：四套独立壳层（不再在 App.vue 里用 v-if 打补丁）
+ *   /               MainPortalLayout   主站门户：侧栏 + 游客 Token
+ *   /mobile         MobileLayout       移动端全屏地图（不阻塞、不鉴权）
+ *   /hhgl/*         HhglLayout         河湖管理子系统（独立鉴权）
+ *   /server-admin/* AdminLayout        运维监控后台（serverAdmin 角色）
+ */
+export const routes = [
   {
-    path: '/server-admin/login',
-    name: 'ServerAdminLogin',
-    component: () => import('../views/ServerAdmin/Login.vue'),
-    meta: { group: 'server-admin', title: '运维登录' }
+    path: '/',
+    component: MainPortalLayout,
+    children: portalRoutes
   },
   {
-    path: '/server-admin/status',
-    name: 'ServerAdminStatus',
-    component: () => import('../views/ServerAdmin/Status.vue'),
-    meta: { group: 'server-admin', title: '服务器监控', requiresAuth: true, requireRole: 'serverAdmin' }
+    path: '/mobile',
+    component: MobileLayout,
+    children: [
+      {
+        // 移动端专用页面：跳过游客 Token 自动登录，仅保留全屏地图
+        // 三层机制之一：index.html 内联 UA 拦截 + 守卫兜底（见 router/index.js）+ 此处 meta
+        path: '',
+        alias: ['/m'],
+        name: 'MobileMap',
+        component: () => import('../views/Mobile/MapView.vue'),
+        meta: { group: 'mobile', title: '移动端地图', hideSidebar: true, skipAutoLogin: true }
+      }
+    ]
+  },
+  {
+    path: '/hhgl',
+    component: HhglLayout,
+    children: [
+      {
+        path: '',
+        name: 'HhglLogin',
+        component: () => import('../views/Hhgl/Login.vue'),
+        meta: { group: 'hhgl', title: '河湖管理登录' }
+      },
+      {
+        path: 'tdt',
+        name: 'HhglTdt',
+        component: () => import('../views/Hhgl/Tdt.vue'),
+        meta: { group: 'hhgl', title: '河湖管理地图', requiresAuth: true }
+      }
+    ]
+  },
+  {
+    path: '/server-admin',
+    component: AdminLayout,
+    redirect: '/server-admin/login',
+    children: [
+      {
+        path: 'login',
+        name: 'ServerAdminLogin',
+        component: () => import('../views/ServerAdmin/Login.vue'),
+        meta: { group: 'server-admin', title: '运维登录' }
+      },
+      {
+        path: 'status',
+        name: 'ServerAdminStatus',
+        component: () => import('../views/ServerAdmin/Status.vue'),
+        meta: { group: 'server-admin', title: '服务器监控', requiresAuth: true, requireRole: 'serverAdmin' }
+      }
+    ]
   }
 ]
