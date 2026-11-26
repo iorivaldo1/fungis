@@ -46,6 +46,45 @@ const portalRoutes = [
     alias: '/gispros',
     meta: { group: 'home', title: '平台总览', icon: 'home' }
   },
+
+  // ---------- 第二阶段：Tab 壳轻收口（旧页面原样懒加载，不改内部实现） ----------
+  {
+    path: '/algo/routing',
+    name: 'RoutingWorkspace',
+    component: () => import('../views/routing-algo/RoutingWorkspace.vue'),
+    meta: { group: 'routing-algo', title: '路网与水系路径规划', icon: 'route', menuOrder: 1,
+      card: { tags: ['A*', 'pgRouting', '水系溯源', '三引擎对照'], bg: 'linear-gradient(135deg, #00392e 0%, #2a9d6e 100%)', featured: true, badge: '✦ 推荐' } }
+  },
+  {
+    path: '/algo/spatial-index',
+    name: 'SpatialIndexWorkspace',
+    component: () => import('../views/routing-algo/SpatialIndexWorkspace.vue'),
+    meta: { group: 'routing-algo', title: '空间索引 KNN 步进对比', icon: 'wrench', menuOrder: 2,
+      card: { tags: ['QIX 四叉树', 'SBN KD 树', 'GiST R 树', '同页对比'], bg: 'linear-gradient(135deg, #0b3d2e 0%, #14655a 100%)', featured: true, badge: 'NEW' } }
+  },
+  {
+    path: '/lab3d/terrain',
+    name: 'TerrainWorkspace',
+    component: () => import('../views/lab-3d/TerrainWorkspace.vue'),
+    meta: { group: 'lab-3d', title: '现切三维地形沙盘', icon: 'three', menuOrder: 1,
+      card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: "url('/images/three_tdt.webp') center/cover no-repeat", featured: true, badge: '✦ 推荐' } }
+  },
+  {
+    path: '/lab3d/cesium-river',
+    name: 'CesiumRiverWorkspace',
+    component: () => import('../views/lab-3d/CesiumRiverWorkspace.vue'),
+    meta: { group: 'lab-3d', title: 'Cesium 水系数据源对比', icon: 'cesium', menuOrder: 6, preloadCesium: true,
+      card: { tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'], bg: "url('/images/wmts_river.webp') center/cover no-repeat" } }
+  },
+  {
+    path: '/tools/baidu-crs',
+    name: 'BaiduCrsWorkspace',
+    component: () => import('../views/tools/BaiduCrsWorkspace.vue'),
+    meta: { group: 'tools', title: '百度坐标系转换与切片', icon: 'river', menuOrder: 2,
+      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片'], bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+  },
+
+  // ---------- 以下为按引擎分组的旧页面：已收口的一律保留旧路径做 redirect ----------
   {
     path: '/cesium',
     name: 'Cesium',
@@ -66,23 +105,21 @@ const portalRoutes = [
         meta: { group: 'lab-3d', title: 'Cesium 着色器特效', icon: 'cesium', menuOrder: 2, preloadCesium: true,
           card: { tags: ['扩散圆环', '流动线条', '轨迹球体', '渐变几何'], bg: "url('/images/cesium_shader.webp') center/cover no-repeat" } }
       },
+      // 已收口到 /lab3d/cesium-river（Tab 壳），旧路径保留重定向，书签不失效
       {
         path: 'wmts-river',
         name: 'WMTS_River',
-        component: () => import('../views/Cesium/WMTS_River.vue'),
-        meta: { group: 'lab-3d', title: '雅安河流（WMTS）', icon: 'cesium', menuOrder: 6, preloadCesium: true }
+        redirect: { path: '/lab3d/cesium-river', query: { tab: 'wmts' } }
       },
       {
         path: 'shape-file-river',
         name: 'ShapeFileRiver',
-        component: () => import('../views/Cesium/ShapeFileRiver.vue'),
-        meta: { group: 'lab-3d', title: '雅安河流（ShapeFile）', icon: 'cesium', menuOrder: 7, preloadCesium: true }
+        redirect: { path: '/lab3d/cesium-river', query: { tab: 'shp' } }
       },
       {
         path: 'db-river',
         name: 'DBRiver',
-        component: () => import('../views/Cesium/DBRiver.vue'),
-        meta: { group: 'lab-3d', title: '雅安河流（数据库）', icon: 'cesium', menuOrder: 8, preloadCesium: true }
+        redirect: { path: '/lab3d/cesium-river', query: { tab: 'db' } }
       }
     ]
   },
@@ -98,12 +135,11 @@ const portalRoutes = [
         component: () => import('../views/TianDiTu/LocationMap.vue'),
         meta: { group: 'map-workspace', title: '天地图二维定位', icon: 'location', menuOrder: 1 }
       },
+      // 已收口到 /lab3d/cesium-river（Tab 壳）
       {
         path: 'wmts',
         name: 'RiverWMTS',
-        component: () => import('../views/TianDiTu/RiverMap.vue'),
-        meta: { group: 'lab-3d', title: '雅安河流（天地图 WMTS）', icon: 'river', menuOrder: 9,
-          card: { tags: ['Geoserver', 'WMTS图层', '透明度调节', 'OSM河流'], bg: "url('/images/wmts_river.webp') center/cover no-repeat" } }
+        redirect: { path: '/lab3d/cesium-river', query: { tab: 'wmts' } }
       },
       {
         path: 'download',
@@ -112,18 +148,17 @@ const portalRoutes = [
         meta: { group: 'tools', title: '在线瓦片框选下载', icon: 'photo', menuOrder: 1,
           card: { tags: ['框选下载', 'GeoTIFF/PNG', '多线程', '进度监控'], bg: "url('/images/tile_download.webp') center/cover no-repeat" } }
       },
+      // 已收口到 /lab3d/terrain（Tab 壳）
       {
         path: 'database',
         name: 'DatabaseRiver',
-        component: () => import('../views/TianDiTu/DatabaseRiver.vue'),
-        meta: { group: 'lab-3d', title: '现切三维地形（数据库河流）', icon: 'three', menuOrder: 5 }
+        redirect: { path: '/lab3d/terrain', query: { tab: 'grid' } }
       },
+      // 已收口到 /algo/routing（Tab 壳）
       {
         path: 'river-route-calc',
         name: 'RiverRouteCalc',
-        component: () => import('../views/TianDiTu/RiverRouteCalc.vue'),
-        meta: { group: 'routing-algo', title: '水系溯源算路', icon: 'route', menuOrder: 6,
-          card: { tags: ['天地图', '路径计算', '动态效果', '后端分析'], bg: "url('/images/river_route.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+        redirect: { path: '/algo/routing', query: { tab: 'river' } }
       }
     ]
   },
@@ -139,20 +174,16 @@ const portalRoutes = [
         component: () => import('../views/Baidu/LocationMap.vue'),
         meta: { group: 'map-workspace', title: '百度二维定位', icon: 'location', menuOrder: 3 }
       },
+      // 已收口到 /tools/baidu-crs（Tab 壳）
       {
-        // 统一命名为“百度坐标转换”（原首页/侧栏/nameMap 三处名称不一致）
         path: 'topic-map',
         name: 'BaiduTopicMap',
-        component: () => import('../views/Baidu/CoordCal.vue'),
-        meta: { group: 'tools', title: '百度坐标转换', icon: 'river', menuOrder: 2,
-          card: { tags: ['BMap', 'bd09mc', '投影'], bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+        redirect: { path: '/tools/baidu-crs', query: { tab: 'coord' } }
       },
       {
         path: 'tile-slice',
         name: 'BaiduTileSlice',
-        component: () => import('../views/Baidu/TileSlice.vue'),
-        meta: { group: 'tools', title: '百度坐标系切片', icon: 'river', menuOrder: 3,
-          card: { tags: ['BMap', 'GeoServer WMTS', '栅格图层'], bg: "url('/images/baidu_coord_trans_raster.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+        redirect: { path: '/tools/baidu-crs', query: { tab: 'slice' } }
       }
     ]
   },
@@ -189,20 +220,18 @@ const portalRoutes = [
     path: '/three-tdt',
     name: 'ThreeTianDiTu',
     component: RouterView,
-    redirect: '/three-tdt/live-scan',
+    redirect: { path: '/lab3d/terrain', query: { tab: 'sandbox' } },
     children: [
+      // 已收口到 /lab3d/terrain（Tab 壳）
       {
         path: 'live-scan',
         name: 'LiveSlicedTerrain',
-        component: () => import('../views/ThreeTianDiTu/LiveSlicedTerrain.vue'),
-        meta: { group: 'lab-3d', title: '现切三维地形（过渡版）', icon: 'three', menuOrder: 4 }
+        redirect: { path: '/lab3d/terrain', query: { tab: 'live' } }
       },
       {
         path: 'terrainData',
         name: 'terrainData',
-        component: () => import('../views/ThreeTianDiTu/terrainData.vue'),
-        meta: { group: 'lab-3d', title: '现切三维地形沙盘', icon: 'three', menuOrder: 1,
-          card: { tags: ['WCS地形', '天地图DOM', '高程查询', '河流桥梁'], bg: "url('/images/three_tdt.webp') center/cover no-repeat", featured: true, badge: '✦ 推荐' } }
+        redirect: { path: '/lab3d/terrain', query: { tab: 'sandbox' } }
       }
     ]
   },
@@ -210,36 +239,30 @@ const portalRoutes = [
     path: '/algorithm',
     name: 'Algorithm',
     component: RouterView,
-    redirect: '/algorithm/quadtree',
+    redirect: '/algo/spatial-index',
     children: [
+      // 已收口到 /algo/spatial-index（Tab 壳）
       {
         path: 'quadtree',
         name: 'QuadTree',
-        component: () => import('../views/Algorithm/QuadTree.vue'),
-        meta: { group: 'routing-algo', title: 'QIX 四叉树 KNN', icon: 'wrench', menuOrder: 2,
-          card: { tags: ['QGIS QIX', '四叉树', 'KNN', '步进可视化'], bg: 'linear-gradient(135deg, #0b3d2e 0%, #14655a 100%)' } }
+        redirect: { path: '/algo/spatial-index', query: { tab: 'qix' } }
       },
       {
         path: 'sbn-kdtree',
         name: 'EsriSbnKDTree',
-        component: () => import('../views/Algorithm/EsriSbnKDTree.vue'),
         alias: 'sbn-quadtree',
-        meta: { group: 'routing-algo', title: 'SBN KD树 KNN', icon: 'wrench', menuOrder: 3,
-          card: { tags: ['ESRI SBN', 'KD树', 'KNN', '步进可视化'], bg: 'linear-gradient(135deg, #0e4a3a 0%, #1a7a63 100%)' } }
+        redirect: { path: '/algo/spatial-index', query: { tab: 'sbn' } }
       },
       {
         path: 'postgis-rtree',
         name: 'PostGisRTree',
-        component: () => import('../views/Algorithm/PostGisRTree.vue'),
-        meta: { group: 'routing-algo', title: 'GiST R树 KNN', icon: 'wrench', menuOrder: 4,
-          card: { tags: ['PostGIS', 'GiST R树', 'KNN', '步进可视化'], bg: 'linear-gradient(135deg, #123c2c 0%, #20866a 100%)' } }
+        redirect: { path: '/algo/spatial-index', query: { tab: 'gist' } }
       },
+      // 已收口到 /algo/routing（Tab 壳）
       {
         path: 'astar-3d-route',
         name: 'AStar3DRoute',
-        component: () => import('../views/Algorithm/AStar3DRoute.vue'),
-        meta: { group: 'routing-algo', title: 'PGRB A* 立体算路', icon: 'route', menuOrder: 1,
-          card: { tags: ['A*', '堆演进动画', '分步导航', '路网管理'], bg: 'linear-gradient(135deg, #00392e 0%, #2a9d6e 100%)', featured: true, badge: '✦ 推荐' } }
+        redirect: { path: '/algo/routing', query: { tab: 'astar' } }
       }
     ]
   },
@@ -255,12 +278,11 @@ const portalRoutes = [
         component: () => import('../views/Leaflet/LocationMap.vue'),
         meta: { group: 'map-workspace', title: 'Leaflet 二维定位', icon: 'leaflet', menuOrder: 2 }
       },
+      // 已收口到 /algo/routing（Tab 壳）
       {
         path: 'road-route-calc',
         name: 'LeafletRoadRouteCalc',
-        component: () => import('../views/Leaflet/RoadRouteCalc.vue'),
-        meta: { group: 'routing-algo', title: 'pgRouting 道路算路', icon: 'route', menuOrder: 5,
-          card: { tags: ['pgRouting', '道路路网', 'SHP上传', '后端分析'], bg: 'linear-gradient(135deg, #123a2e 0%, #1f7a5c 100%)' } }
+        redirect: { path: '/algo/routing', query: { tab: 'pgrouting' } }
       }
     ]
   },
