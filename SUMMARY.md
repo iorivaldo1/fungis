@@ -47,9 +47,9 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 进行中
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第一步已完成，第二步未开始
 
-**1. `AStar3DRoute.vue` 拆分（只包壳 / 只搬不改）✅ 已完成**
+**1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
 | 子组件（`components/routing/`） | 行数 | 职责 |
 | --- | --- | --- |
@@ -61,14 +61,38 @@
 | `HeapAnimPlayer.vue` | 392 | A* 堆动画演进控制栏 |
 | `RouteResultPanel.vue` | 190 | 路径结果卡片（嵌在控制面板内） |
 
-- 父页 6794 → **3927 行（−42%）**：模板 831 → 180，脚本 3552 → 3508，样式 2410 → 234（scoped 56 + 全局 178）。
+- 本步结束时父页 6794 → **3927 行（−42%）**：模板 831 → 180，脚本 3552 → 3508，样式 2410 → 234（scoped 56 + 全局 178）；脚本的 composable 化见下一节。
 - 地图 / 算法 / 路网状态全部留在父页：子组件只收只读 props 与 `defineModel`，动作一律 `emit` 外抛；`countByLevel` / `getNetworkLevel` / `getXzqItemFullName` 等纯函数以 props 传入。
 - scoped 样式不穿透子组件，共用控件类（`.pick-btn` / `.btn-submit` / `.coord-input` / `.level-radio-*` 等）按需在组件内复制；三个弹窗迁出后父页约 300 行无消费者样式整段删除。
 - 每刀验证：`npx vite build --outDir dist --emptyOutDir` + 浏览器实测（三弹窗开关、进度卡片、上传方案切换、整页布局），零 error 零 warn。
 
 提交：`c4faa3b`、`a321d5d`、`1615861`、`6c0fe5f`
 
-**2. 组件级真合并 🔲 未开始**
+**2. 脚本 composable 化 ✅ 已完成（`composables/routing/` 12 个，共 3742 行）**
+
+| composable | 行数 | 职责 |
+| --- | --- | --- |
+| `useRouteAnimation.js` | 775 | POP/PUSH/TOP/EDGE 四阶段帧序、逐帧 Canvas 重绘、播放/单步/调速、结果回写 |
+| `useRouteRendering.js` | 507 | 单/多路线三层绘制与清理、图层显隐、方向箭头、视野聚焦 |
+| `useNetworkManage.js` | 472 | 三个弹窗开关、路网改名/重编译/删除、SHP 上传两段式建网、区划列表分页 |
+| `useRoadNetworkData.js` | 370 | 路网列表与全名补全、级别过滤、meta 与边界流加载 |
+| `useNavGuide.js` | 362 | 指引缓存、路名接口兜底、四层光带 + 雷达波高亮、步骤切换与键盘翻页 |
+| `useNetworkBuild.js` | 318 | 建网请求、6 阶段进度模拟、网关 504 后落盘轮询、成功倒计时与失败重试 |
+| `useRoutePlan.js` | 294 | 1:1 / 1:N / N:1 范式自检、请求分派、二进制解码与失败态回写 |
+| `useMapPicking.js` | 267 | 起终点标注同步、单点拾取、连续多点拾取、范式切换、多选点增删 |
+| `useNetworkHelpers.js` | 135 | 区划全名拼接、级别三级判定、已建集合、搜索防抖与滚动加载 |
+| `useMapCamera.js` | 114 | 缩放徽章、pane 创建、飞行定位、路线视野适配 |
+| `useBoundaryGuard.js` | 98 | GeoJSON 射线法边界判定、当前路网边界校验与越界气泡 |
+| `useLayerVisibility.js` | 30 | 底图与 WMTS 道路瓦片显隐 |
+
+- 父页最终 **974 行**（模板 180 / 脚本 556 / 样式 236）：6794 → 974（**−85.7%**），脚本 3552 → 556，抽出 3742 行到 composables。
+- 业务状态（起终点、`selectedNetworkId`、`res*` 结果卡片、`currentRouteData`）仍由父页持有并参数注入；图层句柄与非响应式 `let`（`currentNetworkMeta` / `currentRouteCoords` / 图层实例）内移到 composable，只暴露 `getXxx()` 读取器，模板与既有函数零改写。
+- 12 个 composable 的调用顺序即数据依赖顺序（`useMapCamera → useNetworkHelpers → useRoadNetworkData → useBoundaryGuard → useLayerVisibility → useNetworkBuild → useNavGuide → useRouteRendering → useMapPicking → useNetworkManage → useRouteAnimation → useRoutePlan`），跨声明顺序的引用一律用惰性箭头（`getRouteCoords` / `loadXzqList`）规避 TDZ。
+- 每刀验证：构建 + 声明差集自检（HEAD-only 声明全部由 composable 提供、NOW-only 为 0）+ 浏览器回归（建网、路网切换、路线渲染与聚焦、选点与越界、弹窗 CRUD、规划三范式、边界守卫、区划搜索与分页），各轮 7~10 项全 PASS，A* 页零 error 零 warn。
+
+提交：`c887dcd`、`b8f7e7b`、`fe8bc60`
+
+**3. 组件级真合并 🔲 未开始**
 
 - 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/useMapAdapter`、`useSpatialKnnStep`），实现同一坐标下 QIX / SBN / GiST 对比。
 
@@ -82,13 +106,20 @@
 | 工具坞用短标签文字而非新图标 | 复用现有零资产，8 个入口一眼可读；图标化留到统一图标库里做 |
 | 3D 分组关闭 KeepAlive | 三个 WebGL 场景同时活动会叠加显存与瓦片请求，切换重载比缓存更划算 |
 | 验证构建走 `--outDir dist` | `build.outDir: fungis` 有 6000+ 文件，Windows 上清空/写入会长时间卡死 |
+| composable 不持有业务状态，只封装逻辑 | 业务状态留在父页可保持数据流单一来源；图层句柄与非响应式 `let` 内移到 composable 并只暴露 `getXxx()`，模板与既有函数零改写 |
+| 跨声明顺序的引用一律惰性化 | `const` 返回值在 setup 同步执行期不可前向引用（已踩过 `fetchRoadNetworks` 的 TDZ 白屏），`getRouteCoords` / `loadXzqList` 统一用箭头包一层 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
-2. `MapLibre_GL.vue` 仍动态加载 jQuery 与 `public/Public/js/` 原生脚本，尚未替换为 Vue 公共组件（第三阶段最后一步）。
-3. `AStar3DRoute.vue` 脚本仍有 3508 行（地图、路由、建网、动画逻辑全在父页），composable（`useAStarRoute` / `useNetworkBuild`）化未开始。
-4. 拆分过程中确认的既有小瑕疵（非本次回归引入）：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认、`showXzqModal=true` 不会自动初始化行政区划列表、`clearAnimateLayers` 不复位动画徽章文案。
+2. `MapLibre_GL.vue`（1463 行）仍动态加载 jQuery 与 `public/Public/js/` 原生脚本，尚未替换为 Vue 公共组件（第三阶段最后一步）。
+3. 其它巨石未拆：`ThreeTianDiTu/terrainData.vue` 1453、`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137；三个空间索引页（QuadTree 958 / EsriSbnKDTree 956 / PostGisRTree 962）仍是同构副本，待组件级真合并时统一。
+4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
+   - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
+   - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
+   - 状态：`resetRoute()` 不复位 `resMultiCount` 文案（停留「N 条有效路径」），`clearMultiRoutes()` 只清列表不清计数；
+   - 逻辑：`getNetworkLevel()` 对非 `xzq_` 前缀且无 `shp_`/`upload` 的 id 直接返回 `shp`，level 枚举与名称语义两级兜底不可达；
+   - 文案：1:1 分支越界提示为「起点坐标超出边界范围」，多点分支与选点处为「…超出路网边界范围」。
 
 ## 五、开发与验证
 

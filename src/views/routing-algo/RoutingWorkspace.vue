@@ -6,8 +6,8 @@
 <script setup>
 import TabShell from '../../components/TabShell.vue'
 
-// 本阶段只包壳：AStar3DRoute（6032 行巨石）与另两页原样懒加载，
-// 组件级真合并（共享地图实例、共用堆演进状态机）推迟到第三阶段拆解巨石之后再评估。
+// 本阶段只包壳：AStar3DRoute（已拆至 974 行，UI 7 个子组件 + 脚本 12 个 composable）
+// 与另两页原样懒加载，组件级真合并（共享地图实例、共用堆演进状态机）待后续推进。
 const tabs = [
   {
     key: 'astar', label: 'PGRB A* 立体算路',

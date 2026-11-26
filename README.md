@@ -29,7 +29,7 @@ fungis/
 │   │   └── index.js             # 路由实例、移动端 UA 兜底、鉴权守卫、Cesium 按需加载
 │   ├── components/              # 跨引擎复用组件
 │   │   ├── TabShell.vue         # Tab 壳（query.tab 驱动 + KeepAlive）
-│   │   ├── routing/             # A* 算路页拆分产物（父页 6794 → 3927 行）
+│   │   ├── routing/             # A* 算路页 UI 拆分产物（父页 6794 → 974 行）
 │   │   │   ├── RouteControlPanel.vue  # 起终点 / 1:1 / 1:N / N:1 表单面板
 │   │   │   ├── RouteResultPanel.vue   # 路径结果卡片（嵌在控制面板内）
 │   │   │   ├── XzqBuildModal.vue      # 行政区划裁剪建网（含 6 阶段进度卡片）
@@ -41,6 +41,11 @@ fungis/
 │   │   ├── ClickInfoPanel.vue LocationTablePanel.vue
 │   │   ├── UploadBtn.vue LocationBtn.vue
 │   │   └── icons/               # 侧栏与首页卡片图标（字符串 key 注册表）
+│   ├── composables/routing/     # A* 算路页脚本 composable 化（12 个，共 3742 行）
+│   │   ├── useRouteAnimation.js / useRouteRendering.js / useNetworkManage.js
+│   │   ├── useRoadNetworkData.js / useNavGuide.js / useNetworkBuild.js
+│   │   ├── useRoutePlan.js / useMapPicking.js / useNetworkHelpers.js
+│   │   └── useMapCamera.js / useBoundaryGuard.js / useLayerVisibility.js
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
@@ -108,7 +113,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航，界面已拆为 `components/routing/` 下 7 个子组件）、pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 974 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化。
 - **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 
