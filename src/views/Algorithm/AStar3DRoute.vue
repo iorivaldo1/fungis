@@ -102,123 +102,23 @@
       <span class="zoom-num">{{ zoomValue }}</span>
     </div>
 
-    <!-- 路网管理 Modal 弹窗 -->
-    <div v-if="showManageModal" class="modal-overlay" @mousedown="onOverlayMouseDown"
-      @click="handleOverlayClick(() => (showManageModal = false), $event)">
-      <div class="modal-content manage-modal-width">
-        <div class="modal-header">
-          <span class="modal-title">⚙️ 数据库路网数据集管理 (3D 立体分层)</span>
-          <span class="modal-close" @click="showManageModal = false">&times;</span>
-        </div>
-        <div class="modal-body max-modal-body">
-          <div class="manage-sub-header">
-            <span class="sub-header-desc">包含新建、名称修改与物理删除管理：</span>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn-submit btn-sm btn-upload-shp-badge"
-                @click="openUploadFromManage('folder')">
-                📁 + 上传 SHP 文件夹
-              </button>
-              <button type="button" class="btn-submit btn-sm btn-upload-shp-badge"
-                @click="openUploadFromManage('files')">
-                📑 + 多选 4 个 SHP 文件
-              </button>
-              <button type="button" class="btn-submit btn-sm" @click="openXzqFromManage">
-                🏛️ + 行政区划相交新建路网
-              </button>
-            </div>
-          </div>
-
-          <!-- 行政级别单选切换 (全部、市级、区县、乡镇、街道、SHP) -->
-          <div class="level-radio-group manage-level-radio">
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'city' }">
-              <input type="radio" name="manageLevelFilter" value="city" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">市级 ({{ countByLevel('city') }})</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'county' }">
-              <input type="radio" name="manageLevelFilter" value="county" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">区县 ({{ countByLevel('county') }})</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'town' }">
-              <input type="radio" name="manageLevelFilter" value="town" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">乡镇 ({{ countByLevel('town') }})</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'village' }">
-              <input type="radio" name="manageLevelFilter" value="village" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">街道 ({{ countByLevel('village') }})</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'shp' }">
-              <input type="radio" name="manageLevelFilter" value="shp" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">SHP ({{ countByLevel('shp') }})</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: manageLevelFilter === 'all' }">
-              <input type="radio" name="manageLevelFilter" value="all" v-model="manageLevelFilter" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">全部 ({{ editableNetworks.length }})</span>
-            </label>
-          </div>
-
-          <table class="manage-table">
-            <thead>
-              <tr>
-                <th style="width: 24%;">路网 ID 与级别</th>
-                <th style="width: 26%;">路网别名 (可修改)</th>
-                <th style="width: 22%;">磁盘落盘与统计</th>
-                <th style="width: 28%; text-align: center; white-space: nowrap;">快捷操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="filteredEditableNetworks.length === 0">
-                <td colspan="4" class="text-center empty-td">当前级别暂无配置的路网数据</td>
-              </tr>
-              <tr v-for="net in filteredEditableNetworks" :key="net.id">
-                <td class="net-id-cell">
-                  <div>{{ net.id }} <span class="pgrb-level-badge">{{ getNetworkLevel(net) }}</span></div>
-                  <div v-if="net.buildTime" style="font-size: 11px; color: #64748b; margin-top: 2px;">🕒 {{
-                    net.buildTime }}
-                  </div>
-                </td>
-                <td>
-                  <input type="text" v-model="net.editingName" class="coord-input edit-name-input" />
-                </td>
-                <td>
-                  <div>
-                    <span v-if="net.fileSizeFmt" class="pgrb-size-badge">{{ net.fileSizeFmt }}</span>
-                    <span v-else style="color:#64748b; font-size:11px;">未落盘</span>
-                  </div>
-                  <div v-if="net.nodeCount || net.edgeCount" style="font-size: 11px; color: #94a3b8; margin-top: 2px;">
-                    {{ (net.nodeCount || 0).toLocaleString() }} 节点 / {{ (net.edgeCount || 0).toLocaleString() }} 边
-                  </div>
-                </td>
-                <td class="text-center action-btns-td">
-                  <div class="action-btn-group">
-                    <button type="button" class="pick-btn btn-sm-action" @click="saveNetworkName(net)">
-                      💾 保存
-                    </button>
-                    <button type="button" class="pick-btn btn-sm-action" @click="recompileNetwork(net)">
-                      编译
-                    </button>
-                    <span v-if="net.id === 'shjd_road'" class="protected-badge">系统保护</span>
-                    <button v-else type="button" class="pick-btn btn-del-net" @click="deleteNetwork(net)">
-                      🗑️ 删除
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn-reset" @click="showManageModal = false">
-            关闭
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- 路网管理 Modal（已抽到 components/routing/NetworkManageModal.vue） -->
+    <NetworkManageModal
+      v-model:visible="showManageModal"
+      v-model:manageLevelFilter="manageLevelFilter"
+      :overlay-click="handleOverlayClick"
+      :mousedown-guard="onOverlayMouseDown"
+      :editable-networks="editableNetworks"
+      :filtered-editable-networks="filteredEditableNetworks"
+      :count-by-level="countByLevel"
+      :get-network-level="getNetworkLevel"
+      @save="saveNetworkName"
+      @recompile="recompileNetwork"
+      @delete="deleteNetwork"
+      @close="showManageModal = false"
+      @open-upload="openUploadFromManage"
+      @open-xzq="openXzqFromManage"
+    />
 
     <!-- 行政区划相交新建路网 Modal 弹窗 -->
     <div v-if="showXzqModal" class="modal-overlay" @mousedown="onOverlayMouseDown"
@@ -474,6 +374,7 @@ import LocationBtn from '@/components/LocationBtn.vue'
 import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
 import HeapAnimPlayer from '@/components/routing/HeapAnimPlayer.vue'
 import RouteControlPanel from '@/components/routing/RouteControlPanel.vue'
+import NetworkManageModal from '@/components/routing/NetworkManageModal.vue'
 
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
@@ -4319,32 +4220,6 @@ select.coord-input option {
   color: #f8fafc;
 }
 
-.manage-modal-width {
-  max-width: 880px;
-}
-
-.pgrb-level-badge {
-  display: inline-block;
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 4px;
-  margin-left: 4px;
-}
-
-.pgrb-size-badge {
-  display: inline-block;
-  padding: 1px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: 4px;
-}
 
 .modal-header {
   display: flex;
@@ -4371,96 +4246,6 @@ select.coord-input option {
   color: #ffffff;
 }
 
-.max-modal-body {
-  max-height: 60vh;
-  overflow-y: auto;
-}
-
-.manage-sub-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.sub-header-desc {
-  font-size: 13px;
-  color: #94a3b8;
-}
-
-.btn-sm {
-  padding: 4px 12px;
-  font-size: 12px;
-  flex: none;
-  width: auto;
-}
-
-.manage-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.manage-table thead tr {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-  color: #94a3b8;
-  text-align: left;
-}
-
-.manage-table th,
-.manage-table td {
-  padding: 8px;
-}
-
-.manage-table tbody tr {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.net-id-cell {
-  font-family: monospace;
-  color: #38bdf8;
-}
-
-.edit-name-input {
-  width: 180px;
-  padding: 3px 8px;
-  font-size: 12px;
-}
-
-.text-center {
-  text-align: center;
-}
-
-.action-btns-td {
-  white-space: nowrap;
-}
-
-.action-btn-group {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.btn-sm-action {
-  padding: 2px 8px;
-  margin-right: 0;
-}
-
-.protected-badge {
-  font-size: 11px;
-  color: #64748b;
-  padding: 2px 6px;
-}
-
-.btn-del-net {
-  padding: 2px 8px;
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.4);
-}
-
 .modal-footer {
   margin-top: 16px;
   display: flex;
@@ -4473,15 +4258,6 @@ select.coord-input option {
 }
 
 /* 行政区划相交 Modal 特有样式 */
-.manage-level-radio {
-  margin: 10px 0 14px 0;
-  padding: 6px 12px;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  justify-content: flex-start;
-  gap: 20px;
-}
 
 .existing-filter-tip {
   margin-top: 8px;
@@ -4542,10 +4318,6 @@ select.coord-input option {
   padding: 16px;
   text-align: center;
   color: #38bdf8;
-  font-size: 12px;
-}
-
-.empty-state {
   padding: 16px;
   text-align: center;
   color: #94a3b8;
