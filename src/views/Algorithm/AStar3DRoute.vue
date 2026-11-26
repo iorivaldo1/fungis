@@ -3,55 +3,26 @@
     <!-- 纯净全屏地图容器 -->
     <div id="map" ref="mapContainer"></div>
 
-    <!-- 悬浮动画演进控制栏 -->
-    <div id="animateCtrlBar" class="animate-ctrl-bar" v-if="showAnimBar">
-      <div class="anim-bar-header">
-        <div class="anim-bar-title-group">
-          <span class="anim-icon"></span>
-          <span class="anim-title">A* 堆动画演进</span>
-          <span class="anim-badge" :class="animBadgeClass">{{ animBadgeText }}</span>
-        </div>
-        <div class="anim-bar-stats">
-          <span>步骤: <b style="color:#fbbf24;">{{ animStepIndex }}</b> / <span>{{ animTotalSteps }}</span></span>
-          <span class="anim-stat-sep">|</span>
-          <span>节点: <span style="color:#38bdf8; font-family:monospace;">{{ animNodeInfoText }}</span></span>
-          <button type="button" class="anim-close-btn" @click="clearAnimateLayers" title="关闭动画">&times;</button>
-        </div>
-      </div>
-      <div class="anim-progress-track">
-        <div class="anim-progress-fill" :style="{ width: animProgressPercent + '%' }"></div>
-      </div>
-      <div class="anim-bar-body">
-        <div class="anim-ctrl-group">
-          <button type="button" class="anim-ctrl-btn" :disabled="animStepIndex <= 1" @click="jumpFirstAnimStep"
-            title="跳转到第1步 (起点吸附)">⏮ 第一步</button>
-          <button type="button" class="anim-ctrl-btn" :disabled="animStepIndex <= 1" @click="prevAnimStep"
-            title="上一步 (后退1步)">◀ 上一步</button>
-          <button type="button" class="anim-ctrl-btn" @click="togglePlayPauseAnim" title="暂停/播放">{{ isAnimRunning &&
-            !isAnimPaused ? '⏸️ 暂停' : '▶️ 播放' }}</button>
-          <button type="button" class="anim-ctrl-btn" :disabled="animStepIndex >= animTotalSteps" @click="nextAnimStep"
-            title="下一步 (前进1步)">下一步 ▶</button>
-          <button type="button" class="anim-ctrl-btn" :disabled="animStepIndex >= animTotalSteps"
-            @click="jumpLastAnimStep" title="跳转到最后一步 (生成最终最优路径)">最后一步 ⏭</button>
-          <button type="button" class="anim-ctrl-btn" @click="replayAnimation" title="从头重播">🔁 重播</button>
-          <button type="button" class="anim-ctrl-btn btn-anim-stop" @click="clearAnimateLayers" title="清除动画">⏹️
-            清除</button>
-        </div>
-        <div class="anim-speed-group">
-          <span class="anim-label">速度:</span>
-          <input type="range" min="0" max="150" step="5" v-model.number="animSpeedMs" @input="onAnimSpeedInput" />
-          <span class="anim-speed-badge">{{ animSpeedBadgeText }}</span>
-        </div>
-        <div class="anim-legend-group">
-          <span class="legend-item"><span class="legend-red-dot"></span> 出堆顶点(本步红)</span>
-          <span class="legend-item"><span class="legend-blue-dot"></span> 堆顶/已出堆顶点(蓝)</span>
-          <span class="legend-item"><span class="legend-green-line"></span> 堆顶连线(绿)</span>
-          <span class="legend-item"><span class="legend-gold-dot"></span><span class="legend-gold-line"></span>
-            未选分支/边(浅暗黄)</span>
-          <span class="legend-item"><span class="legend-cyan-line"></span> 最优路径</span>
-        </div>
-      </div>
-    </div>
+    <!-- 悬浮动画演进控制栏（已抽到 components/routing/HeapAnimPlayer.vue） -->
+    <HeapAnimPlayer
+      :visible="showAnimBar"
+      :step-index="animStepIndex"
+      :total-steps="animTotalSteps"
+      :badge-text="animBadgeText"
+      :badge-class="animBadgeClass"
+      :node-info-text="animNodeInfoText"
+      :running="isAnimRunning"
+      :paused="isAnimPaused"
+      :speed-ms="animSpeedMs"
+      @first="jumpFirstAnimStep"
+      @prev="prevAnimStep"
+      @toggle="togglePlayPauseAnim"
+      @next="nextAnimStep"
+      @last="jumpLastAnimStep"
+      @replay="replayAnimation"
+      @clear="clearAnimateLayers"
+      @speed-change="onAnimSpeedChange"
+    />
 
     <!-- 右下角照片上传与定位公共组件 -->
     <UploadBtn :map="mapInstance" map-type="leaflet" :bottom="30" :right="450" />
@@ -72,287 +43,58 @@
       @fit-route="fitCurrentRouteBounds"
     />
 
-    <!-- 路径规划控制面板 -->
-    <div class="route-panel">
-      <!-- 顶部固定栏：面板标题与模式 Badge -->
-      <div class="route-panel-header">
-        <div class="panel-header">
-          <span class="panel-title">3D立体分层路径规划</span>
-          <span class="mode-badge" :class="paradigmBadgeClass">{{ paradigmBadgeText }}</span>
-        </div>
-      </div>
-
-      <!-- 主体滚动区 -->
-      <div class="route-panel-body">
-        <!-- 选择路网数据集 -->
-        <div class="form-group">
-          <div class="form-label">
-            <span> 选择路网数据集</span>
-            <button type="button" class="pick-btn btn-manage-badge" @click="openManageModal">
-              ⚙️ 路网管理
-            </button>
-          </div>
-          <!-- 行政级别单选切换 (市级、区县、乡镇、街道、SHP) -->
-          <div class="level-radio-group">
-            <label class="level-radio-item" :class="{ active: selectedLevelFilter === 'city' }">
-              <input type="radio" name="levelFilter" value="city" v-model="selectedLevelFilter"
-                @change="onLevelFilterChange" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">市级</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: selectedLevelFilter === 'county' }">
-              <input type="radio" name="levelFilter" value="county" v-model="selectedLevelFilter"
-                @change="onLevelFilterChange" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">区县</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: selectedLevelFilter === 'town' }">
-              <input type="radio" name="levelFilter" value="town" v-model="selectedLevelFilter"
-                @change="onLevelFilterChange" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">乡镇</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: selectedLevelFilter === 'village' }">
-              <input type="radio" name="levelFilter" value="village" v-model="selectedLevelFilter"
-                @change="onLevelFilterChange" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">街道</span>
-            </label>
-            <label class="level-radio-item" :class="{ active: selectedLevelFilter === 'shp' }">
-              <input type="radio" name="levelFilter" value="shp" v-model="selectedLevelFilter"
-                @change="onLevelFilterChange" />
-              <span class="radio-dot"></span>
-              <span class="radio-text">SHP</span>
-            </label>
-          </div>
-
-          <select v-model="selectedNetworkId" class="coord-input full-width-select" @change="onNetworkChange">
-            <option v-if="networksLoading" value="">加载路网配置中...</option>
-            <option v-else-if="filteredNetworksList.length === 0" value="">
-              {{ selectedLevelFilter === 'shp' ? '当前暂无自定义 SHP 路网配置，请在“路网管理”中上传添加' : '当前级别暂无 3D 立体路网配置' }}
-            </option>
-            <option v-for="net in filteredNetworksList" :key="net.id" :value="net.id">
-              {{ net.name }}
-            </option>
-          </select>
-        </div>
-
-        <!-- 寻路范式单选切换 (1:1 / 1:N / N:1) -->
-        <div class="form-group">
-          <div class="form-label">
-            <span> 规划范式</span>
-          </div>
-          <div class="paradigm-selector-group">
-            <div class="paradigm-item" :class="{ active: currentParadigm === '1_to_1' }"
-              @click="switchParadigm('1_to_1')">
-              <span>1 对 1</span>
-              <span style="font-size: 10px; opacity: 0.8;">(点对点)</span>
-            </div>
-            <div class="paradigm-item" :class="{ active: currentParadigm === '1_to_n' }"
-              @click="switchParadigm('1_to_n')">
-              <span>1 对 N</span>
-              <span style="font-size: 10px; opacity: 0.8;">(1起多终)</span>
-            </div>
-            <div class="paradigm-item" :class="{ active: currentParadigm === 'n_to_1' }"
-              @click="switchParadigm('n_to_1')">
-              <span>N 对 1</span>
-              <span style="font-size: 10px; opacity: 0.8;">(多起1终)</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 单起点坐标输入与选点 (1:1 与 1:N 显示) -->
-        <div class="form-group" v-if="currentParadigm === '1_to_1' || currentParadigm === '1_to_n'">
-          <div class="form-label">
-            <span>📍 起点 (经度, 纬度)</span>
-            <button type="button" class="pick-btn btn-manage-badge" :class="{ active: pickingMode === 'start' }"
-              @click="togglePickMode('start')">
-              {{ pickingMode === 'start' ? '📍 正在选点...' : ' 地图选点' }}
-            </button>
-          </div>
-          <div class="coord-row">
-            <div class="coord-field">
-              <span class="coord-tag">经度</span>
-              <input type="text" inputmode="decimal" v-model.number="startLng" class="coord-input"
-                placeholder="例: 104.114" @change="updateMarkers" />
-            </div>
-            <div class="coord-field">
-              <span class="coord-tag">纬度</span>
-              <input type="text" inputmode="decimal" v-model.number="startLat" class="coord-input"
-                placeholder="例: 30.632" @change="updateMarkers" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 多起点管理容器 (N:1 显示) -->
-        <div class="form-group" v-if="currentParadigm === 'n_to_1'">
-          <div class="form-label">
-            <span>📍 起点集合 (已选 <b style="color:#10b981;">{{ multiOrigPoints.length }}</b> 个)</span>
-          </div>
-          <div class="multi-action-bar">
-            <button type="button" class="btn-multi-pick" :class="{ active: isContinuousPicking === 'origins' }"
-              @click="toggleContinuousPicking('origins')">
-              <span>{{ isContinuousPicking === 'origins' ? '⏹️ 点击地图选点 (点击完成)' : '➕ 在地图上连续选起点' }}</span>
-            </button>
-            <button type="button" class="btn-multi-clear" @click="clearOrigPoints">清空</button>
-          </div>
-          <div class="multi-points-card">
-            <div v-if="multiOrigPoints.length === 0"
-              style="color: #64748b; font-size: 11px; text-align: center; padding: 10px 0;">
-              暂未添加起点，请点击上方按钮在地图选点
-            </div>
-            <div v-else v-for="(pt, idx) in multiOrigPoints" :key="pt.id" class="multi-point-row">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span class="point-tag-badge" :style="{ background: pt.color }">S{{ idx + 1 }}</span>
-                <span class="point-coords-text">{{ pt.lng.toFixed(4) }}, {{ pt.lat.toFixed(4) }}</span>
-              </div>
-              <button type="button" class="btn-del-point" @click="removeOrigPoint(idx)" title="删除此起点">&times;</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 单终点坐标输入与选点 (1:1 与 N:1 显示) -->
-        <div class="form-group" v-if="currentParadigm === '1_to_1' || currentParadigm === 'n_to_1'">
-          <div class="form-label">
-            <span>🏁 终点 (经度, 纬度)</span>
-            <button type="button" class="pick-btn btn-manage-badge" :class="{ active: pickingMode === 'end' }"
-              @click="togglePickMode('end')">
-              {{ pickingMode === 'end' ? '🏁 正在选点...' : ' 地图选点' }}
-            </button>
-          </div>
-          <div class="coord-row">
-            <div class="coord-field">
-              <span class="coord-tag">经度</span>
-              <input type="text" inputmode="decimal" v-model.number="endLng" class="coord-input"
-                placeholder="例: 104.120" @change="updateMarkers" />
-            </div>
-            <div class="coord-field">
-              <span class="coord-tag">纬度</span>
-              <input type="text" inputmode="decimal" v-model.number="endLat" class="coord-input" placeholder="例: 30.638"
-                @change="updateMarkers" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 多终点管理容器 (1:N 显示) -->
-        <div class="form-group" v-if="currentParadigm === '1_to_n'">
-          <div class="form-label">
-            <span>🏁 终点集合 (已选 <b style="color:#38bdf8;">{{ multiDestPoints.length }}</b> 个)</span>
-          </div>
-          <div class="multi-action-bar">
-            <button type="button" class="btn-multi-pick" :class="{ active: isContinuousPicking === 'dests' }"
-              @click="toggleContinuousPicking('dests')">
-              <span>{{ isContinuousPicking === 'dests' ? '⏹️ 点击地图选点 (点击完成)' : '➕ 在地图上连续选终点' }}</span>
-            </button>
-            <button type="button" class="btn-multi-clear" @click="clearDestPoints">清空</button>
-          </div>
-          <div class="multi-points-card">
-            <div v-if="multiDestPoints.length === 0"
-              style="color: #64748b; font-size: 11px; text-align: center; padding: 10px 0;">
-              暂未添加终点，请点击上方按钮在地图选点
-            </div>
-            <div v-else v-for="(pt, idx) in multiDestPoints" :key="pt.id" class="multi-point-row">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span class="point-tag-badge" :style="{ background: pt.color }">D{{ idx + 1 }}</span>
-                <span class="point-coords-text">{{ pt.lng.toFixed(4) }}, {{ pt.lat.toFixed(4) }}</span>
-              </div>
-              <button type="button" class="btn-del-point" @click="removeDestPoint(idx)" title="删除此终点">&times;</button>
-            </div>
-          </div>
-        </div>
-
-        <label class="option-row">
-          <input type="checkbox" v-model="chkShowRoute" @change="updateRouteVisibility" />
-          <span> 显示规划路径</span>
-        </label>
-
-        <label class="option-row">
-          <input type="checkbox" v-model="chkShowBaseMap" @change="toggleBaseMap" />
-          <span>显示天地图底图</span>
-        </label>
-
-        <label class="option-row">
-          <input type="checkbox" v-model="chkShowRoads" @change="toggleRoadLayer" />
-          <span> 显示数据源 (WMTS 瓦片)</span>
-        </label>
-
-        <!-- 结果反馈区域 -->
-        <div class="result-card" :class="{ show: showResultCard }">
-          <div class="result-item">
-            <span class="result-key">计算状态:</span>
-            <span class="result-val" :style="{ color: resStatusColor }">{{ resStatus }}</span>
-          </div>
-
-          <!-- 单路线结果项 (1:1) -->
-          <template v-if="currentParadigm === '1_to_1'">
-            <div class="result-item">
-              <span class="result-key">全线总里程:</span>
-              <span class="result-val">{{ resDistance }}</span>
-            </div>
-            <div class="result-item">
-              <span class="result-key">拓扑匹配节点:</span>
-              <span class="result-val">{{ resNodes }}</span>
-            </div>
-          </template>
-
-          <!-- 多路线汇总与列表 (1:N 与 N:1) -->
-          <div v-else style="border-top: 1px dashed rgba(255,255,255,0.15); margin-top: 8px; padding-top: 8px;">
-            <div class="result-item">
-              <span class="result-key">已规划路线数:</span>
-              <span class="result-val" style="color: #38bdf8;">{{ resMultiCount }}</span>
-            </div>
-            <div class="result-item">
-              <span class="result-key">最优 / 最远路线:</span>
-              <span class="result-val" style="color: #10b981;">{{ resMultiExtremes }}</span>
-            </div>
-            <div style="margin-top: 6px; font-size: 11px; color: #94a3b8;">
-              路线列表 (点击居中聚焦高亮):
-            </div>
-            <div class="multi-route-card-list">
-              <div v-for="rt in multiRouteListItems" :key="rt.id" class="multi-route-card-item"
-                :class="{ selected: selectedRouteIdx === rt.id }" @click="focusRoute(rt.id)">
-                <div style="display: flex; align-items: center; gap: 6px;">
-                  <span class="point-tag-badge" :style="{ background: rt.color }">{{ rt.label }}</span>
-                  <span style="color: #e2e8f0; font-weight: 600;">路线 {{ rt.id + 1 }}</span>
-                </div>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                  <span style="color: #38bdf8; font-weight: 700; font-family: monospace;">{{ rt.distKm }} km</span>
-                  <span style="font-size: 10px; color: #94a3b8;">({{ rt.nodeCount }}节点)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 查看详细导航指引按钮入口 -->
-          <div class="result-action-row" v-if="currentRouteData" style="margin-top: 10px;">
-            <button type="button" class="btn-nav-guide" @click="openAndTriggerNavGuide">
-              <span> 查看详细导航指引</span>
-              <span class="nav-guide-arrow">➔</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 底部固定操作区：规划与重置按钮常驻可见 -->
-      <div class="route-panel-footer">
-        <div class="action-row" style="margin-bottom: 8px;">
-          <button type="button" class="btn-animate-action"
-            :disabled="currentParadigm !== '1_to_1' || isPlanning || isAnalyzing"
-            :title="currentParadigm !== '1_to_1' ? '1对N和N对1模式暂不支持路径演进分析 (仅支持1对1单路径模式)' : ' 分析1对1路径演进过程'"
-            @click="handleAnimateRoute">
-            {{ isAnalyzing ? '⏳ 分析计算中...' : ' 分析路径' }}
-          </button>
-        </div>
-        <div class="action-row">
-          <button type="button" class="btn-submit" :disabled="isPlanning || isAnalyzing" @click="planRoute">
-            {{ isPlanning ? '⏳ 计算中...' : ' 开始规划路径' }}
-          </button>
-          <button type="button" class="btn-reset" @click="resetRoute">
-            重置
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- 路径规划控制面板（已抽到 components/routing/RouteControlPanel.vue） -->
+    <RouteControlPanel
+      v-model:selectedLevelFilter="selectedLevelFilter"
+      v-model:selectedNetworkId="selectedNetworkId"
+      v-model:startLng="startLng"
+      v-model:startLat="startLat"
+      v-model:endLng="endLng"
+      v-model:endLat="endLat"
+      v-model:chkShowRoute="chkShowRoute"
+      v-model:chkShowBaseMap="chkShowBaseMap"
+      v-model:chkShowRoads="chkShowRoads"
+      :current-paradigm="currentParadigm"
+      :paradigm-badge-text="paradigmBadgeText"
+      :paradigm-badge-class="paradigmBadgeClass"
+      :networks-loading="networksLoading"
+      :filtered-networks-list="filteredNetworksList"
+      :picking-mode="pickingMode"
+      :is-continuous-picking="isContinuousPicking"
+      :multi-orig-points="multiOrigPoints"
+      :multi-dest-points="multiDestPoints"
+      :is-planning="isPlanning"
+      :is-analyzing="isAnalyzing"
+      :show-result-card="showResultCard"
+      :res-status="resStatus"
+      :res-status-color="resStatusColor"
+      :res-distance="resDistance"
+      :res-nodes="resNodes"
+      :res-multi-count="resMultiCount"
+      :res-multi-extremes="resMultiExtremes"
+      :multi-route-list-items="multiRouteListItems"
+      :selected-route-idx="selectedRouteIdx"
+      :current-route-data="currentRouteData"
+      @open-manage="openManageModal"
+      @level-change="onLevelFilterChange"
+      @network-change="onNetworkChange"
+      @switch-paradigm="switchParadigm"
+      @toggle-pick="togglePickMode"
+      @update-markers="updateMarkers"
+      @toggle-continuous="toggleContinuousPicking"
+      @clear-origins="clearOrigPoints"
+      @remove-origin="removeOrigPoint"
+      @clear-dests="clearDestPoints"
+      @remove-dest="removeDestPoint"
+      @toggle-route-visibility="updateRouteVisibility"
+      @toggle-base-map="toggleBaseMap"
+      @toggle-road-layer="toggleRoadLayer"
+      @plan="planRoute"
+      @reset="resetRoute"
+      @analyze="handleAnimateRoute"
+      @focus-route="focusRoute"
+      @open-nav-guide="openAndTriggerNavGuide"
+    />
 
     <!-- 实时 Zoom 状态显示 DOM 节点 -->
     <div id="zoomIndicator" class="zoom-badge">
@@ -730,6 +472,8 @@ import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
 import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
+import HeapAnimPlayer from '@/components/routing/HeapAnimPlayer.vue'
+import RouteControlPanel from '@/components/routing/RouteControlPanel.vue'
 
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
@@ -892,14 +636,7 @@ const animBadgeClass = ref('anim-badge-idle')
 const animNodeInfoText = ref('--')
 const isAnalyzing = ref(false)
 
-const animProgressPercent = computed(() => {
-  if (!animTotalSteps.value || animTotalSteps.value <= 0) return 0
-  return Math.min(100, Math.round((animStepIndex.value / animTotalSteps.value) * 100))
-})
-
-const animSpeedBadgeText = computed(() => {
-  return animSpeedMs.value === 0 ? '0ms (即时)' : `${animSpeedMs.value}ms`
-})
+// animProgressPercent / animSpeedBadgeText 已随控制栏迁入 components/routing/HeapAnimPlayer.vue
 
 let navSegmentLayer = null
 let navHighlightMarker = null
@@ -3399,6 +3136,12 @@ function onAnimSpeedInput() {
   }
 }
 
+// 控制栏速度滑杆（组件只抛值，写回 ref 后复用原逻辑）
+function onAnimSpeedChange(val) {
+  animSpeedMs.value = Number(val) || 0
+  onAnimSpeedInput()
+}
+
 // 点击“分析路径”按钮核心请求逻辑
 async function handleAnimateRoute() {
   if (currentParadigm.value === '1_to_n' || currentParadigm.value === 'n_to_1') {
@@ -4258,117 +4001,23 @@ onUnmounted(() => {
   cursor: crosshair !important;
 }
 
+/* 路径规划面板样式已迁出：见 components/routing/RouteControlPanel.vue */
+/* 以下共用类（form-group/coord-input/pick-btn/btn-submit/btn-reset/level-radio/btn-upload-shp-badge）仍供 Modal 使用 */
 /* 路径规划浮动控制面板 */
-.route-panel {
-  position: absolute;
-  top: 16px;
-  bottom: 16px;
-  right: 16px;
-  z-index: 1000;
-  width: 350px;
-  max-height: calc(100vh - 32px);
-  background: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  color: #f8fafc;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-}
 
-.route-panel-header {
-  padding: 14px 16px 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.92);
-  flex-shrink: 0;
-}
 
-.route-panel-header .panel-header {
-  margin-bottom: 0;
-  padding-bottom: 0;
-  border-bottom: none;
-}
 
-.route-panel-body {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
 
-.route-panel-body::-webkit-scrollbar {
-  width: 5px;
-}
 
-.route-panel-body::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
-}
 
-.route-panel-body::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.28);
-  border-radius: 10px;
-}
 
-.route-panel-body::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.55);
-}
 
-.route-panel-footer {
-  padding: 10px 16px 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(15, 23, 42, 0.98);
-  flex-shrink: 0;
-  box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.4);
-}
 
-.mode-badge {
-  font-size: 10.5px;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  transition: all 0.25s ease;
-}
 
-.mode-badge.badge-3d {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-}
 
-.mode-badge.badge-1ton {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-}
 
-.mode-badge.badge-nto1 {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-}
 
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
-.panel-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #38bdf8;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
 .form-group {
   margin-bottom: 4px;
@@ -4386,242 +4035,29 @@ onUnmounted(() => {
 }
 
 /* 寻路范式切换 (1:1 / 1:N / N:1) */
-.paradigm-selector-group {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 6px;
-  background: rgba(15, 23, 42, 0.75);
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  margin: 4px 0 6px 0;
-}
 
-.paradigm-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 4px;
-  font-size: 11.5px;
-  color: #94a3b8;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  font-weight: 500;
-  border: 1px solid transparent;
-  user-select: none;
-  text-align: center;
-}
 
-.paradigm-item:hover {
-  color: #f1f5f9;
-  background: rgba(255, 255, 255, 0.05);
-}
 
-.paradigm-item.active {
-  color: #38bdf8;
-  background: rgba(14, 165, 233, 0.18);
-  border-color: rgba(56, 189, 248, 0.4);
-  font-weight: 700;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
 
 /* 多点动态列表卡片 */
-.multi-points-card {
-  background: rgba(15, 23, 42, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 6px 8px;
-  margin-top: 6px;
-  max-height: 120px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
 
-.multi-points-card::-webkit-scrollbar {
-  width: 4px;
-}
 
-.multi-points-card::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.25);
-  border-radius: 6px;
-}
 
-.multi-point-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(30, 41, 59, 0.6);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 11.5px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-}
 
-.point-tag-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 4px;
-  color: #ffffff;
-  min-width: 24px;
-}
 
-.point-coords-text {
-  color: #cbd5e1;
-  font-family: 'Courier New', monospace;
-  font-size: 11px;
-}
 
-.btn-del-point {
-  background: none;
-  border: none;
-  color: #ef4444;
-  cursor: pointer;
-  font-size: 14px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  line-height: 1;
-}
 
-.btn-del-point:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #fca5a5;
-}
 
-.multi-action-bar {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
 
-.btn-multi-pick {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 6px 8px;
-  font-size: 11.5px;
-  background: rgba(14, 165, 233, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  border-radius: 6px;
-  color: #38bdf8;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
 
-.btn-multi-pick.active {
-  background: #38bdf8;
-  color: #0f172a;
-  font-weight: 700;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
-  animation: pulsePicking 1.5s infinite;
-}
 
-@keyframes pulsePicking {
 
-  0%,
-  100% {
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
-  }
 
-  50% {
-    box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
-  }
-}
 
-.btn-multi-clear {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.25);
-  color: #f87171;
-  padding: 6px 10px;
-  font-size: 11px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
 
-.btn-multi-clear:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #ffffff;
-}
 
-/* 多路线结果卡片列表 */
-.multi-route-card-list {
-  margin-top: 6px;
-  max-height: 180px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 
-.multi-route-card-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 11px;
-  transition: all 0.18s ease;
-}
 
-.multi-route-card-item:hover {
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.4);
-  transform: translateX(2px);
-}
-
-.multi-route-card-item.selected {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.22);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
-}
-
-.coord-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.coord-field {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  overflow: hidden;
-  transition: all 0.2s ease;
-}
-
-.coord-field:focus-within {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
-  background: rgba(30, 41, 59, 0.95);
-}
-
-.coord-tag {
-  padding: 6px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #94a3b8;
-  background: rgba(15, 23, 42, 0.6);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  user-select: none;
-  white-space: nowrap;
-}
 
 .coord-field .coord-input {
   flex: 1;
@@ -4728,9 +4164,6 @@ onUnmounted(() => {
   background: #38bdf8;
 }
 
-.full-width-input {
-  width: 100%;
-}
 
 select.coord-input option {
   background-color: #0f172a;
@@ -4764,12 +4197,6 @@ select.coord-input option {
   box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
 }
 
-.btn-manage-badge {
-  padding: 2px 10px;
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.4);
-}
 
 .btn-upload-shp-badge {
   padding: 2px 10px;
@@ -4784,26 +4211,8 @@ select.coord-input option {
   color: #ffffff;
 }
 
-.option-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0;
-  font-size: 12px;
-  color: #cbd5e1;
-  cursor: pointer;
-}
 
-.option-row input {
-  cursor: pointer;
-  accent-color: #0284c7;
-}
 
-.action-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 0;
-}
 
 .btn-submit {
   flex: 2;
@@ -4847,40 +4256,6 @@ select.coord-input option {
   color: #ffffff;
 }
 
-/* 结果展示卡片 */
-.result-card {
-  margin-top: 6px;
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-size: 12px;
-  display: none;
-}
-
-.result-card.show {
-  display: block;
-}
-
-.result-item {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.result-item:last-child {
-  margin-bottom: 0;
-}
-
-.result-key {
-  color: #94a3b8;
-}
-
-.result-val {
-  color: #38bdf8;
-  font-weight: 700;
-  font-family: 'Courier New', Courier, monospace;
-}
 
 /* 实时 Zoom 悬浮显示 DOM 控件 */
 .zoom-badge {
@@ -5711,30 +5086,9 @@ select.coord-input option {
 
 
 
-.btn-nav-guide {
-  width: 100%;
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(99, 102, 241, 0.25));
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #38bdf8;
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 12.5px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
 
-.btn-nav-guide:hover {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.4), rgba(99, 102, 241, 0.4));
-  border-color: #38bdf8;
-  color: #ffffff;
-  transform: translateY(-1px);
-  box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
-}
+/* 路径规划结果卡片与多路线列表样式已随组件迁出：见 components/routing/RouteResultPanel.vue */
+
 
 
 </style>
@@ -5910,310 +5264,7 @@ path.route-interactive-line:focus,
   border-color: #64748b;
   color: #94a3b8;
 }
-
-/* 悬浮动画演进控制栏 */
-.animate-ctrl-bar {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1050;
-  width: 780px;
-  max-width: calc(100vw - 360px);
-  background: rgba(15, 23, 42, 0.95);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(245, 158, 11, 0.4);
-  border-radius: 14px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 24px rgba(245, 158, 11, 0.15);
-  padding: 12px 18px;
-  color: #f8fafc;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  animation: animBarSlideUp 0.3s ease forwards;
-}
-
-@keyframes animBarSlideUp {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 20px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-.anim-bar-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.anim-bar-title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.anim-icon {
-  font-size: 16px;
-}
-
-.anim-title {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: #fbbf24;
-  letter-spacing: 0.3px;
-}
-
-.anim-badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  font-weight: 600;
-}
-
-.anim-badge-idle {
-  background: rgba(148, 163, 184, 0.15);
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-}
-
-.anim-badge-push {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.5);
-  animation: badgePulse 1.2s infinite;
-}
-
-.anim-badge-pop {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  animation: badgePulse 1.2s infinite;
-}
-
-.anim-badge-top {
-  background: rgba(59, 130, 246, 0.2);
-  color: #60a5fa;
-  border: 1px solid rgba(59, 130, 246, 0.5);
-  animation: badgePulse 1.2s infinite;
-}
-
-.anim-badge-edge {
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.5);
-  animation: badgePulse 1.2s infinite;
-}
-
-.anim-badge-done {
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.5);
-}
-
-@keyframes badgePulse {
-
-  0%,
-  100% {
-    opacity: 0.85;
-  }
-
-  50% {
-    opacity: 1;
-    filter: brightness(1.2);
-  }
-}
-
-.anim-bar-stats {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: #cbd5e1;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.anim-stat-sep {
-  color: rgba(255, 255, 255, 0.2);
-}
-
-.anim-close-btn {
-  background: none;
-  border: none;
-  color: #94a3b8;
-  font-size: 18px;
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-  transition: color 0.15s ease;
-}
-
-.anim-close-btn:hover {
-  color: #ef4444;
-}
-
-.anim-progress-track {
-  width: 100%;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.anim-progress-fill {
-  width: 0%;
-  height: 100%;
-  background: linear-gradient(90deg, #f59e0b, #10b981, #38bdf8);
-  border-radius: 4px;
-  transition: width 0.08s linear;
-}
-
-.anim-bar-body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.anim-ctrl-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.anim-ctrl-btn {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #f8fafc;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.18s ease;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.anim-ctrl-btn:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
-}
-
-.anim-ctrl-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  pointer-events: none;
-  filter: grayscale(0.8);
-}
-
-.btn-anim-stop:hover {
-  background: rgba(239, 68, 68, 0.2) !important;
-  border-color: rgba(239, 68, 68, 0.4) !important;
-  color: #f87171 !important;
-}
-
-.anim-speed-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: #cbd5e1;
-}
-
-.anim-speed-group input[type="range"] {
-  width: 75px;
-  cursor: pointer;
-  accent-color: #f59e0b;
-}
-
-.anim-speed-badge {
-  font-size: 10.5px;
-  font-family: monospace;
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  display: inline-block;
-  min-width: 62px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.anim-legend-group {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11px;
-  color: #94a3b8;
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.legend-gold-line {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  background: #f59e0b;
-  border-radius: 2px;
-}
-
-.legend-gold-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  background: #d97706;
-  border-radius: 50%;
-}
-
-.legend-red-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  background: #ef4444;
-  border-radius: 50%;
-}
-
-.legend-green-line {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  background: #10b981;
-  border-radius: 2px;
-}
-
-.legend-blue-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  background: #3b82f6;
-  border-radius: 50%;
-}
-
-.legend-cyan-line {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  background: #38bdf8;
-  box-shadow: 0 0 6px #38bdf8;
-  border-radius: 2px;
-}
+/* 动画控制栏样式已随组件迁出：见 components/routing/HeapAnimPlayer.vue */
 
 :deep(.leaflet-overlay-pane canvas) {
   will-change: transform;
