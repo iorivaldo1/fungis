@@ -17,236 +17,28 @@
             <span class="menu-text">首页</span>
           </router-link>
 
-          <!-- 空间算法 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isAlgorithmMenuExpanded }">
-            <div class="menu-item parent" @click="toggleAlgorithmMenu"
-              :class="{ active: route.path.startsWith('/algorithm') }">
-              <IconWrench />
-              <span class="menu-text">空间算法</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isAlgorithmMenuExpanded }" width="16" height="16" />
+          <!-- 业务分组菜单：由 router/modules.config.js 单一数据源驱动 -->
+          <div v-for="group in menuGroups" :key="group.key" class="menu-group" :class="{ expanded: expandedGroups[group.key] }">
+            <div class="menu-item parent" @click="toggleGroup(group.key)"
+              :class="{ active: route.meta.group === group.key }">
+              <component :is="ICONS[group.icon]" />
+              <span class="menu-text">{{ group.label }}</span>
+              <IconArrow class="arrow-icon" :class="{ rotated: expandedGroups[group.key] }" width="16" height="16" />
             </div>
             <transition name="menu-slide">
-              <div v-show="isAlgorithmMenuExpanded" class="sub-menu">
-                <router-link to="/algorithm/quadtree" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">QGIS QIX KNN 查询(四叉树)</span>
-                </router-link>
-                <router-link to="/algorithm/sbn-kdtree" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">ESRI SBN KNN 查询(KD树)</span>
-                </router-link>
-                <router-link to="/algorithm/postgis-rtree" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">PG GIST KNN 查询(R树)</span>
-                </router-link>
-                <!-- <router-link to="/algorithm/astar-route-calc" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">PG A* 路径计算(原版)</span>
-                </router-link> -->
-                <!-- <router-link to="/algorithm/astar-route" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">PG A* 路径计算(2D)</span>
-                </router-link> -->
-                <router-link to="/algorithm/astar-3d-route" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">PG A* 路径计算</span>
-                </router-link>
-                <!-- <router-link to="/algorithm/astar-route-calc" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">dijkstra路径计算-上传shp建立路网</span>
-                </router-link> -->
-              </div>
-            </transition>
-          </div>
-
-          <!-- Three+TianDitu 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isThreeTdtMenuExpanded }">
-            <div class="menu-item parent" @click="toggleThreeTdtMenu"
-              :class="{ active: route.path.startsWith('/three-tdt') }">
-              <!-- Reusing IconThree for now or need a new icon -->
-              <IconThree />
-              <span class="menu-text">Three+天地图</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isThreeTdtMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isThreeTdtMenuExpanded" class="sub-menu">
-                <router-link to="/three-tdt/live-scan" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">现切地形</span>
-                </router-link>
-                <router-link to="/three-tdt/terrainData" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">地形+数据</span>
-                </router-link>
-
-              </div>
-            </transition>
-          </div>
-
-          <!-- Three.js 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isThreeMenuExpanded }">
-            <div class="menu-item parent" @click="toggleThreeMenu"
-              :class="{ active: route.path === '/three' || route.path.startsWith('/three/') }">
-              <IconThree />
-              <span class="menu-text">Three.js</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isThreeMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isThreeMenuExpanded" class="sub-menu">
-                <router-link to="/three/particle1" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">粒子模拟</span>
-                </router-link>
-                <router-link to="/three/fluid" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">流体模拟</span>
-                </router-link>
-                <router-link to="/three/river" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">河流模拟</span>
-                </router-link>
-              </div>
-            </transition>
-          </div>
-
-          <!-- 天地图多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isRiverMenuExpanded }">
-            <div class="menu-item parent" @click="toggleRiverMenu"
-              :class="{ active: route.path.startsWith('/tianditu') || route.path.startsWith('/river') }">
-              <IconRiver />
-              <span class="menu-text">天地图</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isRiverMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isRiverMenuExpanded" class="sub-menu">
-                <router-link to="/tianditu/location" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">二维定位</span>
-                </router-link>
-                <router-link to="/tianditu/wmts" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">WMTS河流</span>
-                </router-link>
-                <router-link to="/tianditu/database" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">数据库河流</span>
-                </router-link>
-                <router-link to="/tianditu/river-route-calc" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">河流路径计算</span>
-                </router-link>
-                <router-link to="/tianditu/download" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">下载WMTS影像</span>
-                </router-link>
-              </div>
-            </transition>
-          </div>
-
-          <!-- Baidu 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isBaiduMenuExpanded }">
-            <div class="menu-item parent" @click="toggleBaiduMenu" :class="{ active: route.path.startsWith('/baidu') }">
-              <IconRiver />
-              <span class="menu-text">百度地图V3</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isBaiduMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isBaiduMenuExpanded" class="sub-menu">
-                <router-link to="/baidu/location" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">二维定位</span>
-                </router-link>
-                <router-link to="/baidu/topic-map" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">百度矢量投影</span>
-                </router-link>
-                <router-link to="/baidu/tile-slice" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">百度栅格投影</span>
-                </router-link>
-              </div>
-            </transition>
-          </div>
-
-          <!-- Cesium 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isCesiumMenuExpanded }">
-            <div class="menu-item parent" @click="toggleCesiumMenu"
-              :class="{ active: route.path.startsWith('/cesium') }">
-              <IconCesium />
-              <span class="menu-text">Cesium</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isCesiumMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isCesiumMenuExpanded" class="sub-menu">
-                <router-link to="/cesium/location" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">三维定位</span>
-                </router-link>
-                <router-link to="/cesium/shader" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">Shader 特效</span>
-                </router-link>
-                <router-link to="/cesium/wmts-river" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">WMTS河流</span>
-                </router-link>
-                <router-link to="/cesium/shape-file-river" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">ShapeFile河流</span>
-                </router-link>
-                <router-link to="/cesium/db-river" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">DB河流</span>
-                </router-link>
-              </div>
-            </transition>
-          </div>
-
-          <!-- Leaflet 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isLeafletMenuExpanded }">
-            <div class="menu-item parent" @click="toggleLeafletMenu"
-              :class="{ active: route.path.startsWith('/leaflet') }">
-              <IconLeaflet />
-              <span class="menu-text">Leaflet</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isLeafletMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isLeafletMenuExpanded" class="sub-menu">
-                <router-link to="/leaflet/location" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">二维定位</span>
-                </router-link>
-                <router-link to="/leaflet/road-route-calc" class="menu-item sub" active-class="active">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">道路路径计算</span>
-                </router-link>
-              </div>
-            </transition>
-          </div>
-
-          <!-- MapLibre-GL 菜单 -->
-          <router-link to="/maplibre-gl" class="menu-item" active-class="active">
-            <IconRoute />
-            <span class="menu-text">MapLibre-GL</span>
-          </router-link>
-
-          <!-- Blog 多级菜单 -->
-          <div class="menu-group" :class="{ expanded: isBlogMenuExpanded }">
-            <div class="menu-item parent" @click="toggleBlogMenu" :class="{ active: route.path.startsWith('/blog') }">
-              <IconLogo />
-              <span class="menu-text">Blog</span>
-              <IconArrow class="arrow-icon" :class="{ rotated: isBlogMenuExpanded }" width="16" height="16" />
-            </div>
-            <transition name="menu-slide">
-              <div v-show="isBlogMenuExpanded" class="sub-menu">
-                <a href="https://excalidraw.fungis.site" target="_blank" class="menu-item sub">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">数据结构</span>
-                </a>
-                <a href="https://blog.fungis.site" target="_blank" class="menu-item sub">
-                  <div class="sub-dot"></div>
-                  <span class="menu-text">glsl</span>
-                </a>
+              <div v-show="expandedGroups[group.key]" class="sub-menu">
+                <template v-if="group.externalLinks">
+                  <a v-for="link in group.externalLinks" :key="link.url" :href="link.url" target="_blank" class="menu-item sub">
+                    <div class="sub-dot"></div>
+                    <span class="menu-text">{{ link.title }}</span>
+                  </a>
+                </template>
+                <template v-else>
+                  <router-link v-for="item in group.items" :key="item.path" :to="item.path" class="menu-item sub" active-class="active">
+                    <div class="sub-dot"></div>
+                    <span class="menu-text">{{ item.title }}</span>
+                  </router-link>
+                </template>
               </div>
             </transition>
           </div>
@@ -279,14 +71,10 @@ import { setToken, getToken } from '@/utils/request.js'
 import IconLogo from './components/icons/IconLogo.vue'
 import IconChevronLeft from './components/icons/IconChevronLeft.vue'
 import IconHome from './components/icons/IconHome.vue'
-import IconCesium from './components/icons/IconCesium.vue'
 import IconArrow from './components/icons/IconArrow.vue'
-import IconRiver from './components/icons/IconRiver.vue'
-import IconThree from './components/icons/IconThree.vue'
-import IconWrench from './components/icons/IconWrench.vue'
-import IconRoute from './components/icons/IconRoute.vue'
-import IconLeaflet from './components/icons/IconLeaflet.vue'
 import IconGear from './components/icons/IconGear.vue'
+import { ICONS } from './components/icons/index.js'
+import { MODULE_GROUPS, routes } from './router/modules.config.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -330,13 +118,27 @@ watch(
   { immediate: true }
 )
 
-const isCesiumMenuExpanded = ref(route.path.startsWith('/cesium'))
-const isRiverMenuExpanded = ref(route.path.startsWith('/tianditu') || route.path.startsWith('/river'))
-const isBaiduMenuExpanded = ref(route.path.startsWith('/baidu'))
-const isThreeMenuExpanded = ref(route.path === '/three' || route.path.startsWith('/three/'))
-const isAlgorithmMenuExpanded = ref(route.path.startsWith('/algorithm'))
-const isLeafletMenuExpanded = ref(route.path.startsWith('/leaflet'))
-const isBlogMenuExpanded = ref(route.path.startsWith('/blog'))
+// 菜单分组与条目：由路由配置中心推导（path 为父子拼接后的完整路径）
+const collectMenuItems = (routeList, parentPath = '') => {
+  const items = []
+  for (const r of routeList) {
+    const fullPath = r.path.startsWith('/') ? r.path : `${parentPath}/${r.path}`
+    if (r.children) items.push(...collectMenuItems(r.children, fullPath))
+    else if (r.meta && r.meta.group) items.push({ path: fullPath, title: r.meta.title, group: r.meta.group, order: r.meta.menuOrder || 0 })
+  }
+  return items
+}
+const menuItems = collectMenuItems(routes)
+const menuGroups = MODULE_GROUPS
+  .filter(g => !g.hidden && g.key !== 'home')
+  .map(g => ({ ...g, items: menuItems.filter(i => i.group === g.key).sort((a, b) => a.order - b.order) }))
+
+// 各分组展开状态：导航到某分组页面时自动展开该分组
+const expandedGroups = ref({})
+watch(() => route.meta.group, (g) => { if (g) expandedGroups.value[g] = true }, { immediate: true })
+const toggleGroup = (key) => {
+  expandedGroups.value[key] = !expandedGroups.value[key]
+}
 const isReady = ref(false)
 
 // 自动拉取 default 游客 Token（仅未登录时执行），失败不影响页面渲染
@@ -439,85 +241,8 @@ const toggleSidebar = () => {
   notifySidebarTransition()
 }
 
-const toggleCesiumMenu = () => {
-  isCesiumMenuExpanded.value = !isCesiumMenuExpanded.value
-}
-
-const toggleRiverMenu = () => {
-  isRiverMenuExpanded.value = !isRiverMenuExpanded.value
-}
-
-const toggleBaiduMenu = () => {
-  isBaiduMenuExpanded.value = !isBaiduMenuExpanded.value
-}
-
-const toggleThreeMenu = () => {
-  isThreeMenuExpanded.value = !isThreeMenuExpanded.value
-}
-
-const toggleAlgorithmMenu = () => {
-  isAlgorithmMenuExpanded.value = !isAlgorithmMenuExpanded.value
-}
-
-const toggleLeafletMenu = () => {
-  isLeafletMenuExpanded.value = !isLeafletMenuExpanded.value
-}
-
-const toggleBlogMenu = () => {
-  isBlogMenuExpanded.value = !isBlogMenuExpanded.value
-}
-
-// Ensure unique state for each menu
-const isThreeTdtMenuExpanded = ref(route.path.startsWith('/three-tdt'))
-const toggleThreeTdtMenu = () => {
-  isThreeTdtMenuExpanded.value = !isThreeTdtMenuExpanded.value
-}
-
-const currentRouteName = computed(() => {
-  const nameMap = {
-    'Homev': '首页',
-    'Home': '首页',
-    'Cesium': 'Cesium',
-    'CesiumLocation': '三维定位',
-    'CesiumShader': 'Shader 特效',
-    'WMTS_River': 'WMTS河流',
-    'ShapeFileRiver': 'ShapeFile河流',
-    'River': '天地图',
-    'TianDiTuLocation': '二维定位',
-    'RiverWMTS': 'WMTS河流',
-    'DownloadWMTS': '下载WMTS影像',
-    'DatabaseRiver': '数据库河流',
-    'RiverRouteCalc': '河流路径计算',
-    'Baidu': '百度地图',
-    'BaiduLocation': '二维定位',
-    'BaiduTopicMap': '百度坐标转换',
-    'BaiduTileSlice': '百度坐标系切片',
-    'Three': 'Three.js',
-    'ParticleSim1': '粒子模拟',
-    'FluidSimulation': '流体模拟',
-    'RiverSimulation': '河流模拟',
-    'ThreeTianDitu': 'Three+TianDitu',
-    'LiveSlicedTerrain': '现切地形',
-    'ServerAdminLogin': '后台设置登录',
-    'ServerAdminStatus': '后台设置',
-    'Algorithm': '空间算法',
-    'QuadTree': 'QGIS QIX KNN 查询(四叉树)',
-    'EsriSbnKDTree': 'ESRI SBN KNN 查询(KD树)',
-    'PostGisRTree': 'PG GIST KNN 查询(R树)',
-    // 'AStarRouteCalc': 'astar路径计算(原版)',
-    // 'AStarRoute': 'astar路径计算(PGRB v2)',
-    'AStar3DRoute': '3D立体分层路径规划',
-    // 'DijkstraRouteCalc': 'dijkstra路径计算',
-    'Leaflet': 'Leaflet',
-    'LeafletLocation': '二维定位',
-    'LeafletRoadRouteCalc': '道路路径计算',
-    'MapLibre_GL': 'MapLibre-GL',
-    'MapLibreGL': 'MapLibre-GL',
-    'Blog': 'Blog',
-    'BlogGlsl': 'glsl'
-  }
-  return nameMap[route.name] || route.name || '未知'
-})
+// 页面标题直接取路由配置中心的统一命名，不再维护 nameMap
+const currentRouteName = computed(() => route.meta.title || route.name || '未知')
 
 
 </script>
@@ -753,7 +478,7 @@ body,
 .menu-slide-enter-active,
 .menu-slide-leave-active {
   transition: all 0.3s ease-out;
-  max-height: 300px;
+  max-height: 480px;
 }
 
 .menu-slide-enter-from,

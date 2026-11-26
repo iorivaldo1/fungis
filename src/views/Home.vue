@@ -2,8 +2,12 @@
   <div class="home-container">
     <BackgroundSpheres />
     <div class="content">
+      <div class="category-tabs">
+        <button v-for="tab in tabs" :key="tab.key" class="tab" :class="{ active: activeTab === tab.key }"
+          @click="activeTab = tab.key">{{ tab.label }}</button>
+      </div>
       <div class="card-container">
-        <div v-for="(card, index) in cards" :key="index" class="card" :class="{ 'card-featured': card.featured }"
+        <div v-for="card in visibleCards" :key="card.path" class="card" :class="{ 'card-featured': card.featured }"
           :style="{ background: card.bg }" @click="navigateTo(card.path)">
           <div class="card-overlay"></div>
           <div class="card-badge" v-if="card.badge">{{ card.badge }}</div>
@@ -25,13 +29,9 @@
 
 <script setup>
 import { useRouter } from "vue-router";
-import { shallowRef } from "vue";
-import IconCesium from "../components/icons/IconCesium.vue";
-import IconRiver from "../components/icons/IconRiver.vue";
-import IconRoute from "../components/icons/IconRoute.vue";
-import IconThree from "../components/icons/IconThree.vue";
-import IconLocation from "../components/icons/IconLocation.vue";
-import IconPhoto from "../components/icons/IconPhoto.vue";
+import { ref, computed } from "vue";
+import { MODULE_GROUPS, routes } from "../router/modules.config.js";
+import { ICONS } from "../components/icons/index.js";
 import BackgroundSpheres from "../components/BackgroundSpheres.vue";
 
 const router = useRouter();
@@ -40,128 +40,90 @@ const navigateTo = (path) => {
   router.push(path);
 };
 
-const cards = shallowRef([
-  {
-    title: "3D地形查询",
-    path: "/three-tdt/terrainData",
-    icon: IconThree,
-    tags: ["WCS地形", "天地图DOM", "高程查询", "河流桥梁"],
-    bg: "url('/images/three_tdt.webp') center/cover no-repeat",
-    featured: true,
-    badge: "✦ 推荐",
-  },
-  {
-    title: "河流拟真",
-    path: "/three/river",
-    icon: IconRiver,
-    tags: ["GLSL", "河流", "拟真"],
-    bg: "url('/images/river_simulation.webp') center/cover no-repeat",
-    featured: true,
-    badge: "NEW",
-  },
-  {
-    title: "百度矢量转换",
-    path: "/baidu/topic-map",
-    icon: IconRiver,
-    tags: ["BMap", "bd09mc", "投影"],
-    bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat",
-    featured: true,
-    badge: "NEW",
-  },
-  {
-    title: "百度栅格转换",
-    path: "/baidu/tile-slice",
-    icon: IconRiver,
-    tags: ["BMap", "GeoServer WMTS", "栅格图层"],
-    bg: "url('/images/baidu_coord_trans_raster.webp') center/cover no-repeat",
-    featured: true,
-    badge: "NEW",
-  },
-  {
-    title: "三维定位",
-    path: "/cesium/location",
-    icon: IconLocation,
-    tags: ["GPS信息", "H5定位", "相机参数", "照片预览"],
-    bg: "url('/images/locate.webp') center/cover no-repeat",
-  },
-  {
-    title: "Shader 特效",
-    path: "/cesium/shader",
-    icon: IconCesium,
-    tags: ["扩散圆环", "流动线条", "轨迹球体", "渐变几何"],
-    // 洋红 → 紫 → 橙：呼应炫彩着色器
-    bg: "url('/images/cesium_shader.webp') center/cover no-repeat",
-  },
-  {
-    title: "WMTS服务",
-    path: "/tianditu/wmts",
-    icon: IconRiver,
-    tags: ["Geoserver", "WMTS图层", "透明度调节", "OSM河流"],
-    // 深蓝 → 青蓝：呼应地图瓦片
-    bg: "url('/images/wmts_river.webp') center/cover no-repeat",
-  },
-  {
-    title: "河流路径计算",
-    path: "/tianditu/river-route-calc",
-    icon: IconRoute,
-    tags: ["天地图", "路径计算", "动态效果", "后端分析"],
-    bg: "url('/images/river_route.webp') center/cover no-repeat",
-    featured: true,
-    badge: "NEW",
-  },
-  {
-    title: "瓦片下载",
-    path: "/tianditu/download",
-    icon: IconPhoto,
-    tags: ["框选下载", "GeoTIFF/PNG", "多线程", "进度监控"],
-    // 深靛 → 蓝绿：呼应数据下载/传输
-    bg: "url('/images/tile_download.webp') center/cover no-repeat",
-  },
-  {
-    title: "粒子模拟",
-    path: "/three/particle1",
-    icon: IconThree,
-    tags: ["GPGPU", "地形流动", "交互发射", "Three.js"],
-    // 深橙 → 琥珀 → 深红：呼应粒子火焰感
-    bg: "url('/images/shader_partical.webp') center/cover no-repeat",
-  },
-  {
-    title: "流体模拟",
-    path: "/three/fluid",
-    icon: IconThree,
-    tags: ["浅水方程", "实时流体", "GPGPU", "交互"],
-    // 深青 → 蔚蓝 → 深海蓝：呼应水流/流体
-    bg: "url('/images/shader_liquid.webp') center/cover no-repeat",
-  },
-]);
+// 首页卡片由路由配置中心单一数据源驱动（meta.card），与侧边栏同源同名，不再硬编码
+const collectCards = (routeList, parentPath = '') => {
+  const items = [];
+  for (const r of routeList) {
+    const fullPath = r.path.startsWith('/') ? r.path : `${parentPath}/${r.path}`;
+    if (r.children) {
+      items.push(...collectCards(r.children, fullPath));
+    } else if (r.meta && r.meta.card) {
+      items.push({ path: fullPath, title: r.meta.title, icon: ICONS[r.meta.icon], group: r.meta.group, order: r.meta.menuOrder || 0, ...r.meta.card });
+    }
+  }
+  return items;
+};
+
+// 推荐卡片置顶，其余按业务分组顺序排列
+const groupOrder = Object.fromEntries(MODULE_GROUPS.map((g, i) => [g.key, i]));
+const cards = collectCards(routes).sort((a, b) =>
+  (b.featured ? 1 : 0) - (a.featured ? 1 : 0) || groupOrder[a.group] - groupOrder[b.group] || a.order - b.order);
+
+// 分类 Tab：全部 + 含卡片的业务分组
+const tabs = [
+  { key: 'all', label: '全部' },
+  ...MODULE_GROUPS.filter(g => !g.hidden && g.key !== 'home' && cards.some(c => c.group === g.key))
+    .map(g => ({ key: g.key, label: g.label }))
+];
+const activeTab = ref('all');
+const visibleCards = computed(() =>
+  activeTab.value === 'all' ? cards : cards.filter(c => c.group === activeTab.value));
 </script>
 
 <style scoped>
 .home-container {
   width: 100%;
   height: 100vh;
-  /* Fixed height to avoid scroll if possible */
-  /* background-color: var(--bg-dark); Removed to show background spheres */
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 20px;
-  overflow: hidden;
-  /* Hide overflow if slightly larger */
+  overflow-y: auto;
 }
 
 .content {
   width: 100%;
   max-width: 1400px;
-  max-height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   position: relative;
   z-index: 1;
   pointer-events: none;
+}
+
+.category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  padding: 10px;
+  pointer-events: auto;
+}
+
+.tab {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  border: 1px solid rgba(94, 206, 144, 0.25);
+  padding: 6px 16px;
+  border-radius: 20px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(4px);
+}
+
+.tab:hover {
+  background: rgba(94, 206, 144, 0.15);
+}
+
+.tab.active {
+  background: linear-gradient(135deg, #5ece90, #2a9d6e);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(94, 206, 144, 0.4);
 }
 
 .card-container {
