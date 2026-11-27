@@ -616,19 +616,24 @@
       </div>
       <div class="fungis-panel-body">
         <div class="measure-actions-grid">
-          <button type="button" id="btnMeasureDistance" class="measure-btn" title="点击开始折线测距">
+          <button type="button" id="btnMeasureDistance" class="measure-btn"
+            :class="{ active: measureActiveTool === 'distance' }" title="点击开始折线测距"
+            @click.stop="toggleMeasure('distance')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="4 20 10 8 16 16 22 4"></polyline>
             </svg>
             <span>测距</span>
           </button>
-          <button type="button" id="btnMeasureArea" class="measure-btn" title="点击开始多边形测面">
+          <button type="button" id="btnMeasureArea" class="measure-btn"
+            :class="{ active: measureActiveTool === 'area' }" title="点击开始多边形测面"
+            @click.stop="toggleMeasure('area')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="12 3 4 9 7 21 17 21 20 9"></polygon>
             </svg>
             <span>测面</span>
           </button>
-          <button type="button" id="btnMeasureClear" class="measure-btn" title="清除全部量算标注" style="color:#f87171;">
+          <button type="button" id="btnMeasureClear" class="measure-btn" title="清除全部量算标注" style="color:#f87171;"
+            @click.stop="clearMeasure">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"></polyline>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -637,25 +642,29 @@
           </button>
         </div>
         <div id="measureTipText" class="measure-tip-box">
-          选择上方测距或测面工具开始测量。
+          {{ measureTip }}
         </div>
       </div>
     </div>
 
     <!-- 7. 照片预览全屏浮层与隐藏文件输入框 -->
-    <div id="modalPhotoPreview" class="photo-preview-modal">
+    <div id="modalPhotoPreview" class="photo-preview-modal"
+      :style="{ display: photoPreviewVisible ? 'flex' : 'none' }">
       <div class="photo-preview-header">
-        <span id="photoPreviewTitle" style="font-weight:600; font-size:13px; color:#38bdf8;">照片信息预览</span>
-        <span id="btnClosePhotoPreview" class="fungis-panel-close">&times;</span>
+        <span id="photoPreviewTitle" style="font-weight:600; font-size:13px; color:#38bdf8;">{{ photoPreview.name || '照片信息预览' }}</span>
+        <span id="btnClosePhotoPreview" class="fungis-panel-close" @click.stop="closePhotoPreview">&times;</span>
       </div>
       <div class="photo-preview-img-wrap">
-        <img id="photoPreviewImg" src="" alt="照片预览">
+        <img id="photoPreviewImg" :src="photoPreview.url" alt="照片预览">
       </div>
-      <div id="photoPreviewMeta" class="photo-preview-meta"></div>
+      <div id="photoPreviewMeta" class="photo-preview-meta">
+        <template v-if="photoPreview.name">拍摄时间: <b style="color:#f8fafc;">{{ photoPreview.date }}</b><br>空间坐标: <span style="color:#38bdf8;">{{ photoPreview.lng }}, {{ photoPreview.lat }}</span></template>
+      </div>
     </div>
 
     <!-- 隐藏的文件选择器 -->
-    <input type="file" id="photoFileInputGeneral" style="display: none;" accept="image/*" multiple>
+    <input ref="photoFileInputEl" type="file" id="photoFileInputGeneral" style="display: none;"
+      accept="image/*" multiple @change="onPhotoFileChange">
     <input ref="legacyShpFileInput" type="file" id="shpFileInput" style="display: none;"
       accept=".shp,.dbf,.prj,.shx,.cpg,.zip" multiple @change="onShpFileChange">
     <input ref="legacyShpFolderInput" type="file" id="shpFolderInputGeneral" style="display: none;"
@@ -740,7 +749,8 @@
         </button>
 
         <!-- 照片 GPS 上传 -->
-        <button type="button" id="btnPhotoUpload" class="btn-circle-tool" title="照片 EXIF GPS 空间定位">
+        <button type="button" id="btnPhotoUpload" class="btn-circle-tool" title="照片 EXIF GPS 空间定位"
+          @click.stop="openPhotoPicker">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
@@ -992,6 +1002,8 @@ import { useLocationTable } from '@/composables/maplibre/useLocationTable.js'
 import { useCurrentLocation } from '@/composables/maplibre/useCurrentLocation.js'
 import { useVectorLayers } from '@/composables/maplibre/useVectorLayers.js'
 import { useLayerUpload } from '@/composables/maplibre/useLayerUpload.js'
+import { useMeasure } from '@/composables/maplibre/useMeasure.js'
+import { usePhotoLocator } from '@/composables/maplibre/usePhotoLocator.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1088,12 +1100,33 @@ const {
   onLoaded: (geojson, name) => addVectorLayer('json', geojson, name)
 })
 
-// 量算进行中优先退出量算，否则收起当前面板（原为脚本内部 document keydown 处理）
+// 空间几何量算：按钮 active、提示文案、measure-source 重绘与结束气泡都由状态派生
+const {
+  activeTool: measureActiveTool,
+  tip: measureTip,
+  bind: bindMeasure,
+  toggle: toggleMeasure,
+  clear: clearMeasure,
+  stop: stopMeasure,
+  dispose: disposeMeasure
+} = useMeasure({ getMap: () => mapInstance })
+
+// 照片 EXIF GPS 定位：隐藏 input 由模板 ref 交给模块，预览浮层走 previewVisible
+const photoFileInputEl = ref(null)
+const {
+  previewVisible: photoPreviewVisible,
+  preview: photoPreview,
+  openPicker: openPhotoPicker,
+  onFileChange: onPhotoFileChange,
+  closePreview: closePhotoPreview,
+  dispose: disposePhotoLocator
+} = usePhotoLocator({ getMap: () => mapInstance, fileInput: photoFileInputEl })
+
+// 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
-  const tools = window.FungisMapLibreTools
-  if (tools && tools.measure && tools.measure.activeTool) {
-    tools.stopMeasure()
+  if (measureActiveTool.value) {
+    stopMeasure()
     return
   }
   closePanel()
@@ -1235,8 +1268,7 @@ onMounted(async () => {
       '/Public/lib/maplibre-gl/smgi_styles.js',
       '/Public/lib/maplibre-gl/sprite_icons.js',
       '/Public/js/mlgl_shader.js',
-      '/Public/js/pgrb_route_manager.js',
-      '/Public/js/fungis_maplibre_tools.js'
+      '/Public/js/pgrb_route_manager.js'
     ]
 
     for (const src of scriptList) {
@@ -1487,12 +1519,8 @@ onMounted(async () => {
       // 2. 路径规划面板、选点行、坐标弹窗、开始规划/重置等交互由 PgrbRouteManager 内部绑定，
       //    本页只负责首次展开时懒初始化管理器（页面胶水不再依赖 jQuery）
 
-      // 3. 初始化从 fungis 移植过来的 8 项核心功能套件
-      if (window.FungisMapLibreTools) {
-        window.FungisMapLibreTools.init(map)
-      }
-
-      // 4. 地图实例就绪后挂接收拾取事件与全局 Esc（面板互斥已归 Vue）
+      // 3. 地图实例就绪后挂接量算事件、点击拾取事件与全局 Esc（面板互斥已归 Vue）
+      bindMeasure()
       bindClickInfo()
       window.addEventListener('keydown', onGlobalKeydown)
     })
@@ -1505,6 +1533,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   disposeCurrentLocation()
   disposeVectorLayers()
+  disposeMeasure()
+  disposePhotoLocator()
   if (resizeRaf) {
     cancelAnimationFrame(resizeRaf)
     resizeRaf = null
