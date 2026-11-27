@@ -47,7 +47,7 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页、三维地形三页、三维模拟三场景、百度坐标两页），routing 三页待做
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页、三维地形三页、三维模拟三场景、百度坐标两页；routing 三页经勘察判定无需合并），RoadRouteCalc 拆解待做
 
 **1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
@@ -274,6 +274,19 @@
 
 提交：`ec62b52`
 
+**3.2-I routing 三页勘察：结论不合并，改补 Leaflet 实例驻留 ✅ 已完成**
+
+| 文件 | 行数 | 改动 |
+| --- | --- | --- |
+| `Algorithm/AStar3DRoute.vue` | 987 | `useMapAdapter({ engine: 'leaflet', deps: { L } })` 补 `persist: true` |
+| `Leaflet/RoadRouteCalc.vue` | 1529 | 同上 |
+
+- 勘察结论（为何不做「三页合一」）：① 实例层已收敛——A* 与 pgRouting 走同一 `leaflet` 引擎（`hosts` 按引擎单例 + `attach/detach` 换挂 + `scope.wrap` 隔离图层与事件，3.2-B），水系溯源走 `tdt` + `persist`；合并后实例数仍是 2 个（1 Leaflet + 1 天地图），零收益。② 状态层已收敛——`RoutingWorkspace.vue`（28 行）用 `TabShell` 的 `KeepAlive`，三页的 `onActivated/onDeactivated` 已按「装/摘宿主 + 图层」写好。③ 路由与卡片层已收敛——`/algo/routing` 早就是单路由单卡片，`/algorithm/astar-3d-route` 等旧路径全是 redirect（第二阶段）。④ UI 层甚至不该换——A* 底部 24px 是 `HeapAnimPlayer`（780px 居中）、右侧是 `RouteControlPanel`、左侧是 `NavStepDrawer`，只有顶部居中空着，正是 TabShell 胶囊现在的位置；照搬百度页的「底部模式胶囊」会直接撞车。三合一要重组 985 + 1527 + 365 行与 12 个 composable 的装配顺序，风险收益倒挂。
+- 真正缺的是实例驻留：两页原先都用默认 `idleMs: 0`，`release()` 归零即 `destroyHost()`（销毁 map 并移除宿主 div），所以离开 `/algo/routing` 去别的路由再回来，Leaflet 实例重建、瓦片重下、相机回 initialView。补 `persist: true` 后与天地图 / Cesium 水系同口径，实例泊在 `#map-adapter-park` 等下一次 acquire。
+- 验证：构建 5.55s 通过；无头 Chrome + CDP 10/10 PASS——首屏 `_leaflet_id=3`，切到空间索引后 `hosts=2 / parkedLeaflet=1`，跨路由返回 `sameNode=true sameLid=true`，切 pgRouting 与切回 A* 的 `_leaflet_id` 仍为 3，零未捕获异常。
+
+提交：`12ae323`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -298,12 +311,13 @@
 | 三维模拟用「外壳 + 三场景模块 + 销毁重建」而非共享一个 renderer | 三个管线的相机、渲染目标、每帧步进方式各不相同（GPGPU 双缓冲 / 三个 pass 的 SWE / 纯 shader 河流），塞进同一个 renderer 只会互相牵制；可共享的只有模板/样式/Loading/resize/销毁这套壳，收敛到外壳即可。切换时必须 `forceContextLoss` 释放上下文，否则多份 WebGL 上下文叠加占显存 |
 | 百度两个工具页共用一份 BMap 实例，接入 adapter 第三引擎 | 两页都是 2D 且各自 `new BMap.Map`，Tab 壳下天然是两份实例两套事件；把 baidu 作为 adapter 的第三种引擎后，页面只提供 slot、切换靠宿主 div 换挂，相机与瓦片缓存保留，叠置物/瓦片图层仍按模式各归各的。注意 BMap 的 overlay 被 `removeOverlay()` 后内部状态即废、同一对象不能再 `addOverlay`，所以记录点存纯数据、每次激活重建 |
 | 共享的小工具按使用方收口到 `utils/`，不让同级 views 互相 import | `rectTool.js` 原本随 3.2-F 落在 `views/lab-3d/terrain/`，WMTS 下载页复用时若跨目录引用，会让 `TianDiTu/` 反向依赖 `lab-3d/`；上移到 `utils/rectTool.js` 后两页同源，也顺带补齐了「不传回调 = 清空全部监听」的语义 |
+| Leaflet 实例也改 persist 驻留 | A* / pgRouting 原本租约归零即 `destroyHost()`，离开 `/algo/routing` 再回来要重建实例、重下瓦片、相机回 initialView；改 `persist: true` 后与天地图 / Cesium 水系同口径，实测 `_leaflet_id` 在跨路由往返与跨 tab 切换后恒为同一个，宿主停在 park 不销毁 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
+3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1529、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
