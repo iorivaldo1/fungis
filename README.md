@@ -46,9 +46,11 @@ fungis/
 │   │   ├── useRoadNetworkData.js / useNavGuide.js / useNetworkBuild.js
 │   │   ├── useRoutePlan.js / useMapPicking.js / useNetworkHelpers.js
 │   │   └── useMapCamera.js / useBoundaryGuard.js / useLayerVisibility.js
-│   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 408 行）
-│   │   ├── useSpatialKnnMap.js  # 天地图底座、河流瓦片、包围盒/折线/高亮叠置物
+│   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
+│   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
+│   ├── composables/map/         # 地图实例适配（1 个，265 行）
+│   │   └── useMapAdapter.js     # 引擎级单实例 registry、容器换挂、叠置物 scope、查询点共享
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
@@ -117,7 +119,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 974 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 974 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；三页地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建，查询点跨页共享。
 - **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 

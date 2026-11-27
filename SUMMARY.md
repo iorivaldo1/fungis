@@ -114,9 +114,30 @@
 
 提交：`ffc6612`
 
-**3.2 routing 页与空间索引共享地图 / 状态机 🔲 未开始**
+**3.2 routing 页与空间索引共享地图 / 状态机 🚧 空间索引三页已共享，routing 页未接**
 
-- 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/useMapAdapter`），实现同一坐标下跨模块对比。
+- 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/map/useMapAdapter`），实现同一坐标下跨模块对比。
+
+**3.2-A 地图实例适配器（空间索引三页）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/map/useMapAdapter.js` | 265 | 引擎级实例 registry、宿主 div 换挂、引用计数、叠置物 scope、`useSharedMapState` |
+| `composables/spatial/useSpatialKnnMap.js` | 328 | `initMap()` 改 acquire（对外签名不变）、bbox 改页面级 LayerGroup、新增 `activateMap` / `deactivateMap` |
+| `views/Algorithm/spatialKnn/SpatialKnnPage.vue` | 447 | `#mapDiv` 变 slot、`onActivated` / `onDeactivated`、查询点改共享 |
+
+- 页面不再各自 `new`：`src` 内 `new window.T.Map` 只剩 adapter 一处（`L.map` 两处留给 3.2-B）。
+- 切 tab 不重建实例：宿主 div 在三个 `#mapDiv` 之间 `appendChild` 换挂 + `checkResize`，相机、瓦片缓存都保留。
+- 叠置物按页隔离：每页一份 `T.LayerGroup` + scope 登记的 marker / highlight，失活时整组摘除；`spatialRender.mjs` 的模块级单例不再参与（共享地图下会让三页互相清空）。
+- 查询点共享：`useSharedMapState('knn:query')`，QIX 填 104.5 切 SBN 仍为 104.5；队列 / 日志 / 历史仍各页一份。
+- 跨引擎限制：天地图 `T.Map` 与 Leaflet `L.map` 无法互换，「同一实例」只在同引擎内成立。
+- 验证：构建 8.47s 通过；浏览器回归 PASS（`.map-adapter-host` 恒为 1、可见 `#mapDiv` 唯一、换挂后 host 为同一节点、SBN/GiST 叠加 path 归零、切回 QIX 恢复 5 条、日志保留、零 error 零 Vue warning）；本地 8085 后端未启动导致要素几何请求被拒，与本次改动无关。
+
+提交：（待提交）
+
+**3.2-B routing 页接入 🔲 未开始**
+
+- 待接：`AStar3DRoute.vue` / `RoadRouteCalc.vue` 共一份 Leaflet 实例（需在 `ENGINE_IMPLS` 补 leaflet），`RiverRouteCalc.vue` 接天地图单例实现跨路由复用；A* 的 `maxBounds`、`preferCanvas: false` 是共享实例的硬配置。
 
 ## 三、关键技术决定
 
@@ -131,6 +152,7 @@
 | composable 不持有业务状态，只封装逻辑 | 业务状态留在父页可保持数据流单一来源；图层句柄与非响应式 `let` 内移到 composable 并只暴露 `getXxx()`，模板与既有函数零改写 |
 | 跨声明顺序的引用一律惰性化 | `const` 返回值在 setup 同步执行期不可前向引用（已踩过 `fetchRoadNetworks` 的 TDZ 白屏），`getRouteCoords` / `loadXzqList` 统一用箭头包一层 |
 | 同构页面用「单页 + 引擎」而非三份副本 | 模板/样式/步进状态机只有一份，索引差异收敛到 engine 的 `dispatch()`；`state` 由页面持有并注入，engine 无自己的生命周期，避免三份状态机各自演化 |
+| 地图实例由 adapter 托管宿主，页面只提供 slot | 跨 tab / 跨路由共享实例靠 DOM 换挂而非重建，保留相机与瓦片缓存；跨引擎无法互换，共享只在同引擎内成立 |
 
 ## 四、已知遗留
 
@@ -143,6 +165,8 @@
    - 状态：`resetRoute()` 不复位 `resMultiCount` 文案（停留「N 条有效路径」），`clearMultiRoutes()` 只清列表不清计数；
    - 逻辑：`getNetworkLevel()` 对非 `xzq_` 前缀且无 `shp_`/`upload` 的 id 直接返回 `shp`，level 枚举与名称语义两级兜底不可达；
    - 文案：1:1 分支越界提示为「起点坐标超出边界范围」，多点分支与选点处为「…超出路网边界范围」。
+5. 空间索引页 `#controlBar`（top 20px）与 TabShell 悬浮胶囊（top 10px、z-index 2100）重叠，真实鼠标点「上一步/下一步」上半部落到胶囊上（3.1 起既有，需下移控制栏或抬层级）。
+6. 本地 `localhost:8085` 后端未启动时，QIX/SBN/GiST 的要素几何请求全部 `ERR_CONNECTION_REFUSED`（环境问题，非前端缺陷）。
 
 ## 五、开发与验证
 

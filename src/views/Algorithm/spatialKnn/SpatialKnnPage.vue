@@ -1,6 +1,7 @@
 <template>
   <div :class="['spatial-knn-page', meta.variantClass]">
-    <div id="mapDiv"></div>
+    <!-- 只是 slot：共享地图实例由 useMapAdapter 托管，切 tab 时换挂宿主 -->
+    <div id="mapDiv" ref="mapSlot"></div>
 
     <div id="controlBar">
       <label>经度(X): <input type="number" v-model.number="inputX" step="0.1"></label>
@@ -58,9 +59,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { useSpatialKnnMap } from '@/composables/spatial/useSpatialKnnMap.js'
 import { useSpatialKnnStep } from '@/composables/spatial/useSpatialKnnStep.js'
+import { useSharedMapState } from '@/composables/map/useMapAdapter.js'
 import { loadTiandituScript } from '@/utils/tiandituToken.js'
 import * as qixEngine from './qixEngine.js'
 import * as sbnEngine from './sbnEngine.js'
@@ -74,11 +76,18 @@ const ENGINES = { qix: qixEngine, sbn: sbnEngine, gist: gistEngine }
 const engineModule = ENGINES[props.engineKey]
 const meta = engineModule.meta
 
-const knnMap = useSpatialKnnMap(engineModule.mapConfig || {})
+const mapSlot = ref(null)
+
+// 三套索引共用同一份地图实例（useMapAdapter 单例）与同一查询点，
+// 队列/日志/历史仍各页一份，避免不同索引的节点结构互相污染
+const knnMap = useSpatialKnnMap({
+  ...(engineModule.mapConfig || {}),
+  containerRef: mapSlot
+})
 
 const {
   showRiverLayer, showMouseCoord, mouseLng, mouseLat,
-  initMap, toggleLayer, releaseMap
+  initMap, activateMap, deactivateMap, toggleLayer, releaseMap
 } = knnMap
 
 const step = useSpatialKnnStep({ knnMap })
@@ -87,8 +96,7 @@ const {
   getHistoryLen, restoreStep
 } = step
 
-const inputX = ref(103.00)
-const inputY = ref(30.00)
+const { x: inputX, y: inputY } = useSharedMapState('knn:query', { x: 103.0, y: 30.0 })
 const loading = ref(false)
 const startBtnText = ref('开始分析')
 
@@ -136,6 +144,15 @@ onMounted(async () => {
 
 onUnmounted(() => {
   releaseMap()
+})
+
+// keep-alive 切 tab：宿主换挂 + resize + 本页叠置物整组摘除/装回
+onActivated(() => {
+  activateMap()
+})
+
+onDeactivated(() => {
+  deactivateMap()
 })
 </script>
 

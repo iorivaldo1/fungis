@@ -1,17 +1,20 @@
 import { ref } from 'vue'
 import { initBBoxLayer } from '@/utils/spatialRender.mjs'
+import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 
 /**
  * 空间索引步进页（views/Algorithm/spatialKnn/SpatialKnnPage.vue，QIX / SBN / GiST 三个 engine 共用）的天地图底座与叠置物层。
  *
- * 只负责「地图实例 + 河流 WMTS 瓦片 + bbox 图层 + 当前步包围盒 + 永久折线 + 高亮 + 查询点标记」，
- * 优先队列、日志、历史栈与具体索引的节点展开仍留在各页面，通过下面的读写函数操作叠置物。
+ * 地图实例不再由本模块 new：与 routing 水系页共用 useMapAdapter 里的天地图单例，
+ * 页面上的 #mapDiv 只是 slot，切 tab 时由 adapter 换挂宿主 + resize。
+ * 包围盒、永久折线、高亮与查询点标记都登记进页面自己的 scope，失活时整组摘除。
  */
 export function useSpatialKnnMap({
   center = [103, 30],
   zoom = 8,
   southWest = [101.96, 28.86],
-  northEast = [103.41, 30.92]
+  northEast = [103.41, 30.92],
+  containerRef = null
 } = {}) {
   const showRiverLayer = ref(false)
   const showMouseCoord = ref(false)
@@ -22,6 +25,12 @@ export function useSpatialKnnMap({
   let lay = null
   let bboxLayer = null
   let pMarker = null
+
+  const adapter = useMapAdapter({ engine: 'tdt' })
+  const scope = adapter.createScope()
+
+  let slotEl = null
+  let isActive = true
 
   let currentBBoxes = []
   let permanentShapes = []
@@ -36,8 +45,9 @@ export function useSpatialKnnMap({
   }
 
   const initMap = () => {
-    map = new window.T.Map("mapDiv")
-    map.centerAndZoom(new window.T.LngLat(center[0], center[1]), zoom)
+    slotEl = containerRef && containerRef.value !== undefined ? containerRef.value : containerRef
+    const { map: acquired } = adapter.acquire(slotEl, { initialView: { center, zoom } })
+    map = acquired
 
     const imageURL =
       `${import.meta.env.VITE_API_BASE_URL || ''}/geoserver/gwc/service/wmts?` +
@@ -59,14 +69,46 @@ export function useSpatialKnnMap({
     lay = new window.T.TileLayer(imageURL, { minZoom: 1, maxZoom: 18, bounds: f_bounds })
     lay.setZIndex(1000)
 
-    if (initBBoxLayer) {
+    // 每个页面自己一份 bbox 图层组：地图实例共享后，spatialRender 的模块级单例
+    // 会让三页互相清空叠置物，这里改用页面级 LayerGroup 并交给 scope 托管
+    if (window.T && typeof window.T.LayerGroup !== 'undefined') {
+      bboxLayer = new window.T.LayerGroup()
+      map.addOverLay(bboxLayer)
+      scope.track(bboxLayer)
+    } else if (initBBoxLayer) {
       bboxLayer = initBBoxLayer(map)
     }
 
     map.addEventListener('mousemove', handleMapMouseMove)
+
+    // 首次加载未完成就切走：直接把宿主和叠置物收起来
+    if (!isActive) pauseMap()
+  }
+
+  const pauseMap = () => {
+    if (lay && map) map.removeLayer(lay)
+    scope.hide()
+    adapter.detach()
+  }
+
+  // keep-alive 切 tab：宿主换挂 + resize + 叠置物整组装回；早于 initMap 时是空操作
+  const activateMap = () => {
+    isActive = true
+    if (!map) return
+    adapter.attach(slotEl)
+    adapter.resize()
+    scope.show()
+    if (showRiverLayer.value && lay) map.addLayer(lay)
+  }
+
+  const deactivateMap = () => {
+    isActive = false
+    if (!map) return
+    pauseMap()
   }
 
   const toggleLayer = () => {
+    if (!map || !lay) return
     if (showRiverLayer.value) {
       map.addLayer(lay)
     } else {
@@ -153,15 +195,20 @@ export function useSpatialKnnMap({
   const setMarker = (lng, lat) => {
     pMarker = new window.T.Marker(new window.T.LngLat(lng, lat))
     map.addOverLay(pMarker)
+    scope.track(pMarker)
   }
 
   const clearHighlight = () => {
     if (activeHighlightPolygon) {
       map.removeOverLay(activeHighlightPolygon)
+      scope.forget(activeHighlightPolygon)
       activeHighlightPolygon = null
     }
     if (activeHighlightPolylines && activeHighlightPolylines.length > 0) {
-      activeHighlightPolylines.forEach(pl => map.removeOverLay(pl))
+      activeHighlightPolylines.forEach(pl => {
+        map.removeOverLay(pl)
+        scope.forget(pl)
+      })
       activeHighlightPolylines = []
     }
   }
@@ -179,6 +226,7 @@ export function useSpatialKnnMap({
       fillColor: "#ffeb3b", fillOpacity: 0.5
     })
     map.addOverLay(activeHighlightPolygon)
+    scope.track(activeHighlightPolygon)
 
     const cx = (xmin + xmax) / 2
     const cy = (ymin + ymax) / 2
@@ -195,6 +243,7 @@ export function useSpatialKnnMap({
       })
       map.addOverLay(polyline)
       activeHighlightPolylines.push(polyline)
+      scope.track(polyline)
 
       part.forEach(pt => {
         if (pt.lng < minX) minX = pt.lng
@@ -228,12 +277,20 @@ export function useSpatialKnnMap({
 
     if (pMarker) {
       map.removeOverLay(pMarker)
+      scope.forget(pMarker)
       pMarker = null
     }
     clearHighlight()
   }
 
   const releaseMap = () => {
+    if (map) {
+      if (typeof map.removeEventListener === 'function') {
+        map.removeEventListener('mousemove', handleMapMouseMove)
+      }
+      if (lay) map.removeLayer(lay)
+    }
+    adapter.release()
     map = null
   }
 
@@ -246,6 +303,8 @@ export function useSpatialKnnMap({
     mouseLat,
     handleMapMouseMove,
     initMap,
+    activateMap,
+    deactivateMap,
     toggleLayer,
     distToBBox,
     distToSegment,
