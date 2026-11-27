@@ -29,7 +29,7 @@ fungis/
 │   │   └── index.js             # 路由实例、移动端 UA 兜底、鉴权守卫、Cesium 按需加载
 │   ├── components/              # 跨引擎复用组件
 │   │   ├── TabShell.vue         # Tab 壳（query.tab 驱动 + KeepAlive）
-│   │   ├── routing/             # A* 算路页 UI 拆分产物（父页 6794 → 974 行）
+│   │   ├── routing/             # A* 算路页 UI 拆分产物（父页 6794 → 985 行）
 │   │   │   ├── RouteControlPanel.vue  # 起终点 / 1:1 / 1:N / N:1 表单面板
 │   │   │   ├── RouteResultPanel.vue   # 路径结果卡片（嵌在控制面板内）
 │   │   │   ├── XzqBuildModal.vue      # 行政区划裁剪建网（含 6 阶段进度卡片）
@@ -49,8 +49,8 @@ fungis/
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
-│   ├── composables/map/         # 地图实例适配（1 个，265 行）
-│   │   └── useMapAdapter.js     # 引擎级单实例 registry、容器换挂、叠置物 scope、查询点共享
+│   ├── composables/map/         # 地图实例适配（1 个，513 行）
+│   │   └── useMapAdapter.js     # 引擎级单实例 registry（tdt / leaflet）、容器换挂、叠置物 scope、查询点共享
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
@@ -119,7 +119,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 974 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；三页地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建，查询点跨页共享。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），jQuery 仅由 `public/Public/js/` 下的 legacy 脚本内部使用。
 - **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 

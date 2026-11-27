@@ -114,7 +114,7 @@
 
 提交：`ffc6612`
 
-**3.2 routing 页与空间索引共享地图 / 状态机 🚧 空间索引三页已共享，routing 页未接**
+**3.2 routing 页与空间索引共享地图 / 状态机 ✅ 地图已全部接入（routing 各页状态机仍各自持有）**
 
 - 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/map/useMapAdapter`），实现同一坐标下跨模块对比。
 
@@ -122,11 +122,11 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `composables/map/useMapAdapter.js` | 265 | 引擎级实例 registry、宿主 div 换挂、引用计数、叠置物 scope、`useSharedMapState` |
+| `composables/map/useMapAdapter.js` | 513 | 引擎级实例 registry、宿主 div 换挂（含 `data-v-*` 透传）、引用计数 / `persist` 会话级驻留、叠置物 scope、`useSharedMapState`；tdt 与 leaflet 都支持 `scope.wrap()` 代理 |
 | `composables/spatial/useSpatialKnnMap.js` | 328 | `initMap()` 改 acquire（对外签名不变）、bbox 改页面级 LayerGroup、新增 `activateMap` / `deactivateMap` |
 | `views/Algorithm/spatialKnn/SpatialKnnPage.vue` | 447 | `#mapDiv` 变 slot、`onActivated` / `onDeactivated`、查询点改共享 |
 
-- 页面不再各自 `new`：`src` 内 `new window.T.Map` 只剩 adapter 一处（`L.map` 两处留给 3.2-B）。
+- 页面不再各自 `new`：`src` 内 `new window.T.Map`、`L.map` 都只剩 adapter 一处。
 - 切 tab 不重建实例：宿主 div 在三个 `#mapDiv` 之间 `appendChild` 换挂 + `checkResize`，相机、瓦片缓存都保留。
 - 叠置物按页隔离：每页一份 `T.LayerGroup` + scope 登记的 marker / highlight，失活时整组摘除；`spatialRender.mjs` 的模块级单例不再参与（共享地图下会让三页互相清空）。
 - 查询点共享：`useSharedMapState('knn:query')`，QIX 填 104.5 切 SBN 仍为 104.5；队列 / 日志 / 历史仍各页一份。
@@ -135,9 +135,51 @@
 
 提交：`efb2015`
 
-**3.2-B routing 页接入 🔲 未开始**
+**3.2-B routing 页接入（Leaflet 两页）✅ 已完成**
 
-- 待接：`AStar3DRoute.vue` / `RoadRouteCalc.vue` 共一份 Leaflet 实例（需在 `ENGINE_IMPLS` 补 leaflet），`RiverRouteCalc.vue` 接天地图单例实现跨路由复用；A* 的 `maxBounds`、`preferCanvas: false` 是共享实例的硬配置。
+| 文件 | 行数 | 改动 |
+| --- | --- | --- |
+| `composables/map/useMapAdapter.js` | 414 | 补 `leaflet` 引擎（`deps.L` 由页面注入，leaflet 不进天地图 chunk）、`applyView` 相机交还、`scope.wrap()` 代理壳 |
+| `views/Algorithm/AStar3DRoute.vue` | 985 | `L.map` → `adapter.acquire` + `scope.wrap`；`map.remove()` → `adapter.release()`；补 `onActivated` / `onDeactivated` |
+| `views/Leaflet/RoadRouteCalc.vue` | 1527 | 同上；`preferCanvas: true` 改为 `false`，与 A* 对齐（共享实例渲染器口径只能有一套） |
+| `composables/routing/useMapPicking.js` | 271 | 8 处 `marker.remove()` 改 `map.removeLayer()`，否则会绕过作用域组、切回时残留「幽灵标记」 |
+
+- 图层隔离靠代理壳：页面里的 `map` 实际是 `scope.wrap(rawMap)`，`addLayer` / `removeLayer` / `hasLayer` / `eachLayer` 全部落到本页的 `L.layerGroup`，页面与 12 个 composable 的写法零改动。
+- 事件隔离：`map.on()` 登记的处理器被包一层「本页可见才执行」，失活页不再截获共享地图的 click / zoom。
+- 相机按页记忆：失活时 `scope.hide()` 存 `center/zoom` 并摘图层组，激活时 `show()` 装回并 `setView`；`acquire` 复用时把相机交还本页初始视野。
+- 宿主 `data-v-*` 透传：宿主 div 不在模板里，不抄作用域属性会让页面 scoped 样式（`.leaflet-container` 深色底）失效，pgRouting 空图时露出 Leaflet 默认灰。
+- 验证：构建 9.29s 通过；浏览器回归 5 步全 PASS——`.map-adapter-host` 恒为 1、宿主先挂 `#map` 后仍为同一节点（探针存活）、A* 瓦片 30/30、天地图底图 60/60、切回 A* 瓦片恢复且无重复瓦片请求、A* 独有 pane（routePane / navHighlightPane）在共享实例上保留；宿主底色修复后实测 `rgb(11,17,32)`。
+- 未做（已由 3.2-C 补齐）：`RiverRouteCalc.vue` 接入 adapter。
+
+提交：`e96077d`
+
+**3.2-C 水系页接入（天地图跨路由复用）✅ 已完成**
+
+| 文件 | 行数 | 改动 |
+| --- | --- | --- |
+| `composables/map/useMapAdapter.js` | 513 | `tdt` 补 `applyView`（复用实例时把相机交还本页）、`persist` 选项（引用归零不销毁，泊在隐藏容器等下一个路由）、`scope.wrap()` 天地图版代理壳 |
+| `views/TianDiTu/RiverRouteCalc.vue` | 365 | `new T.Map("mapDiv")` → `acquire` + `wrap`；`#mapDiv` 变 slot；补 `onActivated` / `onDeactivated`；卸载只 `release` 不 `remove` |
+| `composables/spatial/useSpatialKnnMap.js` | 328 | adapter 加 `persist: true`，与水系页共用会话级天地图实例 |
+
+- 旧脚本零改动：`public/js/river_route.js`（358 行）里 5 处 `addOverLay`、`removeOverLay`、`addEventListener("click" / "zoomend")`、`centerAndZoom`、`setViewport`、`getZoom` 全经代理壳——叠置物进本页作用域、清屏只清本页、事件只在本页激活时生效。
+- 代理壳必须「可见即落图」：首版只记账不落图，首屏与「隐藏→显示」都丢 `hydro:ya_river` 叠加层（回归 P1），修正为 `track()` 后立即 `impl.add()`，失活时仍由 `track` 摘掉。
+- 相机按页记忆：水系页 `hide()` 存 center/zoom、`show()` 装回；空间索引三页不调 `wrap()`，保持原有共享相机行为。
+- 验证：构建 4.77s 通过；浏览器两轮回归全 PASS——首屏 91/91（vec 30 + cva 30 + hydro 30 + logo）、隐藏 91→61、显示恢复 91、A* ↔ 水系往返后 tdt 宿主唯一且瓦片恢复、SPA 跨路由 `routing → spatial-index → SBN → QIX → routing` 宿主为同一 DOM 节点（探针存活）、QIX 步进 SVG path 0→1→5 正常、零 error 零未捕获异常（仅 8085 未启动的要素几何请求被拒，已知）。
+
+提交：`e29a68e`
+
+**3.2-D MapLibre 旗舰页去 jQuery 胶水 ✅ 已完成**
+
+| 文件 | 行数 | 改动 |
+| --- | --- | --- |
+| `views/MapLibre_GL.vue` | 1398 | 删掉整段页面级 jQuery 绑定（约 100 行 `$('#...').off().on()`）；`#btnToggleRoutePanel` / `#btnSwapWaypoints` 改 `@click` 调 `onToggleRoutePanel()` / `onSwapWaypoints()`；`document.getElementById` 只用于读写 legacy 输入框与首次展开面板 |
+
+- 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
+- 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
+- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部各有 315 / 101 处 jQuery 调用，页面本身已零 `$()`。
+- 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
+
+提交：`1a9e2bc`
 
 ## 三、关键技术决定
 
@@ -153,11 +195,16 @@
 | 跨声明顺序的引用一律惰性化 | `const` 返回值在 setup 同步执行期不可前向引用（已踩过 `fetchRoadNetworks` 的 TDZ 白屏），`getRouteCoords` / `loadXzqList` 统一用箭头包一层 |
 | 同构页面用「单页 + 引擎」而非三份副本 | 模板/样式/步进状态机只有一份，索引差异收敛到 engine 的 `dispatch()`；`state` 由页面持有并注入，engine 无自己的生命周期，避免三份状态机各自演化 |
 | 地图实例由 adapter 托管宿主，页面只提供 slot | 跨 tab / 跨路由共享实例靠 DOM 换挂而非重建，保留相机与瓦片缓存；跨引擎无法互换，共享只在同引擎内成立 |
+| Leaflet 用 `scope.wrap()` 代理壳而非改 53 处 `addTo(map)` | A* 的图层分散在 12 个 composable，逐处改签名会波及对外契约；代理只拦 `addLayer` / `removeLayer` / `hasLayer` / `on` / `off`，其余方法 `bind` 到真实例，页面零改写 |
+| 共享叶子实例的渲染器统一 `preferCanvas: false` | 渲染器口径由首建方决定，两页不一致会出现「先开谁谁决定渲染方式」的隐性问题；统一用 SVG 换取确定性 |
+| 天地图也提供 `scope.wrap()`，而不是改 `public/js/river_route.js` | 旧脚本是 358 行的类，改它要同步维护两套调用约定；代理壳只拦叠置物与地图事件，旧脚本一行不改，后续再迁其它脚本也复用同一套 |
+| 天地图实例改用 `persist` 驻留 | 跨路由复用要求实例在「路由卸载 → 下一个路由挂载」之间仍活着，`idleMs` 只能抢时间窗口；单个栅格实例常驻成本可控，叠置物与事件在 `dispose()` 时已清干净 |
+| MapLibre 面板交互改为管理器独占 | 页面与 `PgrbRouteManager` 原本各绑一遍同名事件、互相 `off('click')` 抢所有权，首展开时序靠 `stopImmediatePropagation` 维持；改成页面只负责懒初始化 + 首展，后续状态机只有管理器一份，去 jQuery 的同时消掉双绑 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
-2. `MapLibre_GL.vue`（1463 行）仍动态加载 jQuery 与 `public/Public/js/` 原生脚本，尚未替换为 Vue 公共组件（第三阶段最后一步）。
+2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
 3. 其它巨石未拆：`ThreeTianDiTu/terrainData.vue` 1453、`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine，不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
@@ -167,6 +214,9 @@
    - 文案：1:1 分支越界提示为「起点坐标超出边界范围」，多点分支与选点处为「…超出路网边界范围」。
 5. 空间索引页 `#controlBar`（top 20px）与 TabShell 悬浮胶囊（top 10px、z-index 2100）重叠，真实鼠标点「上一步/下一步」上半部落到胶囊上（3.1 起既有，需下移控制栏或抬层级）。
 6. 本地 `localhost:8085` 后端未启动时，QIX/SBN/GiST 的要素几何请求全部 `ERR_CONNECTION_REFUSED`（环境问题，非前端缺陷）。
+7. pgRouting 页「显示天地图底图」默认不勾选，叠加 `/get_geo_pg/geo/route/networks` 与 `/geo/route/range` 均 404（后端缺接口），进入该 tab 即是一张深色空图——观感像白屏，实为空态（3.2-B 回归时确认，非共享实例引入）。
+8. `AStar3DRoute.vue` / `RoadRouteCalc.vue` 的模板根元素都写了 `class="leaflet-container"`，页面上 `.leaflet-container` 恒为 2，回归统计时应改用 `.map-adapter-host`（3.2-B 起既有，未改类名以免牵动样式）。
+9. `RiverRouteCalc.vue` 已接入 adapter（3.2-C）；`public/js/river_route.js` 仍以代理壳方式运行，尚未改成直接面向 adapter 的写法。
 
 ## 五、开发与验证
 
