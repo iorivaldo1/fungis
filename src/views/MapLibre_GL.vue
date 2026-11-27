@@ -548,19 +548,23 @@
         <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
-        <div id="shpDropBox" class="fungis-upload-box">
+        <div id="shpDropBox" class="fungis-upload-box" :class="{ dragging: shpDragging }"
+          @dragover.prevent="onShpDragOver" @dragleave.prevent="onShpDragLeave" @drop.prevent="onShpDrop">
           <div class="upload-box-actions">
-            <button type="button" id="btnTriggerShpFile" class="fungis-btn-secondary">选择 .shp / .zip</button>
-            <button type="button" id="btnTriggerShpFolder" class="fungis-btn-secondary">选择文件夹</button>
+            <button type="button" id="btnTriggerShpFile" class="fungis-btn-secondary"
+              @click.stop="triggerShpFile">选择 .shp / .zip</button>
+            <button type="button" id="btnTriggerShpFolder" class="fungis-btn-secondary"
+              @click.stop="triggerShpFolder">选择文件夹</button>
           </div>
           <div class="upload-box-hint">或将 .shp / .dbf / .zip 文件或文件夹拖拽至此处</div>
         </div>
-        <div class="layer-items-list" id="shpLayerList">
-          <div style="text-align:center;color:#64748b;font-size:11.5px;padding:8px;">暂无加载图层</div>
-        </div>
+        <VectorLayerList id="shpLayerList" :layers="shpLayers"
+          @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
+          @label="setVectorLayerLabel" />
       </div>
       <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllShp" class="fungis-btn-danger">清空全部图层</button>
+        <button type="button" id="btnClearAllShp" class="fungis-btn-danger"
+          @click="clearVectorLayers('shp')">清空全部图层</button>
       </div>
     </div>
 
@@ -578,19 +582,23 @@
         <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
-        <div id="jsonDropBox" class="fungis-upload-box">
+        <div id="jsonDropBox" class="fungis-upload-box" :class="{ dragging: jsonDragging }"
+          @dragover.prevent="onJsonDragOver" @dragleave.prevent="onJsonDragLeave" @drop.prevent="onJsonDrop">
           <div class="upload-box-actions">
-            <button type="button" id="btnTriggerJsonFile" class="fungis-btn-secondary">选择 .json / .geojson</button>
-            <button type="button" id="btnTriggerJsonFolder" class="fungis-btn-secondary">选择文件夹</button>
+            <button type="button" id="btnTriggerJsonFile" class="fungis-btn-secondary"
+              @click.stop="triggerJsonFile">选择 .json / .geojson</button>
+            <button type="button" id="btnTriggerJsonFolder" class="fungis-btn-secondary"
+              @click.stop="triggerJsonFolder">选择文件夹</button>
           </div>
           <div class="upload-box-hint">或将 GeoJSON/JSON 文件或文件夹拖拽至此处</div>
         </div>
-        <div class="layer-items-list" id="jsonLayerList">
-          <div style="text-align:center;color:#64748b;font-size:11.5px;padding:8px;">暂无加载图层</div>
-        </div>
+        <VectorLayerList id="jsonLayerList" :layers="jsonLayers"
+          @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
+          @label="setVectorLayerLabel" />
       </div>
       <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllJson" class="fungis-btn-danger">清空全部图层</button>
+        <button type="button" id="btnClearAllJson" class="fungis-btn-danger"
+          @click="clearVectorLayers('json')">清空全部图层</button>
       </div>
     </div>
 
@@ -648,10 +656,14 @@
 
     <!-- 隐藏的文件选择器 -->
     <input type="file" id="photoFileInputGeneral" style="display: none;" accept="image/*" multiple>
-    <input type="file" id="shpFileInput" style="display: none;" accept=".shp,.dbf,.prj,.shx,.cpg,.zip" multiple>
-    <input type="file" id="shpFolderInputGeneral" style="display: none;" webkitdirectory directory multiple>
-    <input type="file" id="jsonFileInput" style="display: none;" accept=".json,.geojson,.topojson" multiple>
-    <input type="file" id="jsonFolderInputGeneral" style="display: none;" webkitdirectory directory multiple>
+    <input ref="legacyShpFileInput" type="file" id="shpFileInput" style="display: none;"
+      accept=".shp,.dbf,.prj,.shx,.cpg,.zip" multiple @change="onShpFileChange">
+    <input ref="legacyShpFolderInput" type="file" id="shpFolderInputGeneral" style="display: none;"
+      webkitdirectory directory multiple @change="onShpFileChange">
+    <input ref="legacyJsonFileInput" type="file" id="jsonFileInput" style="display: none;"
+      accept=".json,.geojson,.topojson" multiple @change="onJsonFileChange">
+    <input ref="legacyJsonFolderInput" type="file" id="jsonFolderInputGeneral" style="display: none;"
+      webkitdirectory directory multiple @change="onJsonFileChange">
 
     <!-- 地图底部左侧浮动控件容器 -->
     <div class="map-bottom-controls">
@@ -978,6 +990,9 @@ import { useClickInfo } from '@/composables/maplibre/useClickInfo.js'
 import { useLocateForm } from '@/composables/maplibre/useLocateForm.js'
 import { useLocationTable } from '@/composables/maplibre/useLocationTable.js'
 import { useCurrentLocation } from '@/composables/maplibre/useCurrentLocation.js'
+import { useVectorLayers } from '@/composables/maplibre/useVectorLayers.js'
+import { useLayerUpload } from '@/composables/maplibre/useLayerUpload.js'
+import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
 let mapInstance = null
@@ -1023,6 +1038,55 @@ const {
   locate: locateCurrent,
   dispose: disposeCurrentLocation
 } = useCurrentLocation({ getMap: () => mapInstance })
+
+// SHP / JSON 矢量图层：记录列表、卡片显隐、聚焦、属性标注与清空都由状态派生
+const {
+  shpLayers,
+  jsonLayers,
+  add: addVectorLayer,
+  remove: removeVectorLayer,
+  clearAll: clearVectorLayers,
+  setVisible: setVectorLayerVisible,
+  focus: focusVectorLayer,
+  setLabelField: setVectorLayerLabel,
+  dispose: disposeVectorLayers
+} = useVectorLayers({ getMap: () => mapInstance })
+
+// 隐藏的文件选择器：由模板 ref 交给上传模块，选完自动清空 value
+const legacyShpFileInput = ref(null)
+const legacyShpFolderInput = ref(null)
+const legacyJsonFileInput = ref(null)
+const legacyJsonFolderInput = ref(null)
+
+const {
+  dragging: shpDragging,
+  triggerFile: triggerShpFile,
+  triggerFolder: triggerShpFolder,
+  onFileChange: onShpFileChange,
+  onDragOver: onShpDragOver,
+  onDragLeave: onShpDragLeave,
+  onDrop: onShpDrop
+} = useLayerUpload({
+  kind: 'shp',
+  fileInput: legacyShpFileInput,
+  folderInput: legacyShpFolderInput,
+  onLoaded: (geojson, name) => addVectorLayer('shp', geojson, name)
+})
+
+const {
+  dragging: jsonDragging,
+  triggerFile: triggerJsonFile,
+  triggerFolder: triggerJsonFolder,
+  onFileChange: onJsonFileChange,
+  onDragOver: onJsonDragOver,
+  onDragLeave: onJsonDragLeave,
+  onDrop: onJsonDrop
+} = useLayerUpload({
+  kind: 'json',
+  fileInput: legacyJsonFileInput,
+  folderInput: legacyJsonFolderInput,
+  onLoaded: (geojson, name) => addVectorLayer('json', geojson, name)
+})
 
 // 量算进行中优先退出量算，否则收起当前面板（原为脚本内部 document keydown 处理）
 function onGlobalKeydown(e) {
@@ -1440,6 +1504,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   disposeCurrentLocation()
+  disposeVectorLayers()
   if (resizeRaf) {
     cancelAnimationFrame(resizeRaf)
     resizeRaf = null

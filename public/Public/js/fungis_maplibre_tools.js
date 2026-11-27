@@ -1,9 +1,10 @@
 /**
  * fungis_maplibre_tools.js
  * fungis 核心功能移植套件 (针对 MapLibre GL JS 引擎)
- * 包含：SHP图层、JSON图层、空间量算、照片EXIF定位
- * 注：面板互斥、「点击查询」、多系坐标定位、定位结果台账与设备当前定位均已迁至
- *     src/composables/maplibre/（Vue 状态驱动），本文件只剩图层与量算
+ * 包含：空间量算、照片EXIF定位
+ * 注：面板互斥、「点击查询」、多系坐标定位、定位结果台账、设备当前定位、
+ *     SHP/JSON 矢量图层的上传与图层列表均已迁至 src/composables/maplibre/
+ *     （Vue 状态驱动），本文件只剩量算与照片两模块
  */
 
 (function () {
@@ -12,15 +13,7 @@
     window.FungisMapLibreTools = {
         map: null,
 
-        // 1. SHP 图层集合
-        shpLayers: {},
-        shpIdCounter: 1,
-
-        // 2. JSON 图层集合
-        jsonLayers: {},
-        jsonIdCounter: 1,
-
-        // 3. 空间量算状态
+        // 1. 空间量算状态
         measure: {
             activeTool: null, // 'distance' | 'area' | null
             points: [],
@@ -28,419 +21,19 @@
             activeRubberPoint: null
         },
 
-        // 4. 照片点集合
+        // 2. 照片点集合
         photoList: [],
         photoMarkers: [],
 
         // 初始化入口
         init: function (mapInstance) {
             this.map = mapInstance;
-            this.initShpPanel();
-            this.initJsonPanel();
             this.initMeasure();
             this.initPhotoUpload();
         },
 
         // =========================================================================
-        // 1. SHP 矢量图层模块
-        // =========================================================================
-        initShpPanel: function () {
-            const self = this;
-            const $fileInput = $('#shpFileInput');
-            const $folderInput = $('#shpFolderInputGeneral');
-            const $dropBox = $('#shpDropBox');
-
-            $('#btnTriggerShpFile').on('click', function () { $fileInput.trigger('click'); });
-            $('#btnTriggerShpFolder').on('click', function () { $folderInput.trigger('click'); });
-
-            $fileInput.on('change', function (e) {
-                if (e.target.files.length) {
-                    self.handleShpUpload(e.target.files);
-                    $fileInput.val('');
-                }
-            });
-
-            $folderInput.on('change', function (e) {
-                if (e.target.files.length) {
-                    self.handleShpUpload(e.target.files);
-                    $folderInput.val('');
-                }
-            });
-
-            $dropBox.on('dragover', function (e) {
-                e.preventDefault();
-                $(this).addClass('dragging');
-            }).on('dragleave drop', function (e) {
-                e.preventDefault();
-                $(this).removeClass('dragging');
-                if (e.type === 'drop' && e.originalEvent.dataTransfer.files.length) {
-                    self.handleShpUpload(e.originalEvent.dataTransfer.files);
-                }
-            });
-
-            $('#btnClearAllShp').on('click', function () {
-                Object.keys(self.shpLayers).forEach(function (id) {
-                    self.removeShpLayer(id);
-                });
-                self.shpLayers = {};
-                self.renderShpLayerList();
-            });
-        },
-
-        handleShpUpload: function (fileList) {
-            const self = this;
-            const files = Array.from(fileList);
-            const zipFile = files.find(f => f.name.toLowerCase().endsWith('.zip'));
-
-            if (zipFile) {
-                const reader = new FileReader();
-                reader.onload = function () {
-                    if (typeof window.shp === 'function') {
-                        window.shp(reader.result).then(function (geojson) {
-                            if (Array.isArray(geojson)) {
-                                geojson.forEach(function (gj, idx) {
-                                    self.addGeoJsonLayer(gj, zipFile.name + ' [' + (idx + 1) + ']', 'shp');
-                                });
-                            } else {
-                                self.addGeoJsonLayer(geojson, zipFile.name, 'shp');
-                            }
-                        }).catch(function (err) {
-                            alert('SHP ZIP 文件解析失败: ' + err.message);
-                        });
-                    }
-                };
-                reader.readAsArrayBuffer(zipFile);
-                return;
-            }
-
-            // 查找 .shp 与 .dbf
-            const shpFile = files.find(f => f.name.toLowerCase().endsWith('.shp'));
-            if (!shpFile) {
-                alert('未检测到 .shp 或 .zip 压缩包文件');
-                return;
-            }
-
-            const dbfFile = files.find(f => f.name.toLowerCase().endsWith('.dbf'));
-            const prjFile = files.find(f => f.name.toLowerCase().endsWith('.prj'));
-
-            const readFileBuffer = function (file) {
-                return new Promise(function (resolve) {
-                    if (!file) return resolve(null);
-                    const r = new FileReader();
-                    r.onload = function () { resolve(r.result); };
-                    r.readAsArrayBuffer(file);
-                });
-            };
-
-            const readText = function (file) {
-                return new Promise(function (resolve) {
-                    if (!file) return resolve(null);
-                    const r = new FileReader();
-                    r.onload = function () { resolve(r.result); };
-                    r.readAsText(file);
-                });
-            };
-
-            Promise.all([readFileBuffer(shpFile), readFileBuffer(dbfFile), readText(prjFile)]).then(function ([shpBuf, dbfBuf, prjText]) {
-                try {
-                    const parsedShp = shp.parseShp(shpBuf, prjText);
-                    const parsedDbf = dbfBuf ? shp.parseDbf(dbfBuf) : [];
-                    const geojson = shp.combine([parsedShp, parsedDbf]);
-                    self.addGeoJsonLayer(geojson, shpFile.name, 'shp');
-                } catch (err) {
-                    alert('Shapefile 解析失败: ' + err.message);
-                }
-            });
-        },
-
-        // =========================================================================
-        // 2. JSON / GeoJSON 矢量图层模块
-        // =========================================================================
-        initJsonPanel: function () {
-            const self = this;
-            const $fileInput = $('#jsonFileInput');
-            const $folderInput = $('#jsonFolderInputGeneral');
-            const $dropBox = $('#jsonDropBox');
-
-            $('#btnTriggerJsonFile').on('click', function () { $fileInput.trigger('click'); });
-            $('#btnTriggerJsonFolder').on('click', function () { $folderInput.trigger('click'); });
-
-            $fileInput.on('change', function (e) {
-                if (e.target.files.length) {
-                    self.handleJsonUpload(e.target.files);
-                    $fileInput.val('');
-                }
-            });
-
-            $folderInput.on('change', function (e) {
-                if (e.target.files.length) {
-                    self.handleJsonUpload(e.target.files);
-                    $folderInput.val('');
-                }
-            });
-
-            $dropBox.on('dragover', function (e) {
-                e.preventDefault();
-                $(this).addClass('dragging');
-            }).on('dragleave drop', function (e) {
-                e.preventDefault();
-                $(this).removeClass('dragging');
-                if (e.type === 'drop' && e.originalEvent.dataTransfer.files.length) {
-                    self.handleJsonUpload(e.originalEvent.dataTransfer.files);
-                }
-            });
-
-            $('#btnClearAllJson').on('click', function () {
-                Object.keys(self.jsonLayers).forEach(function (id) {
-                    self.removeJsonLayer(id);
-                });
-                self.jsonLayers = {};
-                self.renderJsonLayerList();
-            });
-        },
-
-        handleJsonUpload: function (fileList) {
-            const self = this;
-            Array.from(fileList).forEach(function (file) {
-                if (file.name.toLowerCase().match(/\.(json|geojson|topojson)$/)) {
-                    const reader = new FileReader();
-                    reader.onload = function () {
-                        try {
-                            const data = JSON.parse(reader.result);
-                            self.addGeoJsonLayer(data, file.name, 'json');
-                        } catch (err) {
-                            alert(file.name + ' JSON 解析失败: ' + err.message);
-                        }
-                    };
-                    reader.readAsText(file);
-                }
-            });
-        },
-
-        // 通用添加 GeoJSON 图层至 MapLibre GL
-        addGeoJsonLayer: function (geojson, name, type) {
-            const self = this;
-            if (!geojson || !geojson.features || !geojson.features.length) {
-                alert(name + ' 中未提取到有效几何要素');
-                return;
-            }
-
-            const colors = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#eab308'];
-            const color = colors[Math.floor(Math.random() * colors.length)];
-            const layerId = (type === 'shp' ? 'shp_' + self.shpIdCounter++ : 'json_' + self.jsonIdCounter++);
-            const srcId = 'src_' + layerId;
-            const fillId = 'fill_' + layerId;
-            const lineId = 'line_' + layerId;
-            const circleId = 'circle_' + layerId;
-            const labelId = 'label_' + layerId;
-
-            // 提取要素属性字段名供标签选择
-            const propFields = Object.keys(geojson.features[0].properties || {});
-
-            self.map.addSource(srcId, {
-                type: 'geojson',
-                data: geojson
-            });
-
-            self.map.addLayer({
-                id: fillId,
-                type: 'fill',
-                source: srcId,
-                paint: {
-                    'fill-color': color,
-                    'fill-opacity': 0.35
-                },
-                filter: ['==', '$type', 'Polygon']
-            });
-
-            self.map.addLayer({
-                id: lineId,
-                type: 'line',
-                source: srcId,
-                paint: {
-                    'line-color': color,
-                    'line-width': 2
-                }
-            });
-
-            self.map.addLayer({
-                id: circleId,
-                type: 'circle',
-                source: srcId,
-                paint: {
-                    'circle-color': color,
-                    'circle-radius': 5,
-                    'circle-stroke-color': '#ffffff',
-                    'circle-stroke-width': 1.5
-                },
-                filter: ['==', '$type', 'Point']
-            });
-
-            // 计算 BoundingBox 并聚焦视野
-            let bbox = null;
-            if (typeof turf !== 'undefined' && turf.bbox) {
-                try {
-                    bbox = turf.bbox(geojson);
-                    self.map.fitBounds(bbox, { padding: 60, maxZoom: 16 });
-                } catch (e) { }
-            }
-
-            const layerObj = {
-                id: layerId,
-                name: name,
-                geojson: geojson,
-                color: color,
-                visible: true,
-                srcId: srcId,
-                fillId: fillId,
-                lineId: lineId,
-                circleId: circleId,
-                labelId: labelId,
-                propFields: propFields,
-                currentField: '',
-                bbox: bbox
-            };
-
-            if (type === 'shp') {
-                self.shpLayers[layerId] = layerObj;
-                self.renderShpLayerList();
-            } else {
-                self.jsonLayers[layerId] = layerObj;
-                self.renderJsonLayerList();
-            }
-        },
-
-        removeShpLayer: function (layerId) {
-            const l = this.shpLayers[layerId];
-            if (!l) return;
-            if (this.map.getLayer(l.labelId)) this.map.removeLayer(l.labelId);
-            if (this.map.getLayer(l.circleId)) this.map.removeLayer(l.circleId);
-            if (this.map.getLayer(l.lineId)) this.map.removeLayer(l.lineId);
-            if (this.map.getLayer(l.fillId)) this.map.removeLayer(l.fillId);
-            if (this.map.getSource(l.srcId)) this.map.removeSource(l.srcId);
-            delete this.shpLayers[layerId];
-        },
-
-        removeJsonLayer: function (layerId) {
-            const l = this.jsonLayers[layerId];
-            if (!l) return;
-            if (this.map.getLayer(l.labelId)) this.map.removeLayer(l.labelId);
-            if (this.map.getLayer(l.circleId)) this.map.removeLayer(l.circleId);
-            if (this.map.getLayer(l.lineId)) this.map.removeLayer(l.lineId);
-            if (this.map.getLayer(l.fillId)) this.map.removeLayer(l.fillId);
-            if (this.map.getSource(l.srcId)) this.map.removeSource(l.srcId);
-            delete this.jsonLayers[layerId];
-        },
-
-        renderShpLayerList: function () {
-            this._renderGenericLayerList('shp', this.shpLayers, '#shpLayerList');
-        },
-
-        renderJsonLayerList: function () {
-            this._renderGenericLayerList('json', this.jsonLayers, '#jsonLayerList');
-        },
-
-        _renderGenericLayerList: function (type, layersObj, containerId) {
-            const self = this;
-            const $container = $(containerId);
-            $container.empty();
-
-            const keys = Object.keys(layersObj);
-            if (keys.length === 0) {
-                $container.append('<div style="text-align:center;color:#64748b;font-size:11.5px;padding:8px;">暂无加载图层</div>');
-                return;
-            }
-
-            keys.forEach(function (id) {
-                const layer = layersObj[id];
-                const card = $('<div class="layer-item-card"></div>');
-
-                const topRow = $('<div class="layer-card-top"></div>');
-                const left = $('<div class="layer-card-left"></div>');
-                left.append('<span class="layer-color-dot" style="background:' + layer.color + '"></span>');
-                left.append('<span title="' + layer.name + '">' + layer.name + '</span>');
-
-                const actions = $('<div class="layer-card-actions"></div>');
-                
-                // 显隐复选
-                const chk = $('<input type="checkbox" ' + (layer.visible ? 'checked' : '') + ' title="显示/隐藏图层">');
-                chk.on('change', function () {
-                    layer.visible = this.checked;
-                    const vis = this.checked ? 'visible' : 'none';
-                    if (self.map.getLayer(layer.fillId)) self.map.setLayoutProperty(layer.fillId, 'visibility', vis);
-                    if (self.map.getLayer(layer.lineId)) self.map.setLayoutProperty(layer.lineId, 'visibility', vis);
-                    if (self.map.getLayer(layer.circleId)) self.map.setLayoutProperty(layer.circleId, 'visibility', vis);
-                    if (self.map.getLayer(layer.labelId)) self.map.setLayoutProperty(layer.labelId, 'visibility', vis);
-                });
-
-                // 聚焦按钮
-                const btnFocus = $('<button type="button" class="table-action-icon-btn" title="缩放到图层范围"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></button>');
-                btnFocus.on('click', function () {
-                    if (layer.bbox) {
-                        self.map.fitBounds(layer.bbox, { padding: 60, maxZoom: 16 });
-                    }
-                });
-
-                // 删除按钮
-                const btnDel = $('<button type="button" class="table-action-icon-btn btn-del" title="移除图层"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>');
-                btnDel.on('click', function () {
-                    if (type === 'shp') {
-                        self.removeShpLayer(id);
-                        self.renderShpLayerList();
-                    } else {
-                        self.removeJsonLayer(id);
-                        self.renderJsonLayerList();
-                    }
-                });
-
-                actions.append(chk).append(btnFocus).append(btnDel);
-                topRow.append(left).append(actions);
-                card.append(topRow);
-
-                // 属性标注选择下拉
-                if (layer.propFields && layer.propFields.length) {
-                    const fieldRow = $('<div class="layer-field-select-row"><span>标注:</span></div>');
-                    const sel = $('<select class="fungis-select layer-field-select"><option value="">-- 不标注 --</option></select>');
-                    layer.propFields.forEach(function (f) {
-                        sel.append('<option value="' + f + '" ' + (layer.currentField === f ? 'selected' : '') + '>' + f + '</option>');
-                    });
-
-                    sel.on('change', function () {
-                        const f = $(this).val();
-                        layer.currentField = f;
-                        if (self.map.getLayer(layer.labelId)) {
-                            self.map.removeLayer(layer.labelId);
-                        }
-                        if (f) {
-                            self.map.addLayer({
-                                id: layer.labelId,
-                                type: 'symbol',
-                                source: layer.srcId,
-                                layout: {
-                                    'text-field': ['get', f],
-                                    'text-size': 11,
-                                    'text-anchor': 'center',
-                                    'text-allow-overlap': false
-                                },
-                                paint: {
-                                    'text-color': '#ffffff',
-                                    'text-halo-color': '#0f172a',
-                                    'text-halo-width': 1.5
-                                }
-                            });
-                        }
-                    });
-
-                    fieldRow.append(sel);
-                    card.append(fieldRow);
-                }
-
-                $container.append(card);
-            });
-        },
-
-        // =========================================================================
-        // 3. 空间几何量算模块 (测距 / 测面)
+        // 1. 空间几何量算模块 (测距 / 测面)
         // =========================================================================
         initMeasure: function () {
             const self = this;
@@ -651,7 +244,7 @@
         },
 
         // =========================================================================
-        // 4. 照片 GPS 上传与空间定位模块
+        // 2. 照片 GPS 上传与空间定位模块
         // =========================================================================
         initPhotoUpload: function () {
             const self = this;
