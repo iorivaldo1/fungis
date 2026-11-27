@@ -70,6 +70,13 @@ const portalRoutes = [
       card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: "url('/images/three_tdt.webp') center/cover no-repeat", featured: true, badge: '✦ 推荐' } }
   },
   {
+    path: '/lab3d/simulation',
+    name: 'SimulationStage',
+    component: () => import('../views/lab-3d/SimulationStagePage.vue'),
+    meta: { group: 'lab-3d', title: 'WebGL 物理场模拟', icon: 'three', menuOrder: 3,
+      card: { tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'], bg: "url('/images/shader_partical.webp') center/cover no-repeat" } }
+  },
+  {
     path: '/lab3d/cesium-river',
     name: 'CesiumRiverWorkspace',
     component: () => import('../views/lab-3d/CesiumRiverWorkspace.vue'),
@@ -191,28 +198,23 @@ const portalRoutes = [
     path: '/three',
     name: 'Three',
     component: RouterView,
-    redirect: '/three/particle1',
+    redirect: { path: '/lab3d/simulation' },
     children: [
+      // 已收口到 /lab3d/simulation（三维模拟三场景合一），?scene= 保留原页面直达
       {
         path: 'particle1',
         name: 'ParticleSim1',
-        component: () => import('../views/ThreeJS/ParticleSim1.vue'),
-        meta: { group: 'lab-3d', title: '粒子流场模拟', icon: 'three', menuOrder: 3,
-          card: { tags: ['GPGPU', '地形流动', '交互发射', 'Three.js'], bg: "url('/images/shader_partical.webp') center/cover no-repeat" } }
+        redirect: { path: '/lab3d/simulation', query: { scene: 'particle' } }
       },
       {
         path: 'fluid',
         name: 'FluidSimulation',
-        component: () => import('../views/ThreeJS/FluidSimulation.vue'),
-        meta: { group: 'lab-3d', title: '浅水方程流体模拟', icon: 'three', menuOrder: 4,
-          card: { tags: ['浅水方程', '实时流体', 'GPGPU', '交互'], bg: "url('/images/shader_liquid.webp') center/cover no-repeat" } }
+        redirect: { path: '/lab3d/simulation', query: { scene: 'fluid' } }
       },
       {
         path: 'river',
         name: 'RiverSimulation',
-        component: () => import('../views/ThreeJS/RiverSimulation.vue'),
-        meta: { group: 'lab-3d', title: '河流拟真模拟', icon: 'river', menuOrder: 10,
-          card: { tags: ['GLSL', '河流', '拟真'], bg: "url('/images/river_simulation.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+        redirect: { path: '/lab3d/simulation', query: { scene: 'river' } }
       }
     ]
   },
