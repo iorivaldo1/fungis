@@ -47,7 +47,7 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页、三维地形三页、三维模拟三场景、百度坐标两页；routing 三页经勘察判定无需合并），RoadRouteCalc 拆解待做
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页、三维地形三页、三维模拟三场景、百度坐标两页；routing 三页经勘察判定无需合并；RoadRouteCalc 已拆为 3 个子组件 + 3 个 composable）
 
 **1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
@@ -287,6 +287,26 @@
 
 提交：`12ae323`
 
+**3.2-J RoadRouteCalc 拆解：3 个 UI 组件 + 3 个 composable（1529 → 311 行）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `components/road-route/RoadRouteControlPanel.vue` | 474 | 路径规划面板：8 个 `defineModel` 双向字段 + 8 个 emit 动作 |
+| `components/road-route/NetworkManageModal.vue` | 303 | 路网管理弹窗：行内改名、系统保护项、物理删除 |
+| `components/road-route/ShpUploadModal.vue` | 254 | SHP 上传弹窗：表单内聚、打开即重置、整包 submit |
+| `composables/roadRoute/useRoadNetwork.js` | 301 | 路网列表、背景路网图层显隐、管理 CRUD、SHP 上传 |
+| `composables/roadRoute/useRoutePlan.js` | 363 | 起终点与选点、起终 pin、路径图层与示向箭头、plan/结果卡 |
+| `composables/roadRoute/api.js` | 8 | 两域共用接口前缀，单点收口 |
+| `views/Leaflet/RoadRouteCalc.vue` | 311 | 只剩地图装配（adapter + 天地图底图 + zoom）与生命周期 |
+
+- 两刀分开做：第一刀只搬模板与样式（逻辑零改动，13 项回归全绿），第二刀才搬脚本（15 项全绿）。分开的价值是出问题时能立刻分清是「UI 搬迁」还是「状态搬家」引入的。
+- composable 不持有 map：`getMap()` / `getNetworkId()` 访问器注入，切路网清路径经 `onNetworkSwitch` 回调交回页面，避免 `useRoadNetwork` 反向 import `useRoutePlan` 成环。
+- 与 A* 页同构的两处照搬：`v-model.number` 在子组件内直接作用于 `defineModel`（原生输入框的数值转换不变）；共用控件类（`.coord-input` / `.pick-btn` / `.btn-submit` / `.btn-reset` / `.modal-overlay`）在三个子组件里各带 scoped 副本。
+- 上传弹窗的 5 个表单字段（文件选择器 / code / 名称 / 编码 / 选中文件）随组件内聚，父页 `submitUpload(payload)` 只收整包；「打开即重置」等价于原来的 `openUploadFromManage` 清空动作。
+- 验证：构建 4.70s 通过；无头 Chrome + CDP 真实鼠标事件 15/15 PASS——面板与 4 个输入框、手输坐标出 `pin-start`、地图选点回填终点（`picking-cursor` → 点击 → `pin-end`）、勾选底图出 60 张瓦片、管理弹窗开/关、管理→上传弹窗且表单已重置（code 空 / 编码 GBK）、重置清空四个坐标框（父→子同步）、规划请求链路（dev 后端 404 → 结果卡显示「请求异常」）、切 A* tab 再切回面板与地图存活、零未捕获异常。
+
+提交：`e5f09ab`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -312,12 +332,13 @@
 | 百度两个工具页共用一份 BMap 实例，接入 adapter 第三引擎 | 两页都是 2D 且各自 `new BMap.Map`，Tab 壳下天然是两份实例两套事件；把 baidu 作为 adapter 的第三种引擎后，页面只提供 slot、切换靠宿主 div 换挂，相机与瓦片缓存保留，叠置物/瓦片图层仍按模式各归各的。注意 BMap 的 overlay 被 `removeOverlay()` 后内部状态即废、同一对象不能再 `addOverlay`，所以记录点存纯数据、每次激活重建 |
 | 共享的小工具按使用方收口到 `utils/`，不让同级 views 互相 import | `rectTool.js` 原本随 3.2-F 落在 `views/lab-3d/terrain/`，WMTS 下载页复用时若跨目录引用，会让 `TianDiTu/` 反向依赖 `lab-3d/`；上移到 `utils/rectTool.js` 后两页同源，也顺带补齐了「不传回调 = 清空全部监听」的语义 |
 | Leaflet 实例也改 persist 驻留 | A* / pgRouting 原本租约归零即 `destroyHost()`，离开 `/algo/routing` 再回来要重建实例、重下瓦片、相机回 initialView；改 `persist: true` 后与天地图 / Cesium 水系同口径，实测 `_leaflet_id` 在跨路由往返与跨 tab 切换后恒为同一个，宿主停在 park 不销毁 |
+| 巨石拆解分「先 UI、后脚本」两刀各自回归 | 模板搬迁与状态搬家混在一次提交里，回归失败时无法定位是插槽/样式丢失还是响应式断裂；分刀后第一刀 13 项、第二刀 15 项各有基线，且 UI 刀可以先提交再用同样的用例验脚本刀 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1529、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
+3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；

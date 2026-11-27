@@ -37,6 +37,10 @@ fungis/
 │   │   │   ├── NetworkManageModal.vue # 已建路网管理（改名 / 重编译 / 删除）
 │   │   │   ├── NavStepDrawer.vue      # 分步转向导航抽屉
 │   │   │   └── HeapAnimPlayer.vue     # A* 堆动画演进播放器
+│   │   ├── road-route/          # pgRouting 算路页 UI 拆分产物（父页 1529 → 311 行）
+│   │   │   ├── RoadRouteControlPanel.vue # 路网选择 / 起终点选点 / 三个开关 / 结果卡
+│   │   │   ├── NetworkManageModal.vue    # 路网管理（行内改名 / 系统保护项 / 删除）
+│   │   │   └── ShpUploadModal.vue        # SHP 文件夹上传建网（表单内聚，打开即重置）
 │   │   ├── LocatePanel.vue ShpPanel.vue JsonPanel.vue MeasurePanel.vue
 │   │   ├── ClickInfoPanel.vue LocationTablePanel.vue
 │   │   ├── UploadBtn.vue LocationBtn.vue
@@ -46,11 +50,15 @@ fungis/
 │   │   ├── useRoadNetworkData.js / useNavGuide.js / useNetworkBuild.js
 │   │   ├── useRoutePlan.js / useMapPicking.js / useNetworkHelpers.js
 │   │   └── useMapCamera.js / useBoundaryGuard.js / useLayerVisibility.js
+│   ├── composables/roadRoute/   # pgRouting 算路页脚本（3 个，共 672 行）
+│   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
+│   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
+│   │   └── api.js               # 两域共用接口前缀
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
-│   ├── composables/map/         # 地图实例适配（1 个，513 行）
-│   │   └── useMapAdapter.js     # 引擎级单实例 registry（tdt / leaflet）、容器换挂、叠置物 scope、查询点共享
+│   ├── composables/map/         # 地图实例适配（1 个，560 行）
+│   │   └── useMapAdapter.js     # 引擎级单实例 registry（tdt / leaflet / baidu）、容器换挂、叠置物 scope、查询点共享
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
