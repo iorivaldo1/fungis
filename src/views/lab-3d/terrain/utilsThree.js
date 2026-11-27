@@ -401,9 +401,11 @@ export async function c_polyline_riv_animate(scene, meshDem, box3, riverInsList,
         const fontSize = calFontSizeByGeoBBox(bboxGeo)
         const riv_label = await cal_mid_p_riv_label(riverInsList[i][1], river_point_list_sorted, spere_radius, fontSize)
         if (riv_label) riverGroup.add(riv_label)
-
-        scene.add(riverGroup)
     }
+
+    // 必须在循环外挂载：框选区域内刚好没有河流时也要把空组塞进场景，
+    // 否则 toggleRiver 里按名字找不到 river_group，开关会静默失效
+    scene.add(riverGroup)
     return riverGroup
 }
 

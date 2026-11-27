@@ -241,6 +241,7 @@ export const setDEMUrl = async (layerName, bbox) => {
 
     try {
         const demData = await fetch(wcsURL)
+        if (!demData.ok) throw new Error(`GeoServer WCS 请求失败: HTTP ${demData.status}`)
         const arrayBuffer = await demData.arrayBuffer()
         const tiff = await GeoTIFF.fromArrayBuffer(arrayBuffer)
         const image = await tiff.getImage()

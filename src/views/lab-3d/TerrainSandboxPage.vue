@@ -39,11 +39,25 @@
                             :class="{ 'circle_right': showBridge, 'circle_left': !showBridge }"></span>
                     </button>
                 </div>
+                <div class="sw_container no-select" @click="toggleGrid">
+                    <span>网格</span>
+                    <button class="switch" :class="{ 'switch_active': showGrid }">
+                        <span class="switch_circle"
+                            :class="{ 'circle_right': showGrid, 'circle_left': !showGrid }"></span>
+                    </button>
+                </div>
                 <div class="sw_container no-select" @click="toggleClickQuery">
                     <span>点击查询</span>
                     <button class="switch" :class="{ 'switch_active': showClickQuery }">
                         <span class="switch_circle"
                             :class="{ 'circle_right': showClickQuery, 'circle_left': !showClickQuery }"></span>
+                    </button>
+                </div>
+                <div class="sw_container no-select" @click="toggleRing">
+                    <span>扩散查询</span>
+                    <button class="switch" :class="{ 'switch_active': showRing }">
+                        <span class="switch_circle"
+                            :class="{ 'circle_right': showRing, 'circle_left': !showRing }"></span>
                     </button>
                 </div>
             </div>
@@ -69,7 +83,9 @@
                 <div class="info-item">• 点击 <kbd>R</kbd> 重置相机视角，点击 <kbd>X</kbd> 关闭窗口</div>
                 <div class="info-section-title">🔧 功能开关</div>
                 <div class="info-item">• <strong>河流</strong> / <strong>桥梁</strong>：控制 3D 场景中河流线与桥梁标注的显示</div>
+                <div class="info-item">• <strong>网格</strong>：在 DOM 贴图与 DEM 线框之间切换（同一份网格，不重新下载地形）</div>
                 <div class="info-item">• <strong>点击查询</strong>：开启后可点击 3D 地形或二维地图查询经纬度与高程信息</div>
+                <div class="info-item">• <strong>扩散查询</strong>：点击位置叠加扩散圆环（ring_wave Shader），可与点击查询分开开关</div>
                 <div class="info-item">• <strong>显示坐标</strong>：左上角开关，鼠标悬停时实时显示地图坐标</div>
             </div>
             <div class="info-collapsed-icon" v-else @click="showPageInfo = true" title="展开说明">
@@ -115,12 +131,34 @@
 </template>
 
 <script setup>
+/**
+ * 现切三维地形沙盘（第三阶段 3.2-F：地形三页合一）
+ *
+ * 原 terrainData（1453，底座）/ LiveSlicedTerrain（1333，过渡副本）/ TianDiTu/DatabaseRiver（525，未接线的 stub）
+ * 三页共用同一套管线：框选 → WCS DEM(GeoTIFF) → 网格 + 天地图 z18 DOM 贴图 → Three.js 场景。
+ * 现在只保留本页：
+ *   - LiveSlicedTerrain 是底座去掉河流/桥梁/点击查询后的子集，本页已吸收其 WCS/DEM 请求的
+ *     HTTP 失败校验与 setDEMUrl 失败兜底；
+ *   - DatabaseRiver 只有 6 个「无事件绑定」的开关壳（DEM 加载是 TODO），其中「网格」「扩散查询」
+ *     在这里真正落地：网格 = DOM 贴图/线框材质切换，扩散查询 = ring_wave 扩散环单独开关。
+ *
+ * 工具模块随页面迁到 views/lab-3d/terrain/（只被本页使用）：
+ *   utilsTianditu.js 底图瓦片与 DEM/WCS 工具、utilsThree.js DEM 网格与河流/桥梁三维对象、
+ *   dragResize.js 3D 窗口拖拽缩放、rectTool.js 矩形框选。
+ *
+ * 顺带修掉两个既有缺陷：底图改走 utils/tiandituToken.js 统一加载（带上 authkey，
+ * 之前 tk 为空，瓦片全被拦截）；框选改用 rectTool.js（本地定制版 API 没有
+ * T.RectangleTool，原写法在 onMounted 直接抛错，导致 T 按钮失效、3D 无法生成）。
+ */
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as THREE from 'three'
 import { api } from '@/utils/request.js'
+import { loadTiandituScript } from '@/utils/tiandituToken.js'
 
-import { clearOverLays, lngLatToTile, c_dom_img_cia_lv, setDEMUrl, setSourceBounds, getBbox, cal_riv_intersects } from './utills_tianditu.js'
-import { c_mesh_dem, c_polyline_riv_animate, createScene, c_bridge, deleteGroup, calFontSizeByGeoBBox } from './utils_three.js'
+import { clearOverLays, lngLatToTile, c_dom_img_cia_lv, setDEMUrl, setSourceBounds, getBbox, cal_riv_intersects } from './terrain/utilsTianditu.js'
+import { c_mesh_dem, c_polyline_riv_animate, createScene, c_bridge, deleteGroup, calFontSizeByGeoBBox } from './terrain/utilsThree.js'
+import { makeDraggableAndResizable } from './terrain/dragResize.js'
+import { createRectTool } from './terrain/rectTool.js'
 import { dash_line_flow_vs2, dash_line_flow_fs2, ring_wave_vs2, ring_wave_fs2 } from '../../utils/three_scene_shaders.js'
 
 const riverShaderVS1 = `
@@ -155,6 +193,8 @@ const show3DWindow = ref(false)
 const showRiver = ref(true)
 const showBridge = ref(true)
 const showClickQuery = ref(false)
+const showGrid = ref(false)
+const showRing = ref(false)
 const showPageInfo = ref(true)
 const loading = ref(false)
 const threeContainer = ref(null)
@@ -188,135 +228,6 @@ let river_list = []
 let bridge_list = []
 
 
-const makeDraggableAndResizable = (el) => {
-    if (!el) return;
-
-    // Header for dragging
-    const header = el.querySelector('.v_header');
-    let isDragging = false;
-    let startX, startY, initialLeft, initialTop;
-
-    const onMouseDown = (e) => {
-        isDragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        initialLeft = el.offsetLeft;
-        initialTop = el.offsetTop;
-        document.addEventListener('mousemove', onMouseMove);
-        document.addEventListener('mouseup', onMouseUp);
-        e.preventDefault(); // Prevent text selection
-    };
-
-    const onMouseMove = (e) => {
-        if (!isDragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        el.style.left = `${initialLeft + dx}px`;
-        el.style.top = `${initialTop + dy}px`;
-        // Removed right/bottom constraints to allow free movement for now
-    };
-
-    const onMouseUp = () => {
-        isDragging = false;
-        document.removeEventListener('mousemove', onMouseMove);
-        document.removeEventListener('mouseup', onMouseUp);
-    };
-
-    if (header) {
-        header.style.cursor = 'move';
-        header.addEventListener('mousedown', onMouseDown);
-    }
-
-    // Resizing (Multi-directional)
-    const createHandle = (cursor, posStyles, direction) => {
-        let h = document.createElement('div');
-        h.className = `resize-handle-${direction}`;
-        Object.assign(h.style, {
-            position: 'absolute', zIndex: '10', cursor: cursor, ...posStyles
-        });
-        el.appendChild(h);
-        h.addEventListener('mousedown', (e) => onResizeDown(e, direction));
-        return h;
-    };
-
-    // Ensure handles exist
-    if (!el.querySelector('.resize-handle-se')) {
-        createHandle('se-resize', { width: '15px', height: '15px', right: '0', bottom: '0' }, 'se'); // Bottom-Right
-        createHandle('e-resize', { width: '5px', height: '100%', right: '0', top: '0' }, 'e');   // Right
-        createHandle('w-resize', { width: '5px', height: '100%', left: '0', top: '0' }, 'w');    // Left
-        createHandle('sw-resize', { width: '15px', height: '15px', left: '0', bottom: '0' }, 'sw'); // Bottom-Left
-    }
-
-    let isResizing = false;
-    let startW, startH, resizeStartX, resizeStartY, startLeft;
-    let currentDir = '';
-
-    const onResizeDown = (e, dir) => {
-        isResizing = true;
-        currentDir = dir;
-        resizeStartX = e.clientX;
-        resizeStartY = e.clientY;
-        startW = el.offsetWidth;
-        startH = el.offsetHeight;
-        startLeft = el.offsetLeft;
-
-        document.addEventListener('mousemove', onResizeMove);
-        document.addEventListener('mouseup', onResizeUp);
-        e.stopPropagation();
-        e.preventDefault();
-    };
-
-    const onResizeMove = (e) => {
-        if (!isResizing) return;
-
-        const dx = e.clientX - resizeStartX;
-        const dy = e.clientY - resizeStartY;
-
-        let newW = startW;
-        let newH = startH;
-        let newLeft = startLeft;
-
-        // Handle Horizontal
-        if (currentDir.includes('e')) {
-            newW = startW + dx;
-        } else if (currentDir.includes('w')) {
-            newW = startW - dx;
-            newLeft = startLeft + dx;
-        }
-
-        // Handle Vertical (only for bottom corners/edges ideally, but here corners handle height too)
-        // User asked for "Left, Bottom-Left, Right" resizing. 
-        // 'se', 'sw' involve height change. 'e', 'w' usually just width? 
-        // Assuming 'Right' means drag right edge -> width change. 
-        // 'Bottom-Left' means drag corner -> width & height change.
-        if (currentDir.includes('s')) {
-            newH = startH + dy;
-        }
-
-        // Apply constraints
-        if (newW > 200 && newH > 200) {
-            el.style.width = `${newW}px`;
-            el.style.height = `${newH}px`;
-            if (currentDir.includes('w')) {
-                el.style.left = `${newLeft}px`;
-            }
-
-            // Update Three.js
-            if (camera1 && renderer1) {
-                camera1.aspect = (newW) / (newH - 40);
-                camera1.updateProjectionMatrix();
-                renderer1.setSize(newW, newH - 40);
-            }
-        }
-    };
-
-    const onResizeUp = () => {
-        isResizing = false;
-        document.removeEventListener('mousemove', onResizeMove);
-        document.removeEventListener('mouseup', onResizeUp);
-    };
-}
-
 // Main Functions
 const toggleCoord = () => {
     showCoord.value = !showCoord.value
@@ -337,6 +248,19 @@ const resetCamera = () => {
     if (camera1) camera1.position.set(0, 5, 6.5)
 }
 
+// 3D 窗口缩放时同步相机宽高比与渲染尺寸。
+// 尺寸以 #threeCon1 的实际内容盒为准：窗口高度要扣除 header 和开关栏，
+// 直接拿窗口 width/height 会让 canvas 溢出一截被 overflow:hidden 裁掉，宽高比也会偏。
+const syncThreeSize = () => {
+    if (!camera1 || !renderer1 || !threeContainer.value) return
+    const width = threeContainer.value.clientWidth
+    const height = threeContainer.value.clientHeight
+    if (!width || !height) return
+    camera1.aspect = width / height
+    camera1.updateProjectionMatrix()
+    renderer1.setSize(width, height)
+}
+
 const close3DWindow = () => {
     show3DWindow.value = false
     clearOverLays(map, demOverLayerList)
@@ -352,6 +276,7 @@ const close3DWindow = () => {
     click_geo_marker_ring = null
     currentRect = null
     showClickQuery.value = false
+    showRing.value = false
 }
 
 const startTerrainGeneration = async (bbox_geo_expand) => {
@@ -361,6 +286,8 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
     showRiver.value = true  // 重置河流显示状态
     showBridge.value = true // 重置桥梁显示状态
     showClickQuery.value = false // 重置点击查询显示状态
+    showGrid.value = false // 重置网格（材质随新 DEM 重建）
+    showRing.value = false // 重置扩散查询显示状态
     click_query_label_line_material = null
     click_ring_material = null
     click_geo_marker_query = null
@@ -376,7 +303,14 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
             new window.T.LngLat(bbox_geo_expand.getNorthEast().getLng(), bbox_geo_expand.getNorthEast().getLat()),
             new window.T.LngLat(bbox_geo_expand.getNorthEast().getLng(), bbox_geo_expand.getSouthWest().getLat())
         ]
-        const rect = new window.T.Polygon(rectPts, { fillColor: 'green', fillOpacity: 0.001 })
+        // 天地图 Polygon 的描边色键是 color（默认 #0000FF 蓝），不是 strokeColor
+        const rect = new window.T.Polygon(rectPts, {
+            color: 'green',
+            weight: 1,
+            opacity: 0.8,
+            fillColor: 'green',
+            fillOpacity: 0.08
+        })
         map.addOverLay(rect)
         demOverLayerList.push(rect)
         currentRect = rect
@@ -394,6 +328,7 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
         const DEMUrl = `${import.meta.env.VITE_API_BASE_URL}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
 
         const demResp = await fetch(DEMUrl)
+        if (!demResp.ok) throw new Error(`GeoServer WCS 请求失败: HTTP ${demResp.status}`)
         const demArrayBuffer = await demResp.arrayBuffer()
 
         // Clear Three Objects
@@ -432,7 +367,10 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
         texture.colorSpace = THREE.SRGBColorSpace
 
         const mat = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
-        mesh_dem.material = mat
+        // 网格开关：同一 geometry 再挂一份线框材质，切「网格」只换材质、不重建 DEM
+        mesh_dem.userData.texMaterial = mat
+        mesh_dem.userData.gridMaterial = new THREE.MeshBasicMaterial({ color: 0x9be8c6, wireframe: true })
+        mesh_dem.material = showGrid.value ? mesh_dem.userData.gridMaterial : mat
         scene1.add(mesh_dem)
 
         // 初始化点击查询功能
@@ -441,7 +379,7 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
         show3DWindow.value = true
         // Enable dragging/resizing after showing
         setTimeout(() => {
-            makeDraggableAndResizable(document.getElementById('Window_3D'))
+            makeDraggableAndResizable(document.getElementById('Window_3D'), syncThreeSize)
         }, 100)
 
     } catch (e) {
@@ -488,12 +426,20 @@ const HD1 = async () => {
             return
         }
 
-        // Calculate Expanded BBox using setDEMUrl
-        const [DEMUrl, bounds] = await setDEMUrl('elevation:sc_dem_fab', bbox_geo)
-        const bbox_geo_expand = new window.T.LngLatBounds(
-            new window.T.LngLat(bounds[0], bounds[1]),
-            new window.T.LngLat(bounds[2], bounds[3])
-        )
+        // 计算与 WCS DEM 实际覆盖范围对齐后的扩展 BBox（失败则退回原始框选边界）
+        loading.value = true
+        let bbox_geo_expand = bbox_geo
+        try {
+            const [, bounds] = await setDEMUrl('elevation:sc_dem_fab', bbox_geo)
+            bbox_geo_expand = new window.T.LngLatBounds(
+                new window.T.LngLat(bounds[0], bounds[1]),
+                new window.T.LngLat(bounds[2], bounds[3])
+            )
+        } catch (e) {
+            console.warn('计算扩展 DEM 边界失败，使用原始框选边界', e)
+        } finally {
+            loading.value = false
+        }
 
         // Calculate Tile Count using the EXPANDED BBox
         const zoom = 18
@@ -526,16 +472,6 @@ const HD1 = async () => {
     }
 }
 
-const loadTianditu = () => {
-    return new Promise((resolve) => {
-        if (window.T) return resolve()
-        const script = document.createElement('script')
-        script.src = '/tianditu.api.js'
-        script.onload = resolve
-        document.head.appendChild(script)
-    })
-}
-
 const toggleRiver = () => {
     if (!scene1) return
     const group = scene1.getObjectByName('river_group')
@@ -560,19 +496,40 @@ const toggleBridge = () => {
 
 const toggleClickQuery = () => {
     if (!scene1) return
-    const queryGroup = scene1.getObjectByName('three_click_query_group')
-    const ringGroup = scene1.getObjectByName('three_click_ring_group')
     showClickQuery.value = !showClickQuery.value
+    // 原实现里「点击查询」一并控制指示线/坐标标签与扩散环，合一后拆成两个开关
+    const queryGroup = scene1.getObjectByName('three_click_query_group')
     if (queryGroup) queryGroup.traverse(s => { s.visible = showClickQuery.value })
-    if (ringGroup) ringGroup.traverse(s => { s.visible = showClickQuery.value })
     if (click_geo_marker_query) {
         if (showClickQuery.value) {
             click_geo_marker_query.show()
-            click_geo_marker_ring.show()
         } else {
             click_geo_marker_query.hide()
+        }
+    }
+}
+
+// 扩散查询：只切 ring_wave 扩散环（与 2D 图上的同名标记），可单独开启
+const toggleRing = () => {
+    if (!scene1) return
+    showRing.value = !showRing.value
+    const ringGroup = scene1.getObjectByName('three_click_ring_group')
+    if (ringGroup) ringGroup.traverse(s => { s.visible = showRing.value })
+    if (click_geo_marker_ring) {
+        if (showRing.value) {
+            click_geo_marker_ring.show()
+        } else {
             click_geo_marker_ring.hide()
         }
+    }
+}
+
+// 网格：在 DOM 贴图与线框材质之间切换（同一 geometry，不重建 DEM）
+const toggleGrid = () => {
+    showGrid.value = !showGrid.value
+    const mesh = scene1 && scene1.getObjectByName('mesh_dem')
+    if (mesh && mesh.userData.texMaterial && mesh.userData.gridMaterial) {
+        mesh.material = showGrid.value ? mesh.userData.gridMaterial : mesh.userData.texMaterial
     }
 }
 
@@ -819,7 +776,18 @@ const animate = () => {
 }
 
 onMounted(async () => {
-    await loadTianditu()
+    // 统一入口：先取后端最新天地图 Key 再加载 /tianditu.api.js 并 setAuthKey，
+    // 否则 T.tk 恒为 "tk=&"，底图瓦片全部被浏览器拦截
+    try {
+        await loadTiandituScript()
+    } catch (e) {
+        console.error('加载天地图 API 失败:', e)
+        return
+    }
+    if (!window.T || !window.T.Map) {
+        console.error('天地图 API 未就绪，跳过初始化')
+        return
+    }
 
     // Init Map
     map = new window.T.Map('map')
@@ -827,8 +795,8 @@ onMounted(async () => {
     map.disableDoubleClickZoom()
     map.addControl(new window.T.Control.MapType({ position: window.T_ANCHOR_BOTTOM_RIGHT }))
 
-    // Rec Tool
-    recTool = new window.T.RectangleTool(map, { showLabel: false, fillColor: 'green', fillOpacity: 0.001 })
+    // Rec Tool：本地定制版 API 里没有 T.RectangleTool，用 rectTool.js 的等价实现
+    recTool = createRectTool(map, { fillColor: 'green', fillOpacity: 0.08 })
 
     setSourceBounds(`${import.meta.env.VITE_API_BASE_URL}/geoserver/elevation/wms?REQUEST=GetCapabilities`, 'sc_dem_fab', map)
 
@@ -924,6 +892,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
     cancelAnimationFrame(animationId)
+    if (recTool && recTool.destroy) recTool.destroy()
     if (renderer1) {
         renderer1.dispose()
         renderer1.forceContextLoss()

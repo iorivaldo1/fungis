@@ -64,8 +64,8 @@ const portalRoutes = [
   },
   {
     path: '/lab3d/terrain',
-    name: 'TerrainWorkspace',
-    component: () => import('../views/lab-3d/TerrainWorkspace.vue'),
+    name: 'TerrainSandbox',
+    component: () => import('../views/lab-3d/TerrainSandboxPage.vue'),
     meta: { group: 'lab-3d', title: '现切三维地形沙盘', icon: 'three', menuOrder: 1,
       card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: "url('/images/three_tdt.webp') center/cover no-repeat", featured: true, badge: '✦ 推荐' } }
   },
@@ -148,11 +148,11 @@ const portalRoutes = [
         meta: { group: 'tools', title: '在线瓦片框选下载', icon: 'photo', menuOrder: 1,
           card: { tags: ['框选下载', 'GeoTIFF/PNG', '多线程', '进度监控'], bg: "url('/images/tile_download.webp') center/cover no-repeat" } }
       },
-      // 已收口到 /lab3d/terrain（Tab 壳）
+      // 已收口到 /lab3d/terrain（地形三页合一，原 Tab 壳已去掉）
       {
         path: 'database',
         name: 'DatabaseRiver',
-        redirect: { path: '/lab3d/terrain', query: { tab: 'grid' } }
+        redirect: { path: '/lab3d/terrain' }
       },
       // 已收口到 /algo/routing（Tab 壳）
       {
@@ -220,18 +220,18 @@ const portalRoutes = [
     path: '/three-tdt',
     name: 'ThreeTianDiTu',
     component: RouterView,
-    redirect: { path: '/lab3d/terrain', query: { tab: 'sandbox' } },
+    redirect: { path: '/lab3d/terrain' },
     children: [
-      // 已收口到 /lab3d/terrain（Tab 壳）
+      // 已收口到 /lab3d/terrain（地形三页合一）
       {
         path: 'live-scan',
         name: 'LiveSlicedTerrain',
-        redirect: { path: '/lab3d/terrain', query: { tab: 'live' } }
+        redirect: { path: '/lab3d/terrain' }
       },
       {
         path: 'terrainData',
         name: 'terrainData',
-        redirect: { path: '/lab3d/terrain', query: { tab: 'sandbox' } }
+        redirect: { path: '/lab3d/terrain' }
       }
     ]
   },
