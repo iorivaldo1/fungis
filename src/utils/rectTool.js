@@ -14,6 +14,10 @@
  *   removeEventListener('draw', fn)
  *   destroy()                      解绑鼠标事件（页面卸载时调用）
  * 与 utilsTianditu.getBbox(recTool) 的用法完全对齐，改调用方即可替换原生工具。
+ *
+ * 遗留缺陷修复：TianDiTu/DownloadWMTS.vue 的框选下载同样直接 `new window.T.RectangleTool(...)`，
+ * 根因一致（recTool 恒为 null，框选下载整条链路不可达）。两个页面都要用，遂从
+ * views/lab-3d/terrain/ 上移到 utils/ 作为共用工具。
  */
 export const createRectTool = (map, options = {}) => {
     const strokeStyle = {
@@ -163,6 +167,11 @@ export const createRectTool = (map, options = {}) => {
         removeEventListener(type, fn) {
             const arr = listeners[type]
             if (!arr) return
+            // 不传回调时清空该类型全部监听，对齐原生工具 removeEventListener('draw') 的语义
+            if (!fn) {
+                arr.length = 0
+                return
+            }
             const idx = arr.indexOf(fn)
             if (idx !== -1) arr.splice(idx, 1)
         },

@@ -101,6 +101,7 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as GeoTIFF from 'geotiff'
 import { loadTiandituScript } from '@/utils/tiandituToken.js'
+import { createRectTool } from '@/utils/rectTool.js'
 
 // 状态变量
 const showCanvas = ref(false)
@@ -339,6 +340,8 @@ const closeCanvas = () => {
 }
 
 const startSelection = async () => {
+  if (!recTool) return
+
   closeCanvas()
   hideTileInfo()
 
@@ -649,7 +652,9 @@ const initMap = () => {
   const ctrl = new window.T.Control.MapType({ position: window.T_ANCHOR_BOTTOM_RIGHT })
   map.addControl(ctrl)
 
-  recTool = new window.T.RectangleTool(map, { showLabel: false })
+  // 本地定制版 public/tianditu.api.js 没有 T.RectangleTool（只有 T.Rectangle 形状类），
+  // 直接 new 会同步抛错、recTool 恒为 null，框选下载整条链路不可达；改用等价实现
+  recTool = createRectTool(map, { color: 'green' })
 }
 
 onMounted(async () => {
@@ -667,6 +672,7 @@ onUnmounted(() => {
     map = null
   }
   if (recTool) {
+    recTool.destroy()
     recTool = null
   }
 })

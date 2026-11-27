@@ -142,9 +142,10 @@
  *   - DatabaseRiver 只有 6 个「无事件绑定」的开关壳（DEM 加载是 TODO），其中「网格」「扩散查询」
  *     在这里真正落地：网格 = DOM 贴图/线框材质切换，扩散查询 = ring_wave 扩散环单独开关。
  *
- * 工具模块随页面迁到 views/lab-3d/terrain/（只被本页使用）：
+ * 工具模块随页面迁到 views/lab-3d/terrain/：
  *   utilsTianditu.js 底图瓦片与 DEM/WCS 工具、utilsThree.js DEM 网格与河流/桥梁三维对象、
- *   dragResize.js 3D 窗口拖拽缩放、rectTool.js 矩形框选。
+ *   dragResize.js 3D 窗口拖拽缩放。
+ * 矩形框选 rectTool.js 被 WMTS 瓦片下载页复用，已上移到 utils/rectTool.js。
  *
  * 顺带修掉两个既有缺陷：底图改走 utils/tiandituToken.js 统一加载（带上 authkey，
  * 之前 tk 为空，瓦片全被拦截）；框选改用 rectTool.js（本地定制版 API 没有
@@ -158,7 +159,7 @@ import { loadTiandituScript } from '@/utils/tiandituToken.js'
 import { clearOverLays, lngLatToTile, c_dom_img_cia_lv, setDEMUrl, setSourceBounds, getBbox, cal_riv_intersects } from './terrain/utilsTianditu.js'
 import { c_mesh_dem, c_polyline_riv_animate, createScene, c_bridge, deleteGroup, calFontSizeByGeoBBox } from './terrain/utilsThree.js'
 import { makeDraggableAndResizable } from './terrain/dragResize.js'
-import { createRectTool } from './terrain/rectTool.js'
+import { createRectTool } from '@/utils/rectTool.js'
 import { dash_line_flow_vs2, dash_line_flow_fs2, ring_wave_vs2, ring_wave_fs2 } from '../../utils/three_scene_shaders.js'
 
 const riverShaderVS1 = `
