@@ -55,14 +55,16 @@ fungis/
 │   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
 │   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
 │   │   └── api.js               # 两域共用接口前缀
-│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（7 个，共 676 行）
+│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（9 个，共 1033 行；legacy 脚本已整体下线）
 │   │   ├── useFungisPanels.js   # 底部 8 个面板互斥：activePanelId 同时派生按钮 active 与面板显隐
 │   │   ├── useClickInfo.js      # 地图点击拾取：WGS84/BD09/CGCS2000 → 红点与面板数值
 │   │   ├── useLocateForm.js     # 多系坐标定位表单：行显隐、轴标签、三系换算与带号前缀
 │   │   ├── useLocationTable.js  # 定位结果台账：纯数据记录 + Marker 按 id 挂摘
 │   │   ├── useCurrentLocation.js # 实时设备定位：locating 态与 user marker
 │   │   ├── useVectorLayers.js   # SHP/JSON 图层注册表：记录纯数据 + source/layer 按 id 挂摘
-│   │   └── useLayerUpload.js    # 矢量文件上传：FileList → GeoJSON（zip / shp+prj+dbf / geojson）
+│   │   ├── useLayerUpload.js    # 矢量文件上传：FileList → GeoJSON（zip / shp+prj+dbf / geojson）
+│   │   ├── useMeasure.js        # 空间量算：测距/测面状态、measure-source 三层、距离与面积气泡
+│   │   └── usePhotoLocator.js   # 照片 EXIF GPS：解析落点、marker、预览浮层与 objectURL 回收
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
