@@ -47,7 +47,7 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页），routing 页待做
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页、三维地形三页、三维模拟三场景、百度坐标两页），routing 三页待做
 
 **1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
@@ -241,6 +241,24 @@
 
 提交：`3631125`
 
+**3.2-H 百度坐标系两页合一（单页 + 模式胶囊 + 共享 BMap 实例）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `views/tools/BaiduCrsPage.vue` | 445 | 单页壳：地图宿主、Loading/错误浮层、底部模式胶囊、坐标模式输入面板与说明图、切片模式信息条与 WMTS 图层面板 |
+| `views/tools/baiduCrs/coordMode.js` | 208 | 坐标偏差：WGS84→GCJ02→BD09 与 BD09MC 正球体投影反算，三色圆/标注按数据重建，右键删一组 |
+| `views/tools/baiduCrs/sliceMode.js` | 203 | BD09MC 切片：百度切片号→WMTS TILECOL/TILEROW、双 WMTS 图层、显隐/透明度、level/比例尺/中心读数 |
+| `composables/map/useMapAdapter.js` | +47 | 新增 `baidu` 引擎：`deps.BMap` 注入、`wrap` 代理补 `addOverlay` / `addTileLayer` / `clearOverlays` |
+
+- 旧形态是 TabShell + 两页各自 `new BMap.Map`；现为单页 + 底部模式胶囊，`?mode=coord|slice` 是唯一状态源（旧 `?tab=` 仍认，切模式时顺手清掉）。
+- 共享一份 BMap 实例：adapter 以 `persist` 驻留，切模式只摘/装叠置物，宿主 div 一直挂在 `.map-slot`，回归中 `.map-adapter-host` 恒为 1。
+- 生命周期改为 `activate()` / `deactivate()`：切走时整组摘掉叠置物、瓦片图层与地图事件，切回按状态重建；两个模式的相机快照、切片模式的勾选与透明度都留在各自模块里，切回来不丢（等价旧 keep-alive 观感）。
+- 踩坑：BMap 的 overlay 被 `removeOverlay()` 后内部状态即废，同一对象再 `addOverlay` 不再上屏——首版复用旧实例，导致「切回坐标模式后标注全没」，被回归用例 C6 抓到；改为记录点存纯数据 + 每次激活重建。
+- 行数：旧 318 + 338 + 22 = 678 → 新 445 + 208 + 203 = 856（+178，adapter 另 +47）；不减是因为两个面板与样式并进同一文件，省下的是实例、事件与生命周期各一份。
+- 验证：构建 9.38s 通过；无头 Chrome + CDP 真实鼠标事件 32/32 PASS——宿主恒为 1、切到切片后可见标注归零、切回装回 3 个且文本为 WGS84/BD-09/正球体、图层勾选与透明度跳切换保留、滚轮缩放 level 16→17、`/baidu/tile-slice` 与 `/baidu/topic-map` 重定向到 `?mode=`、两模式下胶囊与面板交叠面积均为 0、胶囊按钮 elementFromPoint 命中自身；WMTS 瓦片在 dev 因无 GeoServer 后端返 400（与旧页一致），无 JS 异常。
+
+提交：`1c34137`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -263,12 +281,13 @@
 | Cesium 水系改「单页 + source 模块」而非 Tab 壳 | 三页 90% 相同（Viewer 参数、底图注册、相机/点击面板），Tab 壳只省菜单仍各建 Viewer；单页切换只换 imagery layer / primitives / entities，Viewer 与瓦片缓存保留，差异全部写在 source 的 `meta` + `setup()` 里 |
 | 三维地形用「单页 + 工具模块 + 自绘框选」而非继续 Tab 壳 | terrainData 是超集、LiveSlicedTerrain 只是它的子集、DatabaseRiver 只有开关壳，三页不存在真正等价的「数据源」，合并价值在去重与把开关做实；框选不能依赖远端 components 包（本地 `tianditu.api.js` 无 `T.RectangleTool`），用 `T.Polygon` + 地图鼠标事件复刻契约更可控 |
 | 三维模拟用「外壳 + 三场景模块 + 销毁重建」而非共享一个 renderer | 三个管线的相机、渲染目标、每帧步进方式各不相同（GPGPU 双缓冲 / 三个 pass 的 SWE / 纯 shader 河流），塞进同一个 renderer 只会互相牵制；可共享的只有模板/样式/Loading/resize/销毁这套壳，收敛到外壳即可。切换时必须 `forceContextLoss` 释放上下文，否则多份 WebGL 上下文叠加占显存 |
+| 百度两个工具页共用一份 BMap 实例，接入 adapter 第三引擎 | 两页都是 2D 且各自 `new BMap.Map`，Tab 壳下天然是两份实例两套事件；把 baidu 作为 adapter 的第三种引擎后，页面只提供 slot、切换靠宿主 div 换挂，相机与瓦片缓存保留，叠置物/瓦片图层仍按模式各归各的。注意 BMap 的 overlay 被 `removeOverlay()` 后内部状态即废、同一对象不能再 `addOverlay`，所以记录点存纯数据、每次激活重建 |
 
 ## 四、已知遗留
 
-1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
+1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块，均不再计入）。
+3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
