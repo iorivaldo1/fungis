@@ -10,36 +10,36 @@
     </div>
 
     <!-- 悬浮动画演进控制栏 -->
-    <div id="animateCtrlBar" class="animate-ctrl-bar" style="display: none;">
+    <div id="animateCtrlBar" class="animate-ctrl-bar" :style="{ display: animUi.visible ? 'flex' : 'none' }">
       <div class="anim-bar-header">
         <div class="anim-bar-title-group">
           <span class="anim-title">A* 堆动画演进</span>
-          <span id="animStateBadge" class="anim-badge anim-badge-idle">准备中</span>
+          <span id="animStateBadge" class="anim-badge" :class="animUi.badgeCls">{{ animUi.badgeText }}</span>
         </div>
         <div class="anim-bar-stats">
-          <span>步骤: <b id="animStepCur" style="color:#fbbf24;">0</b> / <span id="animStepTotal">0</span></span>
+          <span>步骤: <b id="animStepCur" style="color:#fbbf24;">{{ animUi.stepCur }}</b> / <span id="animStepTotal">{{ animUi.stepTotal }}</span></span>
           <span class="anim-stat-sep">|</span>
           <span>节点: <span id="animNodeInfo" style="color:#38bdf8; font-family:monospace;">--</span></span>
-          <button type="button" id="btnCloseAnimBar" class="anim-close-btn" title="关闭动画">&times;</button>
+          <button type="button" id="btnCloseAnimBar" class="anim-close-btn" title="关闭动画" @click="closeAnimBar">&times;</button>
         </div>
       </div>
       <div class="anim-progress-track">
-        <div id="animProgressBar" class="anim-progress-fill"></div>
+        <div id="animProgressBar" class="anim-progress-fill" :style="{ width: animUi.progress + '%' }"></div>
       </div>
       <div class="anim-bar-body">
         <div class="anim-ctrl-group">
-          <button type="button" id="btnAnimFirst" class="anim-ctrl-btn" title="跳转到第1步">第一步</button>
-          <button type="button" id="btnAnimPrev" class="anim-ctrl-btn" title="上一步">上一步</button>
-          <button type="button" id="btnAnimPlayPause" class="anim-ctrl-btn" title="暂停/播放">播放</button>
-          <button type="button" id="btnAnimNext" class="anim-ctrl-btn" title="下一步">下一步</button>
-          <button type="button" id="btnAnimLast" class="anim-ctrl-btn" title="跳转到最后一步">最后一步</button>
-          <button type="button" id="btnAnimReplay" class="anim-ctrl-btn" title="从头重播">重播</button>
-          <button type="button" id="btnAnimStop" class="anim-ctrl-btn btn-anim-stop" title="清除动画">清除</button>
+          <button type="button" id="btnAnimFirst" class="anim-ctrl-btn" title="跳转到第1步" @click="firstStep">第一步</button>
+          <button type="button" id="btnAnimPrev" class="anim-ctrl-btn" title="上一步" @click="prevAnim">上一步</button>
+          <button type="button" id="btnAnimPlayPause" class="anim-ctrl-btn" title="暂停/播放" @click="togglePlay">{{ animUi.playLabel }}</button>
+          <button type="button" id="btnAnimNext" class="anim-ctrl-btn" title="下一步" @click="nextAnim">下一步</button>
+          <button type="button" id="btnAnimLast" class="anim-ctrl-btn" title="跳转到最后一步" @click="lastStep">最后一步</button>
+          <button type="button" id="btnAnimReplay" class="anim-ctrl-btn" title="从头重播" @click="replay">重播</button>
+          <button type="button" id="btnAnimStop" class="anim-ctrl-btn btn-anim-stop" title="清除动画" @click="stopAnim">清除</button>
         </div>
         <div class="anim-speed-group">
           <span>速度:</span>
-          <input type="range" id="animSpeedRange" min="0" max="150" value="40" step="5">
-          <span id="animSpeedVal" class="anim-speed-badge">40ms</span>
+          <input type="range" id="animSpeedRange" min="0" max="150" step="5" :value="animUi.speedMs" @input="onSpeedInput">
+          <span id="animSpeedVal" class="anim-speed-badge">{{ animUi.speedMs }}ms</span>
         </div>
         <div class="anim-legend-group">
           <span class="legend-item"><span class="legend-red-dot"></span> 出堆顶点</span>
@@ -52,31 +52,54 @@
     </div>
 
     <!-- 左侧浮动智能导航指引抽屉面板 -->
-    <div id="navDrawerPanel" class="nav-drawer-panel">
+    <div id="navDrawerPanel" class="nav-drawer-panel" :class="{ open: navUi.visible }">
       <div class="nav-drawer-header">
         <div class="nav-header-left">
           <div>
             <div class="nav-drawer-title">路径导航指引</div>
-            <div class="nav-drawer-subtitle" id="navTripSubtitle">正在分析路线拓扑...</div>
+            <div class="nav-drawer-subtitle" id="navTripSubtitle">{{ navUi.subtitle }}</div>
           </div>
         </div>
-        <button type="button" class="nav-close-btn" id="btnCloseNavDrawer" title="收起面板">&times;</button>
+        <button type="button" class="nav-close-btn" id="btnCloseNavDrawer" title="收起面板" @click="closeDrawer">&times;</button>
       </div>
 
       <div class="nav-drawer-body">
         <div class="nav-steps-header">
           <span>分步指引详情</span>
-          <span class="nav-step-counter" id="navStepProgressText">步骤 1 / --</span>
+          <span class="nav-step-counter" id="navStepProgressText">{{ navUi.progressText }}</span>
         </div>
 
         <div class="nav-step-ctrl-bar">
-          <button type="button" class="nav-ctrl-btn" id="btnNavPrevStep">前一步</button>
-          <button type="button" class="nav-ctrl-btn btn-curr" id="btnNavCurrStep">当前步</button>
-          <button type="button" class="nav-ctrl-btn" id="btnNavNextStep">后一步</button>
+          <button type="button" class="nav-ctrl-btn" id="btnNavPrevStep" :disabled="navUi.prevDisabled" @click="prevStep">前一步</button>
+          <button type="button" class="nav-ctrl-btn btn-curr" id="btnNavCurrStep" @click="currStep">当前步</button>
+          <button type="button" class="nav-ctrl-btn" id="btnNavNextStep" :disabled="navUi.nextDisabled" @click="nextStep">后一步</button>
         </div>
 
         <div class="nav-three-steps-list" id="navThreeStepsList">
-          <div class="nav-loading-placeholder">
+          <template v-if="navUi.cards.length">
+            <div v-for="card in navUi.cards" :key="card.key" class="nav-three-node-item"
+              :class="[card.roleCls, { 'empty-node': card.empty }]" @click="goStep(card.targetIdx)">
+              <template v-if="card.empty">
+                <div class="empty-hint">{{ card.emptyText }}</div>
+              </template>
+              <template v-else>
+                <div class="node-header">
+                  <span class="step-role-tag" :class="card.roleTagCls">{{ card.roleTagText }}</span>
+                  <span class="node-click-hint">点击定位</span>
+                </div>
+                <div class="node-body">
+                  <div class="maneuver-badge" :class="card.badgeCls">{{ card.badgeText }}</div>
+                  <div class="nav-step-content">
+                    <div class="nav-step-main">{{ card.instruction }}</div>
+                    <div class="nav-step-sub">
+                      <span class="nav-step-dist">{{ card.distText }}</span>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+          <div v-else class="nav-loading-placeholder">
             <div class="nav-spinner"></div>
             <div>正在解析沿途路名与转向节点...</div>
           </div>
@@ -84,8 +107,8 @@
       </div>
 
       <div class="nav-drawer-footer">
-        <button type="button" class="nav-footer-btn btn-fit-route" id="btnNavFitRoute">全览路线</button>
-        <button type="button" class="nav-footer-btn btn-close-nav" id="btnNavClose">收起指引</button>
+        <button type="button" class="nav-footer-btn btn-fit-route" id="btnNavFitRoute" @click="fitRoute">全览路线</button>
+        <button type="button" class="nav-footer-btn btn-close-nav" id="btnNavClose" @click="closeDrawer">收起指引</button>
       </div>
     </div>
 
@@ -305,8 +328,9 @@
           </svg>
           <span>{{ routePlanLabel }}</span>
         </button>
-        <button type="button" id="btnAnimateRoute" class="btn-secondary-animate" title="单路径 A* 堆拓展演进分析">
-          <span>分析演进</span>
+        <button type="button" id="btnAnimateRoute" class="btn-secondary-animate" title="单路径 A* 堆拓展演进分析"
+          :disabled="animUi.busy" @click="startAnimation">
+          <span>{{ animUi.label }}</span>
         </button>
         <button type="button" id="btnResetRoute" class="btn-tertiary-reset" title="重置清空" @click="resetRoute">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -322,7 +346,7 @@
         <!-- 路线显隐状态栏 -->
         <div class="route-status-bar">
           <label class="compact-toggle-item" title="显示或隐藏地图上的规划路径">
-            <input type="checkbox" id="chkShowRoute" checked>
+            <input type="checkbox" id="chkShowRoute" :checked="routeVisible" @change="onRouteVisibleChange">
             <span class="status-dot"></span>
             <span class="status-label">显示规划路径</span>
           </label>
@@ -342,7 +366,7 @@
               <span class="metric-val" id="resDistance">{{ routeResultUi.distanceText }}</span>
             </div>
             <div class="res-metric-action" id="rowNavAction" :style="{ display: routeResultUi.navActionVisible ? 'block' : 'none' }">
-              <button type="button" id="btnOpenNavDrawer" class="btn-nav-compact">
+              <button type="button" id="btnOpenNavDrawer" class="btn-nav-compact" @click="openDrawer">
                 <span>导航指引</span>
                 <span class="arrow-ico">➔</span>
               </button>
@@ -1041,6 +1065,7 @@ import { useMeasure } from '@/composables/maplibre/useMeasure.js'
 import { usePhotoLocator } from '@/composables/maplibre/usePhotoLocator.js'
 import { useRoutePanel } from '@/composables/maplibre/useRoutePanel.js'
 import { useRouteResult } from '@/composables/maplibre/useRouteResult.js'
+import { useRouteNav } from '@/composables/maplibre/useRouteNav.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1204,6 +1229,33 @@ const {
   planLabel: routePlanLabel
 } = useRouteResult({ sectionRef: routeResultSectionRef })
 
+// 导航抽屉 + A* 堆演进动画控制条 + 路线显隐：同一份快照的 nav / anim / routeVisible 分支
+const {
+  navUi,
+  animUi,
+  routeVisible,
+  attach: attachRouteNav,
+  detach: detachRouteNav,
+  openDrawer,
+  closeDrawer,
+  fitRoute,
+  prevStep,
+  nextStep,
+  currStep,
+  goStep,
+  startAnimation,
+  closeAnimBar,
+  togglePlay,
+  firstStep,
+  prevAnim,
+  nextAnim,
+  lastStep,
+  replay,
+  stopAnim,
+  onSpeedInput,
+  onRouteVisibleChange
+} = useRouteNav()
+
 // 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
@@ -1225,6 +1277,7 @@ function onToggleRoutePanel() {
     // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法
     attachRoutePanel()
     attachRouteResult()
+    attachRouteNav()
   }
   // 管理器的事件在本次点击派发之后才生效，首次展开由页面直接处理
   const panel = document.getElementById('routePanel')
@@ -1596,6 +1649,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   detachRoutePanel()
   detachRouteResult()
+  detachRouteNav()
   disposeCurrentLocation()
   disposeVectorLayers()
   disposeMeasure()

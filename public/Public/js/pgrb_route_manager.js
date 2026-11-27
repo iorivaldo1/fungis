@@ -304,6 +304,30 @@
             this.animTimer = null;
             this.animSpeed = 40;
 
+            // 导航抽屉 / 动画控制条 / 路线显隐的 UI 镜像（Vue 只渲染，管理器不再直写 DOM）
+            this.navDrawer = {
+                visible: false,
+                subtitle: '正在分析路线拓扑...',
+                progressText: '步骤 1 / --',
+                prevDisabled: true,
+                nextDisabled: true,
+                cards: []
+            };
+            this.animBar = {
+                visible: false,
+                busy: false,
+                label: '分析演进',
+                playing: false,
+                playLabel: '播放',
+                badgeText: '准备中',
+                badgeCls: 'anim-badge-idle',
+                stepCur: 0,
+                stepTotal: 0,
+                progress: 0,
+                speedMs: 40
+            };
+            this.routeVisible = true;
+
             // 导航状态
             this.currentNavGuideCache = null;
             this.currentNavStepIdx = 0;
@@ -850,15 +874,14 @@
             if (f && f.properties && f.properties.routeIdx !== undefined) {
                 const idx = parseInt(f.properties.routeIdx, 10);
                 this.focusRoute(idx);
-                if (!$('#navDrawerPanel').hasClass('open')) {
+                if (!this.navDrawer.visible) {
                     this.triggerNavigationGuide(this.currentRouteData);
                 }
             }
         }
 
         updateRouteVisibility() {
-            const $chk = $('#chkShowRoute');
-            const isVisible = $chk.length ? $chk.is(':checked') : true;
+            const isVisible = this.routeVisible !== false;
             const visibility = isVisible ? 'visible' : 'none';
             const routeLayers = [
                 'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
@@ -913,29 +936,8 @@
 
             // 规划与重置已迁到 Vue 模板事件（@click="planRoute" / @click="resetRoute"）
 
-            // 动画分析与控制
-            $('#btnAnimateRoute').on('click', () => this.startRouteAnimation());
-            $('#btnCloseAnimBar, #btnAnimStop').on('click', () => this.stopAndClearAnimation());
-            $('#btnAnimPlayPause').on('click', () => this.toggleAnimPlayPause());
-            $('#btnAnimFirst').on('click', () => this.renderUpToStep(1));
-            $('#btnAnimPrev').on('click', () => this.stepAnim(-1));
-            $('#btnAnimNext').on('click', () => this.stepAnim(1));
-            $('#btnAnimLast').on('click', () => this.jumpAnimLast());
-            $('#btnAnimReplay').on('click', () => {
-                this.renderUpToStep(1);
-                this.playAnim();
-            });
-            $('#animSpeedRange').on('input', function () {
-                self.animSpeed = parseInt(this.value, 10);
-                $('#animSpeedVal').text(`${self.animSpeed}ms`);
-                if (self.isAnimPlaying) {
-                    self.pauseAnim();
-                    self.playAnim();
-                }
-            });
-
-            // 路线专属显隐控制
-            $('#chkShowRoute').off('change.pgrbRoute').on('change.pgrbRoute', () => this.updateRouteVisibility());
+            // 分析演进按钮、动画控制条、路线显隐与导航抽屉已迁到 Vue 模板事件，
+            // 管理器只暴露 startRouteAnimation / toggleAnimPlayPause / navNextStep / setRouteVisible 等状态方法
 
             // 若尚未独立初始化 WmtsRoadManager，则兜底绑定 WMTS、图层面板与底图切换
             if (!window.WmtsRoadManager || !window.WmtsRoadManager.isInitialized) {
@@ -1051,31 +1053,11 @@
                 $('#btnToggleRoutePanel').removeClass('active');
             });
 
-            // 导航抽屉事件
-            $('#btnOpenNavDrawer').on('click', () => {
-                if (this.currentRouteData) {
-                    this.triggerNavigationGuide(this.currentRouteData);
-                }
-            });
-            $('#btnCloseNavDrawer, #btnNavClose').on('click', () => this.closeNavDrawer());
-            $('#btnNavFitRoute').on('click', () => {
-                if (this.currentRouteData && this.currentRouteData.coordinates) {
-                    this.fitBoundsFromCoords(this.currentRouteData.coordinates, 60);
-                }
-            });
-            $('#btnNavPrevStep').on('click', () => {
-                if (this.currentNavStepIdx > 0) this.goToNavStep(this.currentNavStepIdx - 1, true);
-            });
-            $('#btnNavNextStep').on('click', () => {
-                if (this.currentNavGuideCache && this.currentNavStepIdx < this.currentNavGuideCache.steps.length - 1) {
-                    this.goToNavStep(this.currentNavStepIdx + 1, true);
-                }
-            });
-            $('#btnNavCurrStep').on('click', () => this.goToNavStep(this.currentNavStepIdx, true));
+            // 导航抽屉的开关、上一步/下一步/当前步、全览路线与键盘快捷键由 Vue 模板与下方 keydown 统一处理
 
             // 键盘快捷键监听 (左右方向键切换导航步骤)
             $(document).off('keydown.navSteps').on('keydown.navSteps', (e) => {
-                if (!$('#navDrawerPanel').hasClass('open')) return;
+                if (!this.navDrawer.visible) return;
                 if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
                     if (this.currentNavStepIdx > 0) {
@@ -1503,6 +1485,24 @@
             this._emitUi();
         }
 
+        // 导航抽屉：是否展开、副标题、步骤计数、三张相邻步骤卡（前/当前/后）
+        setNav(patch) {
+            Object.assign(this.navDrawer, patch);
+            this._emitUi();
+        }
+
+        // 动画控制条：显隐、请求按钮态、播放态、徽章文案与样式、进度、速度
+        setAnim(patch) {
+            Object.assign(this.animBar, patch);
+            this._emitUi();
+        }
+
+        setRouteVisible(visible) {
+            this.routeVisible = !!visible;
+            this._emitUi();
+            this.updateRouteVisibility();
+        }
+
         getUiSnapshot() {
             return {
                 paradigm: this.currentParadigm,
@@ -1514,7 +1514,12 @@
                 planning: this.isPlanning,
                 result: Object.assign({}, this.routeResult, {
                     multiRoutes: this.routeResult.multiRoutes.map((r) => Object.assign({}, r))
-                })
+                }),
+                routeVisible: this.routeVisible,
+                nav: Object.assign({}, this.navDrawer, {
+                    cards: this.navDrawer.cards.map((card) => Object.assign({}, card))
+                }),
+                anim: Object.assign({}, this.animBar)
             };
         }
 
@@ -1694,6 +1699,8 @@
             this.clearOrigPoints();
             this.clearNavHighlight();
             this.closeNavDrawer();
+            // 重置时一并收起动画控制条，避免残留上一轮的演进结果
+            this.stopAndClearAnimation();
             if (this.currentWarningPopup) {
                 this.currentWarningPopup.remove();
                 this.currentWarningPopup = null;
@@ -2074,7 +2081,7 @@
             }
 
             this.currentRouteData = routeInfo;
-            $('#navDrawerPanel').addClass('open active');
+            this.setNav({ visible: true });
 
             if (routeInfo.guideCache) {
                 this.currentNavGuideCache = routeInfo.guideCache;
@@ -2112,40 +2119,47 @@
 
         renderNavDrawerContent(guide, routeInfo) {
             if (!guide || !guide.steps) return;
-            $('#navTripSubtitle').text(`总里程 ${(routeInfo.totalDistance / 1000).toFixed(2)} km · 共 ${guide.steps.length} 个转向节点`);
+            this.setNav({ subtitle: `总里程 ${(routeInfo.totalDistance / 1000).toFixed(2)} km · 共 ${guide.steps.length} 个转向节点` });
             this.renderThreeStepNodes(guide, this.currentNavStepIdx);
         }
 
         renderThreeStepNodes(guide, activeIdx) {
             const steps = guide.steps;
             const total = steps.length;
-            $('#navStepProgressText').text(`步骤 ${activeIdx + 1} / ${total}`);
-            $('#btnNavPrevStep').prop('disabled', activeIdx <= 0);
-            $('#btnNavNextStep').prop('disabled', activeIdx >= total - 1);
-            $('#btnNavCurrStep').prop('disabled', false);
-
             const prevStep = activeIdx > 0 ? steps[activeIdx - 1] : null;
             const currStep = steps[activeIdx];
             const nextStep = activeIdx < total - 1 ? steps[activeIdx + 1] : null;
 
-            let html = '';
-            html += this.renderStepNodeCard(prevStep, 'prev', activeIdx - 1);
-            html += this.renderStepNodeCard(currStep, 'curr', activeIdx);
-            html += this.renderStepNodeCard(nextStep, 'next', activeIdx + 1);
-
-            $('#navThreeStepsList').html(html);
-            $('#navThreeStepsList .nav-three-node-item').on('click', (e) => {
-                const targetIdx = parseInt($(e.currentTarget).data('step-idx'), 10);
-                if (!isNaN(targetIdx)) this.goToNavStep(targetIdx, true);
+            this.setNav({
+                progressText: `步骤 ${activeIdx + 1} / ${total}`,
+                prevDisabled: activeIdx <= 0,
+                nextDisabled: activeIdx >= total - 1,
+                cards: [
+                    this.buildStepNodeCard(prevStep, 'prev', activeIdx - 1),
+                    this.buildStepNodeCard(currStep, 'curr', activeIdx),
+                    this.buildStepNodeCard(nextStep, 'next', activeIdx + 1)
+                ]
             });
 
             this.highlightNavSegment(currStep);
         }
 
-        renderStepNodeCard(step, role, targetIdx) {
+        // 三张相邻步骤卡改为纯数据，模板用 v-for 渲染，点击回到 goToNavStep
+        buildStepNodeCard(step, role, targetIdx) {
             if (!step) {
-                const emptyText = role === 'prev' ? '已是路线起点，无前置步骤' : '已到达目的地，无后续步骤';
-                return `<div class="nav-three-node-item empty-node"><div class="empty-hint">${emptyText}</div></div>`;
+                return {
+                    key: role,
+                    empty: true,
+                    emptyText: role === 'prev' ? '已是路线起点，无前置步骤' : '已到达目的地，无后续步骤',
+                    roleTagText: '',
+                    roleTagCls: role,
+                    roleCls: '',
+                    badgeText: '',
+                    badgeCls: '',
+                    instruction: '',
+                    distText: '',
+                    targetIdx: null
+                };
             }
 
             const m = (step.maneuver || step.icon || '').toLowerCase();
@@ -2157,26 +2171,19 @@
             else if (m.includes('left')) { badgeText = '左转'; badgeCls = 'badge-left'; }
             else if (m.includes('right')) { badgeText = '右转'; badgeCls = 'badge-right'; }
 
-            const roleTag = role === 'prev' ? '<span class="step-role-tag prev">前一步</span>' : (role === 'curr' ? '<span class="step-role-tag curr">当前步</span>' : '<span class="step-role-tag next">后一步</span>');
-            const extraCls = (role === 'curr') ? 'role-curr' : '';
-
-            return `
-                <div class="nav-three-node-item ${extraCls}" data-step-idx="${targetIdx}">
-                    <div class="node-header">
-                        ${roleTag}
-                        <span class="node-click-hint">点击定位</span>
-                    </div>
-                    <div class="node-body">
-                        <div class="maneuver-badge ${badgeCls}">${badgeText}</div>
-                        <div class="nav-step-content">
-                            <div class="nav-step-main">${step.instruction || ''}</div>
-                            <div class="nav-step-sub">
-                                <span class="nav-step-dist">${step.distanceText || ''}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `;
+            return {
+                key: role,
+                empty: false,
+                emptyText: '',
+                roleTagText: role === 'prev' ? '前一步' : (role === 'curr' ? '当前步' : '后一步'),
+                roleTagCls: role,
+                roleCls: role === 'curr' ? 'role-curr' : '',
+                badgeText,
+                badgeCls,
+                instruction: step.instruction || '',
+                distText: step.distanceText || '',
+                targetIdx
+            };
         }
 
         goToNavStep(idx, autoFly = false) {
@@ -2263,8 +2270,48 @@
         }
 
         closeNavDrawer() {
-            $('#navDrawerPanel').removeClass('open active');
+            this.setNav({ visible: false });
             this.clearNavHighlight();
+        }
+
+        // 抽屉与动画控制条的按钮入口：模板事件只调这些方法，状态统一由 setNav / setAnim 推送
+        openNavDrawer() {
+            if (this.currentRouteData) this.triggerNavigationGuide(this.currentRouteData);
+        }
+
+        fitNavRoute() {
+            if (this.currentRouteData && this.currentRouteData.coordinates) {
+                this.fitBoundsFromCoords(this.currentRouteData.coordinates, 60);
+            }
+        }
+
+        navPrevStep() {
+            if (this.currentNavStepIdx > 0) this.goToNavStep(this.currentNavStepIdx - 1, true);
+        }
+
+        navNextStep() {
+            const steps = this.currentNavGuideCache && this.currentNavGuideCache.steps;
+            if (steps && this.currentNavStepIdx < steps.length - 1) this.goToNavStep(this.currentNavStepIdx + 1, true);
+        }
+
+        navCurrStep() {
+            this.goToNavStep(this.currentNavStepIdx, true);
+        }
+
+        replayAnim() {
+            this.renderUpToStep(1);
+            this.playAnim();
+        }
+
+        setAnimSpeed(speed) {
+            const ms = parseInt(speed, 10);
+            if (Number.isNaN(ms)) return;
+            this.animSpeed = Math.max(0, Math.min(150, ms));
+            this.setAnim({ speedMs: this.animSpeed });
+            if (this.isAnimPlaying) {
+                this.pauseAnim();
+                this.playAnim();
+            }
         }
 
         // ==========================================
@@ -2278,7 +2325,7 @@
                 return;
             }
 
-            $('#btnAnimateRoute').prop('disabled', true).text('请求演进数据...');
+            this.setAnim({ busy: true, label: '请求演进数据...' });
             try {
                 const resp = await fetch(`${this.config.pgrbApiBase}/route_animate`, {
                     method: 'POST',
@@ -2294,19 +2341,18 @@
                     })
                 }).then(r => r.json());
 
-                $('#btnAnimateRoute').prop('disabled', false).text('分析路径');
+                this.setAnim({ busy: false, label: '分析演进' });
                 if (resp.code === 200 && resp.data && Array.isArray(resp.data.steps)) {
                     this.currentAnimateData = resp.data;
                     this.currentAnimationFrames = this.buildAnimationFrames(resp.data.steps);
-                    $('#animateCtrlBar').show();
-                    $('#animStepTotal').text(this.currentAnimationFrames.length);
+                    this.setAnim({ visible: true, stepTotal: this.currentAnimationFrames.length });
                     this.renderUpToStep(1);
                     this.playAnim();
                 } else {
                     alert((resp && resp.msg) || '获取动画数据失败');
                 }
             } catch (err) {
-                $('#btnAnimateRoute').prop('disabled', false).text('分析路径');
+                this.setAnim({ busy: false, label: '分析演进' });
                 alert(`请求演进失败: ${err.message}`);
             }
         }
@@ -2327,9 +2373,8 @@
         renderUpToStep(stepIdx) {
             if (!this.currentAnimationFrames || this.currentAnimationFrames.length === 0) return;
             this.animStepIndex = Math.max(1, Math.min(stepIdx, this.currentAnimationFrames.length));
-            $('#animStepCur').text(this.animStepIndex);
             const progress = (this.animStepIndex / this.currentAnimationFrames.length) * 100;
-            $('#animProgressBar').css('width', `${progress}%`);
+            this.setAnim({ stepCur: this.animStepIndex, progress });
 
             const nodeFeatures = [];
             const edgeFeatures = [];
@@ -2366,8 +2411,7 @@
 
         playAnim() {
             this.isAnimPlaying = true;
-            $('#btnAnimPlayPause').text('暂停');
-            $('#animStateBadge').text('播放中').removeClass('anim-badge-idle').addClass('anim-badge-push');
+            this.setAnim({ playing: true, playLabel: '暂停', badgeText: '播放中', badgeCls: 'anim-badge-push' });
             clearInterval(this.animTimer);
             this.animTimer = setInterval(() => {
                 if (this.animStepIndex < this.currentAnimationFrames.length) {
@@ -2380,8 +2424,7 @@
 
         pauseAnim() {
             this.isAnimPlaying = false;
-            $('#btnAnimPlayPause').text('播放');
-            $('#animStateBadge').text('暂停').removeClass('anim-badge-push').addClass('anim-badge-idle');
+            this.setAnim({ playing: false, playLabel: '播放', badgeText: '暂停', badgeCls: 'anim-badge-idle' });
             clearInterval(this.animTimer);
         }
 
@@ -2392,7 +2435,7 @@
 
         stopAndClearAnimation() {
             this.pauseAnim();
-            $('#animateCtrlBar').hide();
+            this.setAnim({ visible: false, stepCur: 0, progress: 0 });
             if (this.map) {
                 if (this.map.getSource('anim-nodes-source')) this.map.getSource('anim-nodes-source').setData({ type: 'FeatureCollection', features: [] });
                 if (this.map.getSource('anim-edges-source')) this.map.getSource('anim-edges-source').setData({ type: 'FeatureCollection', features: [] });

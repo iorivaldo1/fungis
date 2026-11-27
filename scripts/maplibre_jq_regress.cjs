@@ -2,7 +2,8 @@
  * MapLibre 旗舰页去 jQuery 回归（headless Chrome + CDP）
  * 覆盖：A 底部面板互斥/点击拾取、B 坐标定位表单/台账/当前定位、C 矢量图层、
  *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）、
- *       F 规划请求与结果卡（请求态/结果文案/单多路线/卡片选中）
+ *       F 规划请求与结果卡（请求态/结果文案/单多路线/卡片选中）、
+ *       G 导航抽屉与 A* 堆演进动画控制条（步骤卡/键盘/播放与步进/显隐）
  * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
@@ -1049,6 +1050,169 @@ async function main() {
       && f6.rowDistance === 'flex', JSON.stringify(f6))
     await evalJs(client, `document.getElementById('btnCloseRoutePanel').click()`)
     await sleep(400)
+
+    // ============ G 组：导航抽屉 + A* 堆演进动画控制条（刀 3 迁入 Vue）============
+    // 用 guideCache 直给三节点引导，不依赖路名接口；动画仍用桩 fetch 造帧
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      const steps = [
+        { maneuver: 'depart', instruction: '从起点出发向南', distanceText: '0 m', coordinate: [104.03, 30.32], coords: [[104.03, 30.32], [104.04, 30.33]] },
+        { maneuver: 'right', instruction: '右转进入天府大道', distanceText: '800 m', coordinate: [104.04, 30.33], coords: [[104.04, 30.33], [104.05, 30.35]] },
+        { maneuver: 'arrive', instruction: '到达终点', distanceText: '0 m', coordinate: [104.05, 30.35], coords: [[104.05, 30.35], [104.06, 30.36]] }
+      ]
+      mgr.currentRouteData = { coordinates: [[104.03, 30.32], [104.04, 30.33], [104.05, 30.35]], totalDistance: 5000, guideCache: { steps } }
+      mgr.setRouteResult({ navActionVisible: true })
+      return true
+    })()`)
+    await evalJs(client, `document.getElementById('btnOpenNavDrawer').click()`)
+    await waitFor(client, `document.getElementById('navDrawerPanel').classList.contains('open')
+      && document.querySelectorAll('#navThreeStepsList .nav-three-node-item').length === 3`)
+    await sleep(450)
+    const g1 = await evalJs(client, `({
+      open: document.getElementById('navDrawerPanel').classList.contains('open'),
+      visible: window.PgrbRouteManager.navDrawer.visible,
+      transform: getComputedStyle(document.getElementById('navDrawerPanel')).transform,
+      subtitle: document.getElementById('navTripSubtitle').textContent.trim(),
+      progress: document.getElementById('navStepProgressText').textContent.trim(),
+      prevDisabled: document.getElementById('btnNavPrevStep').disabled,
+      nextDisabled: document.getElementById('btnNavNextStep').disabled,
+      cards: document.querySelectorAll('#navThreeStepsList .nav-three-node-item').length,
+      emptyHint: (document.querySelector('#navThreeStepsList .empty-hint') || {}).textContent,
+      badges: Array.from(document.querySelectorAll('#navThreeStepsList .maneuver-badge')).map((e) => e.textContent.trim()),
+      roles: Array.from(document.querySelectorAll('#navThreeStepsList .step-role-tag')).map((e) => e.textContent.trim())
+    })`)
+    const fileNav = await shot(client, 'maplibre-nav-drawer.png')
+    record('G1', g1.open === true && g1.visible === true && g1.transform === 'matrix(1, 0, 0, 1, 0, 0)'
+      && g1.subtitle === '总里程 5.00 km · 共 3 个转向节点' && g1.progress === '步骤 1 / 3'
+      && g1.prevDisabled === true && g1.nextDisabled === false && g1.cards === 3
+      && String(g1.emptyHint).trim() === '已是路线起点，无前置步骤'
+      && g1.badges.join(',') === '起点,右转' && g1.roles.join(',') === '当前步,后一步',
+      JSON.stringify(g1) + ' shot=' + fileNav)
+
+    // G2 后一步：计数、前后禁用态、当前步高亮与地图分段同步
+    await evalJs(client, `document.getElementById('btnNavNextStep').click()`)
+    await waitFor(client, `document.getElementById('navStepProgressText').textContent.trim() === '步骤 2 / 3'`)
+    const g2 = await evalJs(client, `({
+      progress: document.getElementById('navStepProgressText').textContent.trim(),
+      prevDisabled: document.getElementById('btnNavPrevStep').disabled,
+      nextDisabled: document.getElementById('btnNavNextStep').disabled,
+      idx: window.PgrbRouteManager.currentNavStepIdx,
+      currBadge: (document.querySelector('#navThreeStepsList .role-curr .maneuver-badge') || {}).textContent,
+      roles: Array.from(document.querySelectorAll('#navThreeStepsList .step-role-tag')).map((e) => e.textContent.trim()),
+      segment: (window.WmtsRoadManager.map.getSource('nav-segment-source')._data.features || []).length
+    })`)
+    record('G2', g2.progress === '步骤 2 / 3' && g2.prevDisabled === false && g2.nextDisabled === false
+      && g2.idx === 1 && String(g2.currBadge).trim() === '右转'
+      && g2.roles.join(',') === '前一步,当前步,后一步' && g2.segment === 1, JSON.stringify(g2))
+
+    // G3 点第三张步骤卡 → 直接跳到末步，后一步禁用且末卡提示已到终点
+    await evalJs(client, `document.querySelectorAll('#navThreeStepsList .nav-three-node-item')[2].click()`)
+    await waitFor(client, `document.getElementById('navStepProgressText').textContent.trim() === '步骤 3 / 3'`)
+    const g3 = await evalJs(client, `({
+      progress: document.getElementById('navStepProgressText').textContent.trim(),
+      idx: window.PgrbRouteManager.currentNavStepIdx,
+      nextDisabled: document.getElementById('btnNavNextStep').disabled,
+      emptyHint: (document.querySelector('#navThreeStepsList .empty-hint') || {}).textContent,
+      currBadge: (document.querySelector('#navThreeStepsList .role-curr .maneuver-badge') || {}).textContent
+    })`)
+    record('G3', g3.progress === '步骤 3 / 3' && g3.idx === 2 && g3.nextDisabled === true
+      && String(g3.emptyHint).trim() === '已到达目的地，无后续步骤'
+      && String(g3.currBadge).trim() === '到达', JSON.stringify(g3))
+
+    // G4 键盘左方向键：抽屉展开时才接管，回退到第 2 步
+    await evalJs(client, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`)
+    await waitFor(client, `document.getElementById('navStepProgressText').textContent.trim() === '步骤 2 / 3'`)
+    const g4 = await evalJs(client, `({
+      progress: document.getElementById('navStepProgressText').textContent.trim(),
+      idx: window.PgrbRouteManager.currentNavStepIdx
+    })`)
+    record('G4', g4.progress === '步骤 2 / 3' && g4.idx === 1, JSON.stringify(g4))
+
+    // G5 收起：抽屉回到屏外，地图分段高亮清空
+    await evalJs(client, `document.getElementById('btnNavClose').click()`)
+    await waitFor(client, `!document.getElementById('navDrawerPanel').classList.contains('open')`)
+    await sleep(450)
+    const g5 = await evalJs(client, `({
+      open: document.getElementById('navDrawerPanel').classList.contains('open'),
+      visible: window.PgrbRouteManager.navDrawer.visible,
+      transform: getComputedStyle(document.getElementById('navDrawerPanel')).transform,
+      segment: (window.WmtsRoadManager.map.getSource('nav-segment-source')._data.features || []).length
+    })`)
+    record('G5', g5.open === false && g5.visible === false && g5.transform !== 'matrix(1, 0, 0, 1, 0, 0)'
+      && g5.segment === 0, JSON.stringify(g5))
+
+    // G6 分析演进：桩 fetch 返回 4 帧，控制条展开并自动播放（拉大速度避免跑完）
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      mgr.setRouteCoords({ startLng: '104.03', startLat: '30.32', endLng: '104.06', endLat: '30.36' })
+      mgr.animSpeed = 60000
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify({
+        code: 200,
+        data: {
+          steps: [
+            { action: 'PUSH', node: 1, coord: [104.03, 30.32] },
+            { action: 'PUSH', node: 2, coord: [104.04, 30.33] },
+            { action: 'POP', node: 2, coord: [104.04, 30.33] },
+            { action: 'PUSH', node: 3, coord: [104.05, 30.35] }
+          ],
+          geometry: { type: 'FeatureCollection', features: [] }
+        }
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      return true
+    })()`)
+    await evalJs(client, `document.getElementById('btnAnimateRoute').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('animateCtrlBar')).display === 'flex'`, 8000)
+    const g6 = await evalJs(client, `({
+      bar: getComputedStyle(document.getElementById('animateCtrlBar')).display,
+      playing: window.PgrbRouteManager.isAnimPlaying,
+      playLabel: document.getElementById('btnAnimPlayPause').textContent.trim(),
+      badge: document.getElementById('animStateBadge').textContent.trim(),
+      stepCur: document.getElementById('animStepCur').textContent.trim(),
+      stepTotal: document.getElementById('animStepTotal').textContent.trim(),
+      progress: document.getElementById('animProgressBar').style.width,
+      btnLabel: document.getElementById('btnAnimateRoute').textContent.trim(),
+      btnDisabled: document.getElementById('btnAnimateRoute').disabled,
+      nodes: (window.WmtsRoadManager.map.getSource('anim-nodes-source')._data.features || []).length
+    })`)
+    record('G6', g6.bar === 'flex' && g6.playing === true && g6.playLabel === '暂停' && g6.badge === '播放中'
+      && g6.stepCur === '1' && g6.stepTotal === '4' && g6.progress === '25%'
+      && g6.btnLabel === '分析演进' && g6.btnDisabled === false && g6.nodes === 1, JSON.stringify(g6))
+
+    // G7 暂停 + 下一步 + 速度输入：文案与进度都随状态变
+    await evalJs(client, `document.getElementById('btnAnimPlayPause').click()`)
+    await evalJs(client, `document.getElementById('btnAnimNext').click()`)
+    await evalJs(client, `(() => {
+      const range = document.getElementById('animSpeedRange')
+      range.value = '25'
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+    await waitFor(client, `document.getElementById('animStepCur').textContent.trim() === '2'`)
+    const g7 = await evalJs(client, `({
+      playing: window.PgrbRouteManager.isAnimPlaying,
+      playLabel: document.getElementById('btnAnimPlayPause').textContent.trim(),
+      badge: document.getElementById('animStateBadge').textContent.trim(),
+      stepCur: document.getElementById('animStepCur').textContent.trim(),
+      progress: document.getElementById('animProgressBar').style.width,
+      speedText: document.getElementById('animSpeedVal').textContent.trim(),
+      speed: window.PgrbRouteManager.animSpeed
+    })`)
+    record('G7', g7.playing === false && g7.playLabel === '播放' && g7.badge === '暂停'
+      && g7.stepCur === '2' && g7.progress === '50%' && g7.speedText === '25ms' && g7.speed === 25,
+      JSON.stringify(g7))
+
+    // G8 清除：控制条收起、帧图层清空
+    await evalJs(client, `document.getElementById('btnAnimStop').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('animateCtrlBar')).display === 'none'`)
+    const g8 = await evalJs(client, `({
+      bar: getComputedStyle(document.getElementById('animateCtrlBar')).display,
+      playing: window.PgrbRouteManager.isAnimPlaying,
+      stepCur: document.getElementById('animStepCur').textContent.trim(),
+      nodes: (window.WmtsRoadManager.map.getSource('anim-nodes-source')._data.features || []).length
+    })`)
+    record('G8', g8.bar === 'none' && g8.playing === false && g8.stepCur === '0' && g8.nodes === 0,
+      JSON.stringify(g8))
+    await evalJs(client, `window.fetch = window.__origFetch`)
 
     // 恢复原生 alert
     await evalJs(client, `window.alert = window.__origAlert`)
