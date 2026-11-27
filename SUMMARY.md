@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（3.2-K 后 1,007 行）内部各有 315 / 79 处 jQuery 调用，页面本身已零 `$()`。
+- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（3.2-L 后 738 行）内部各有 315 / 47 处 jQuery 调用，页面本身已零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -323,6 +323,24 @@
 
 提交：`673fa0b`
 
+**3.2-L `fungis_maplibre_tools.js` 去 jQuery 第二刀：坐标定位 + 定位台账 + 当前定位 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useLocateForm.js` | 110 | 坐标系 / 格式 / 分带号 / 度分秒输入，三系换算与带号前缀；表单行显隐与轴标签派生 |
+| `composables/maplibre/useLocationTable.js` | 72 | 定位记录（纯数据）+ marker 挂摘，显隐 / 聚焦 / 删除 / 清空 |
+| `composables/maplibre/useCurrentLocation.js` | 55 | 浏览器实时定位，`locating` 驱动按钮 active，卸载时 `dispose` |
+| `views/MapLibre_GL.vue` | 1,494 | 定位表单 12 处 `v-model`、7 处 `v-show`、2 处标签插值；台账 `v-if` 空态 + `v-for` 行 |
+| `public/Public/js/fungis_maplibre_tools.js` | 738 | 删掉 4 个方法与 3 个状态字段，模块重排为 1-4 |
+
+- 台账的记录里不存 marker：maplibre 实例一旦被 Vue 深代理，`remove()` / `addTo()` 的时序会被响应式 patch 干扰；marker 单独放 `Map<id, Marker>`，记录只留 `id/lng/lat/rawX/rawY/crs/visible`，删除时两边各清一次。
+- 空态与记录行靠 `v-if` / `v-for` 互斥，不再是每次增删都 `empty()` 整表重建；徽标改 `v-show` 后不复用内联 `style.display` 的隐藏态。
+- 页内卸载 `disposeCurrentLocation()`：当前定位的 marker 由模块闭包持有，不比台账那样能随记录清理，必须显式摘掉，否则路由往返后会残留一个指向旧地图的 marker。
+- 顺带修正旧缺陷：从 CGCS2000 切回 WGS84 时坐标轴标签残留「X (东向)/Y (北向)」，现由 computed 统一派生。
+- 验证：构建 5.79s；CDP 27/27 PASS——A 组 15 项（面板与点击拾取）不变，B 组 12 项覆盖表单联动与标签复位、度数/DMS/BD09/CGCS2000(带号) 四路定位、台账显隐与 marker 增减、聚焦飞行、单条删除不重排、清空表单、空输入提示、清空所有回空态、geolocation mock 的当前定位（`Emulation.setGeolocationOverride` + `Browser.grantPermissions`）。
+
+提交：`4af9009`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -350,11 +368,12 @@
 | Leaflet 实例也改 persist 驻留 | A* / pgRouting 原本租约归零即 `destroyHost()`，离开 `/algo/routing` 再回来要重建实例、重下瓦片、相机回 initialView；改 `persist: true` 后与天地图 / Cesium 水系同口径，实测 `_leaflet_id` 在跨路由往返与跨 tab 切换后恒为同一个，宿主停在 park 不销毁 |
 | 巨石拆解分「先 UI、后脚本」两刀各自回归 | 模板搬迁与状态搬家混在一次提交里，回归失败时无法定位是插槽/样式丢失还是响应式断裂；分刀后第一刀 13 项、第二刀 15 项各有基线，且 UI 刀可以先提交再用同样的用例验脚本刀 |
 | MapLibre 面板显隐用内联 `display`，不碰 `.fungis-popup-panel` 的基础样式 | 该 CSS 位于 `public/Public/lib/`，被 `.gitignore` 的 `Lib/` 规则整目录忽略，改了不会进版本库、别的环境更新后是坏的；把显隐交给 `:style` 后共享 CSS 保持原样，布局与进入动画零回归 |
+| 定位台账的记录与 marker 分开存 | maplibre 的 Marker 被 Vue 深代理后，`remove()` / `addTo()` 的时序会被响应式 patch 干扰；记录只把纯数据放进 `ref`，marker 放 `Map<id, Marker>` 按 id 挂摘，删除时两边各清一次，台账仍能靠 `v-for` 增量更新 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. `MapLibre_GL.vue`（1,452 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；`public/Public/js/` 下 `fungis_maplibre_tools.js` 的面板互斥骨架与「点击查询」也已迁进 Vue（3.2-K，1,007 行 / 79 处 `$()`），但脚本里还剩定位表单、定位台账、SHP/JSON 列表、量算、照片、当前定位 6 个模块，`pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）则完全未动；彻底移除 jQuery 需把这两套原生脚本全部 Vue 化。
+2. `MapLibre_GL.vue`（1,494 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；`public/Public/js/` 下 `fungis_maplibre_tools.js` 已迁出面板互斥、点击查询、坐标定位、定位台账与当前定位（3.2-K / 3.2-L，738 行 / 47 处 `$()`），只剩 SHP 面板、JSON 面板、空间量算、照片 EXIF 四个模块，`pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）则完全未动；彻底移除 jQuery 需把这两套原生脚本全部 Vue 化。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
