@@ -54,7 +54,8 @@ fungis/
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
-│   │   ├── lab-3d/              # /lab3d/terrain、/lab3d/cesium-river 的 Tab 壳
+│   │   ├── lab-3d/              # /lab3d/terrain 的 Tab 壳 + CesiumRiverPage（水系 3 合 1 单页）
+│   │   ├── lab-3d/cesiumRiver/  # 水系三数据源：shared / wmtsSource / shpSource / pgSource
 │   │   ├── tools/               # /tools/baidu-crs 的 Tab 壳
 │   │   ├── Cesium/ TianDiTu/ Baidu/ Leaflet/ ThreeTianDiTu/ ThreeJS/ Algorithm/
 │   │   ├── Algorithm/spatialKnn/ # 空间索引 KNN 单页 + 三套引擎（QIX / SBN / GiST）
@@ -120,7 +121,7 @@ npx vite build --outDir dist --emptyOutDir
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
 - **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），jQuery 仅由 `public/Public/js/` 下的 legacy 脚本内部使用。
-- **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比、粒子流场 / 浅水方程 / 河流拟真。
+- **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 
 ## 浏览器支持

@@ -47,7 +47,7 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页），routing 页待做
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页、Cesium 水系三页），routing 页待做
 
 **1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
@@ -181,6 +181,25 @@
 
 提交：`1a9e2bc`
 
+**3.2-E Cesium 水系三页合一（单 Viewer + 三数据源）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `views/lab-3d/CesiumRiverPage.vue` | 527 | 单 Viewer、相机/点击面板、右上角数据源胶囊、说明面板（条目随源切换） |
+| `views/lab-3d/cesiumRiver/shared.js` | 160 | 天地图 / tooMap 底图模型注册、水流 Shader 材质、折线长度与弧长中点 |
+| `views/lab-3d/cesiumRiver/wmtsSource.js` | 61 | GeoServer `hydro:ya_river` WMTS 图层 + 雅安视角 |
+| `views/lab-3d/cesiumRiver/shpSource.js` | 118 | 本地 GeoJSON 贴地水流 + 名称标签/图标 |
+| `views/lab-3d/cesiumRiver/pgSource.js` | 140 | 注记瓦片 + 按视窗增量查询 `/get_geo_pg/geo/ya_rivers_bbox` |
+| `views/lab-3d/CesiumRiverWorkspace.vue` | 26 | `?tab=` 驱动（`wmts` / `shp` / `db`），`router.replace` 不堆历史栈 |
+
+- 差异三段收敛：`meta`（`shouldAnimate` / `logPicked` / 说明条目 / 按钮文案）、`setup({ Cesium, viewer })` 返回 `{ dispose }`、页面侧 `SOURCES` 表；页面只负责 Viewer 生命周期与面板。
+- 切源不重建场景：`applySource()` 先 `dispose()` 上一源（imagery layer / primitives / entities / moveEnd 监听 / timer），装配前用 `sourceGen` 代次校验，连点时过期结果就地回收；天地图 / tooMap 底图模型只注册一次。
+- 时钟差异等价：原 `DBRiver` 建 Viewer 时传 `shouldAnimate: true`，现改为按源设 `viewer.clock.shouldAnimate`——水流 Shader 的 `czm_frameNumber` 依赖时钟滴答。
+- 旧三页删除：497 + 615 + 633 = 1745 行 → 527 + 479 + 26 = 1032 行；四条旧路径本是 `redirect`，已无组件引用三页，故不再保留兼容壳。
+- 验证：构建 6.79s 通过；浏览器回归 PASS——wmts → shp → db 切源后 canvas 探针存活（未重建 Viewer）、说明条目 5 / 4 / 4 条且首条各异、高亮与 `?tab=` 同步、`/cesium/db-river` redirect 到 `?tab=db`、`/get_geo_pg` 与 geoserver WMTS 请求均 200、零应用级 JS error。
+
+提交：`3eb9667`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -200,6 +219,7 @@
 | 天地图也提供 `scope.wrap()`，而不是改 `public/js/river_route.js` | 旧脚本是 358 行的类，改它要同步维护两套调用约定；代理壳只拦叠置物与地图事件，旧脚本一行不改，后续再迁其它脚本也复用同一套 |
 | 天地图实例改用 `persist` 驻留 | 跨路由复用要求实例在「路由卸载 → 下一个路由挂载」之间仍活着，`idleMs` 只能抢时间窗口；单个栅格实例常驻成本可控，叠置物与事件在 `dispose()` 时已清干净 |
 | MapLibre 面板交互改为管理器独占 | 页面与 `PgrbRouteManager` 原本各绑一遍同名事件、互相 `off('click')` 抢所有权，首展开时序靠 `stopImmediatePropagation` 维持；改成页面只负责懒初始化 + 首展，后续状态机只有管理器一份，去 jQuery 的同时消掉双绑 |
+| Cesium 水系改「单页 + source 模块」而非 Tab 壳 | 三页 90% 相同（Viewer 参数、底图注册、相机/点击面板），Tab 壳只省菜单仍各建 Viewer；单页切换只换 imagery layer / primitives / entities，Viewer 与瓦片缓存保留，差异全部写在 source 的 `meta` + `setup()` 里 |
 
 ## 四、已知遗留
 
