@@ -117,25 +117,11 @@
       <!-- 1. 顶部操作栏：级别筛选微型胶囊 + 右侧极简收起按钮 -->
       <div class="panel-top-row">
         <div class="level-pill-group">
-          <label class="level-radio-item" id="levelItemCity">
-            <input type="radio" name="levelFilter" value="city">
-            <span class="pill-text">市级</span>
-          </label>
-          <label class="level-radio-item active" id="levelItemCounty">
-            <input type="radio" name="levelFilter" value="county" checked>
-            <span class="pill-text">区县</span>
-          </label>
-          <label class="level-radio-item" id="levelItemTown">
-            <input type="radio" name="levelFilter" value="town">
-            <span class="pill-text">乡镇</span>
-          </label>
-          <label class="level-radio-item" id="levelItemVillage">
-            <input type="radio" name="levelFilter" value="village">
-            <span class="pill-text">街道</span>
-          </label>
-          <label class="level-radio-item" id="levelItemShp">
-            <input type="radio" name="levelFilter" value="shp">
-            <span class="pill-text">SHP</span>
+          <label v-for="lv in routeLevels" :key="lv.value" class="level-radio-item" :id="lv.id"
+            :class="{ active: networkUi.level === lv.value }">
+            <input type="radio" name="levelFilter" :value="lv.value"
+              :checked="networkUi.level === lv.value" @change="selectLevel(lv.value)">
+            <span class="pill-text">{{ lv.label }}</span>
           </label>
         </div>
         <span id="btnCloseRoutePanel" class="panel-close-btn" title="收起面板">&times;</span>
@@ -143,8 +129,9 @@
 
       <!-- 2. 路网选择行：下拉选择 + 路网管理快捷按钮 -->
       <div class="network-select-row">
-        <select id="selRoadNetwork" class="compact-select">
-          <option value="">加载路网配置中...</option>
+        <select id="selRoadNetwork" class="compact-select" v-model="selectedNetworkId">
+          <option v-if="!networkUi.options.length" value="">{{ networkUi.loading ? '加载路网配置中...' : (networkUi.emptyTip || '暂无可选路网') }}</option>
+          <option v-for="opt in networkUi.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
         <button type="button" id="btnManageNetworks" class="btn-network-manage-icon" title="路网数据集管理">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -829,7 +816,7 @@
 
       <!-- 2. 独立图层控制组件 -->
       <div id="layerControlContainer" class="layer-control-container">
-        <div id="layerControlPanel" class="layer-control-panel" style="display: none;">
+        <div id="layerControlPanel" class="layer-control-panel" :style="{ display: layerVisible ? 'block' : 'none' }">
           <div class="layer-panel-header">
             <span class="layer-panel-title">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -840,11 +827,11 @@
               </svg>
               图层控制
             </span>
-            <span id="btnCloseLayerPanel" class="layer-panel-close" title="收起">&times;</span>
+            <span id="btnCloseLayerPanel" class="layer-panel-close" title="收起" @click.stop="closeLayerPanel">&times;</span>
           </div>
           <div class="layer-panel-body">
             <label class="layer-toggle-item">
-              <input type="checkbox" id="chkShowRoads">
+              <input type="checkbox" id="chkShowRoads" :checked="roadsVisible" @change="onRoadsChange">
               <span class="layer-item-content">
                 <span class="layer-color-dot" style="background: #fbbf24; box-shadow: 0 0 6px #fbbf24;"></span>
                 <span class="layer-label-text">叠加 WMTS 背景道路切片</span>
@@ -852,7 +839,8 @@
             </label>
           </div>
         </div>
-        <button type="button" id="btnToggleLayerControl" class="btn-circle-tool" title="图层控制">
+        <button type="button" id="btnToggleLayerControl" class="btn-circle-tool" title="图层控制"
+          :class="{ active: layerVisible }" @click.stop="toggleLayerPanel">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
@@ -1066,6 +1054,7 @@ import { usePhotoLocator } from '@/composables/maplibre/usePhotoLocator.js'
 import { useRoutePanel } from '@/composables/maplibre/useRoutePanel.js'
 import { useRouteResult } from '@/composables/maplibre/useRouteResult.js'
 import { useRouteNav } from '@/composables/maplibre/useRouteNav.js'
+import { useRouteNetwork } from '@/composables/maplibre/useRouteNetwork.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1255,6 +1244,21 @@ const {
   onSpeedInput,
   onRouteVisibleChange
 } = useRouteNav()
+
+// 路网级别胶囊 + 路网下拉 + 图层控制面板：级别/选项来自快照，面板开关与道路切片留在本模块
+const {
+  networkUi,
+  layerVisible,
+  roadsVisible,
+  routeLevels,
+  selectedNetworkId,
+  attach: attachRouteNetwork,
+  detach: detachRouteNetwork,
+  selectLevel,
+  toggleLayerPanel,
+  closeLayerPanel,
+  onRoadsChange
+} = useRouteNetwork()
 
 // 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
@@ -1631,6 +1635,8 @@ onMounted(async () => {
       if (window.WmtsRoadManager) {
         window.WmtsRoadManager.init(map, { geoserverUrl: baseApiUrl, apiBaseUrl: baseApiUrl })
       }
+      // 路网下拉与图层控制面板在管理器就绪前即可工作（订阅快照 / 直连 WMTS 图层）
+      attachRouteNetwork()
 
       // 2. 路径规划面板的模式切换/选点行/坐标弹窗/多点集合已由 Vue 渲染并直接调用管理器方法，
       //    规划请求、结果卡与导航/HUD 仍在管理器内，本页只负责首次展开时懒初始化
@@ -1650,6 +1656,7 @@ onUnmounted(() => {
   detachRoutePanel()
   detachRouteResult()
   detachRouteNav()
+  detachRouteNetwork()
   disposeCurrentLocation()
   disposeVectorLayers()
   disposeMeasure()

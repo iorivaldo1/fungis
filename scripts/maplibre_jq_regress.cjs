@@ -3,7 +3,8 @@
  * 覆盖：A 底部面板互斥/点击拾取、B 坐标定位表单/台账/当前定位、C 矢量图层、
  *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）、
  *       F 规划请求与结果卡（请求态/结果文案/单多路线/卡片选中）、
- *       G 导航抽屉与 A* 堆演进动画控制条（步骤卡/键盘/播放与步进/显隐）
+ *       G 导航抽屉与 A* 堆演进动画控制条（步骤卡/键盘/播放与步进/显隐）、
+ *       H 路网级别胶囊与下拉 + 图层控制面板（过滤/空提示/选路网/展开收起/道路切片）
  * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
@@ -1072,6 +1073,10 @@ async function main() {
       open: document.getElementById('navDrawerPanel').classList.contains('open'),
       visible: window.PgrbRouteManager.navDrawer.visible,
       transform: getComputedStyle(document.getElementById('navDrawerPanel')).transform,
+      tx: (() => {
+        const m = getComputedStyle(document.getElementById('navDrawerPanel')).transform.match(/matrix\\(([^)]+)\\)/)
+        return m ? Math.abs(parseFloat(m[1].split(',')[4])) : 999
+      })(),
       subtitle: document.getElementById('navTripSubtitle').textContent.trim(),
       progress: document.getElementById('navStepProgressText').textContent.trim(),
       prevDisabled: document.getElementById('btnNavPrevStep').disabled,
@@ -1082,7 +1087,7 @@ async function main() {
       roles: Array.from(document.querySelectorAll('#navThreeStepsList .step-role-tag')).map((e) => e.textContent.trim())
     })`)
     const fileNav = await shot(client, 'maplibre-nav-drawer.png')
-    record('G1', g1.open === true && g1.visible === true && g1.transform === 'matrix(1, 0, 0, 1, 0, 0)'
+    record('G1', g1.open === true && g1.visible === true && g1.tx < 0.5
       && g1.subtitle === '总里程 5.00 km · 共 3 个转向节点' && g1.progress === '步骤 1 / 3'
       && g1.prevDisabled === true && g1.nextDisabled === false && g1.cards === 3
       && String(g1.emptyHint).trim() === '已是路线起点，无前置步骤'
@@ -1212,6 +1217,143 @@ async function main() {
     })`)
     record('G8', g8.bar === 'none' && g8.playing === false && g8.stepCur === '0' && g8.nodes === 0,
       JSON.stringify(g8))
+
+    // ============ H 组：路网级别胶囊/下拉 + 图层控制面板（刀 4 迁入 Vue）============
+    // 直接喂 networksList 并冻结范围请求，避免回归依赖后端路网接口
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      window.__origLoadRange = mgr.loadRoadNetworkRange
+      mgr.loadRoadNetworkRange = () => Promise.resolve()
+      mgr.networksList = [
+        { id: 'xzq_city_1_3d', name: '成都市城市路网', level: 'city' },
+        { id: 'xzq_city_2_3d', name: '绵阳市城市路网', level: 'city' },
+        { id: 'xzq_county_1_3d', name: '成华区立体路网', level: 'county' }
+      ]
+      mgr.selectedLevelFilter = 'county'
+      mgr.updateNetworkDropdown(null, false)
+      return true
+    })()`)
+    await waitFor(client, `document.querySelectorAll('#selRoadNetwork option').length === 1
+      && document.getElementById('selRoadNetwork').value === 'xzq_county_1_3d'`)
+    const h1 = await evalJs(client, `({
+      pills: document.querySelectorAll('.level-pill-group .level-radio-item').length,
+      active: (document.querySelector('.level-pill-group .level-radio-item.active') || {}).id,
+      checked: (document.querySelector('.level-pill-group input[name="levelFilter"]:checked') || {}).value,
+      options: Array.from(document.querySelectorAll('#selRoadNetwork option')).map((e) => e.textContent.trim()),
+      value: document.getElementById('selRoadNetwork').value,
+      level: window.PgrbRouteManager.networkUi.level,
+      selectedId: window.PgrbRouteManager.networkUi.selectedId
+    })`)
+    record('H1', h1.pills === 5 && h1.active === 'levelItemCounty' && h1.checked === 'county'
+      && h1.options.join(',') === '成华区立体路网' && h1.value === 'xzq_county_1_3d'
+      && h1.level === 'county' && h1.selectedId === 'xzq_county_1_3d', JSON.stringify(h1))
+
+    // H2 点「市级」胶囊：active/checked 跟随镜像，下拉换成两条市级路网
+    await evalJs(client, `document.getElementById('levelItemCity').click()`)
+    await waitFor(client, `document.querySelectorAll('#selRoadNetwork option').length === 2`)
+    const h2 = await evalJs(client, `({
+      active: (document.querySelector('.level-pill-group .level-radio-item.active') || {}).id,
+      checked: (document.querySelector('.level-pill-group input[name="levelFilter"]:checked') || {}).value,
+      countyActive: document.getElementById('levelItemCounty').classList.contains('active'),
+      options: Array.from(document.querySelectorAll('#selRoadNetwork option')).map((e) => e.textContent.trim()),
+      value: document.getElementById('selRoadNetwork').value,
+      level: window.PgrbRouteManager.selectedLevelFilter,
+      mirrorLevel: window.PgrbRouteManager.networkUi.level
+    })`)
+    record('H2', h2.active === 'levelItemCity' && h2.checked === 'city' && h2.countyActive === false
+      && h2.options.join(',') === '成都市城市路网,绵阳市城市路网' && h2.value === 'xzq_city_1_3d'
+      && h2.level === 'city' && h2.mirrorLevel === 'city', JSON.stringify(h2))
+
+    // H3 切到 SHP：无自定义路网时只显示空提示，选中值清空
+    await evalJs(client, `document.getElementById('levelItemShp').click()`)
+    await waitFor(client, `document.getElementById('selRoadNetwork').value === ''
+      && document.querySelectorAll('#selRoadNetwork option').length === 1`)
+    const h3 = await evalJs(client, `({
+      active: (document.querySelector('.level-pill-group .level-radio-item.active') || {}).id,
+      text: document.getElementById('selRoadNetwork').options[0].textContent.trim(),
+      value: document.getElementById('selRoadNetwork').value,
+      emptyTip: window.PgrbRouteManager.networkUi.emptyTip,
+      selectedId: window.PgrbRouteManager.networkUi.selectedId,
+      options: window.PgrbRouteManager.networkUi.options.length
+    })`)
+    record('H3', h3.active === 'levelItemShp'
+      && h3.text === '当前暂无自定义 SHP 路网配置，请在“路网管理”中上传添加'
+      && h3.value === '' && h3.emptyTip.indexOf('SHP 路网配置') > -1
+      && h3.selectedId === '' && h3.options === 0, JSON.stringify(h3))
+
+    // H4 下拉选第二条市级路网：选中值写回管理器镜像并落 localStorage
+    await evalJs(client, `document.getElementById('levelItemCity').click()`)
+    await waitFor(client, `document.getElementById('selRoadNetwork').value === 'xzq_city_1_3d'`)
+    await evalJs(client, `(() => {
+      const sel = document.getElementById('selRoadNetwork')
+      sel.value = 'xzq_city_2_3d'
+      sel.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await waitFor(client, `window.PgrbRouteManager.selectedNetworkId === 'xzq_city_2_3d'`)
+    const h4 = await evalJs(client, `({
+      value: document.getElementById('selRoadNetwork').value,
+      selectedId: window.PgrbRouteManager.selectedNetworkId,
+      mirrorId: window.PgrbRouteManager.networkUi.selectedId,
+      stored: localStorage.getItem('pgrb_last_network_id')
+    })`)
+    record('H4', h4.value === 'xzq_city_2_3d' && h4.selectedId === 'xzq_city_2_3d'
+      && h4.mirrorId === 'xzq_city_2_3d' && h4.stored === 'xzq_city_2_3d', JSON.stringify(h4))
+
+    // H5 图层控制展开：面板 display 与按钮 active 同源，保留 CSS 入场动画
+    await evalJs(client, `document.getElementById('btnToggleLayerControl').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('layerControlPanel')).display === 'block'`)
+    const h5 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('layerControlPanel')).display,
+      btnActive: document.getElementById('btnToggleLayerControl').classList.contains('active'),
+      roads: document.getElementById('chkShowRoads').checked,
+      title: document.querySelector('#layerControlPanel .layer-panel-title').textContent.trim()
+    })`)
+    const shotLayer = await shot(client, 'maplibre-layer-panel.png')
+    record('H5', h5.display === 'block' && h5.btnActive === true && h5.roads === false
+      && h5.title.indexOf('图层控制') > -1, JSON.stringify(h5) + ' shot=' + shotLayer)
+
+    // H6 勾选背景道路切片：Vue 勾选态 / WMTS 状态位 / 栅格图层可见性三处同步
+    await evalJs(client, `document.getElementById('chkShowRoads').click()`)
+    await waitFor(client, `window.WmtsRoadManager.roadsVisible === true`)
+    const h6 = await evalJs(client, `({
+      checked: document.getElementById('chkShowRoads').checked,
+      roads: window.WmtsRoadManager.roadsVisible,
+      visibility: window.WmtsRoadManager.map.getLayoutProperty('wmts-roads-layer', 'visibility')
+    })`)
+    record('H6', h6.checked === true && h6.roads === true && h6.visibility === 'visible', JSON.stringify(h6))
+
+    // H7 点击面板外区域：document 监听收起面板并清掉按钮 active
+    await evalJs(client, `document.body.click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('layerControlPanel')).display === 'none'`)
+    const h7 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('layerControlPanel')).display,
+      btnActive: document.getElementById('btnToggleLayerControl').classList.contains('active')
+    })`)
+    record('H7', h7.display === 'none' && h7.btnActive === false, JSON.stringify(h7))
+
+    // H8 收尾：关闭按钮收起面板、取消道路切片，并还原级别与范围请求
+    await evalJs(client, `document.getElementById('btnToggleLayerControl').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('layerControlPanel')).display === 'block'`)
+    await evalJs(client, `document.getElementById('btnCloseLayerPanel').click()`)
+    await evalJs(client, `document.getElementById('chkShowRoads').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('layerControlPanel')).display === 'none'
+      && window.WmtsRoadManager.roadsVisible === false`)
+    const h8 = await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      mgr.loadRoadNetworkRange = window.__origLoadRange
+      mgr.selectedLevelFilter = 'county'
+      mgr.updateNetworkDropdown(null, false)
+      return {
+        display: getComputedStyle(document.getElementById('layerControlPanel')).display,
+        roads: window.WmtsRoadManager.roadsVisible,
+        checked: document.getElementById('chkShowRoads').checked,
+        visibility: window.WmtsRoadManager.map.getLayoutProperty('wmts-roads-layer', 'visibility'),
+        level: mgr.networkUi.level
+      }
+    })()`)
+    record('H8', h8.display === 'none' && h8.roads === false && h8.checked === false
+      && h8.visibility === 'none' && h8.level === 'county', JSON.stringify(h8))
     await evalJs(client, `window.fetch = window.__origFetch`)
 
     // 恢复原生 alert

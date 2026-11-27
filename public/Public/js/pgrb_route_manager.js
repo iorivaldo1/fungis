@@ -59,6 +59,8 @@
             this.config = Object.assign({}, DEFAULT_CONFIG);
             this.isInitialized = false;
             this.currentPbfTheme = 'standard';
+            // 背景道路切片开关（由 Vue 图层控制面板通过 setVisible 驱动）
+            this.roadsVisible = false;
         }
 
         init(mapInstance, options = {}) {
@@ -103,9 +105,8 @@
                 });
             }
 
-            // 2. WMTS 背景道路切片图层 (根据当前复选框状态决定初始显隐，默认不开启)
-            const chkRoads = document.getElementById('chkShowRoads');
-            const isShowRoads = chkRoads ? chkRoads.checked : false;
+            // 2. WMTS 背景道路切片图层 (根据当前开关状态决定初始显隐，默认不开启)
+            const isShowRoads = !!this.roadsVisible;
 
             if (!map.getLayer('wmts-roads-layer')) {
                 map.addLayer({
@@ -123,51 +124,16 @@
         }
 
         setVisible(visible) {
+            this.roadsVisible = !!visible;
             if (this.map && this.map.getLayer('wmts-roads-layer')) {
-                this.map.setLayoutProperty('wmts-roads-layer', 'visibility', visible ? 'visible' : 'none');
-            }
-            const chkRoads = document.getElementById('chkShowRoads');
-            if (chkRoads && chkRoads.checked !== visible) {
-                chkRoads.checked = visible;
+                this.map.setLayoutProperty('wmts-roads-layer', 'visibility', this.roadsVisible ? 'visible' : 'none');
             }
         }
 
         bindEvents() {
             const self = this;
 
-            // 1. 图层控制面板交互 (展开/折叠/点击外部关闭)
-            $('#btnToggleLayerControl').off('click.wmts').on('click.wmts', function (e) {
-                e.stopPropagation();
-                const $panel = $('#layerControlPanel');
-                const isShown = $panel.is(':visible');
-                if (isShown) {
-                    $panel.hide();
-                    $(this).removeClass('active');
-                } else {
-                    $panel.show();
-                    $(this).addClass('active');
-                }
-            });
-
-            $('#btnCloseLayerPanel').off('click.wmts').on('click.wmts', function (e) {
-                e.stopPropagation();
-                $('#layerControlPanel').hide();
-                $('#btnToggleLayerControl').removeClass('active');
-            });
-
-            $(document).off('click.wmtsLayerControl').on('click.wmtsLayerControl', function (e) {
-                if (!$(e.target).closest('#layerControlContainer').length) {
-                    $('#layerControlPanel').hide();
-                    $('#btnToggleLayerControl').removeClass('active');
-                }
-            });
-
-            // 2. 叠加 WMTS 背景道路切片复选框
-            $('#chkShowRoads').off('change.wmts').on('change.wmts', function () {
-                self.setVisible(this.checked);
-            });
-
-            // 3. 矢量底图显隐切换 (白名单保护自定义业务图层)
+            // 图层控制面板与背景道路开关已迁到 Vue（useRouteNetwork），此处只保留底图显隐与主题切换
             $('#chkShowBaseMap').off('change.wmtsBase').on('change.wmtsBase', function () {
                 const visible = this.checked;
                 const customLayers = new Set([
@@ -192,7 +158,7 @@
                 }
             });
 
-            // 4. 矢量底图主题方案切换 (暗黑 / 标准 / 常规 / 素色)
+            // 3. 矢量底图主题方案切换 (暗黑 / 标准 / 常规 / 素色)
             document.querySelectorAll('.pbf-style-btn').forEach(btn => {
                 btn.addEventListener('click', function () {
                     const theme = this.getAttribute('data-theme');
@@ -328,6 +294,15 @@
             };
             this.routeVisible = true;
 
+            // 路网下拉镜像：级别胶囊与选项列表由 Vue 渲染，管理器只给过滤后的纯数据
+            this.networkUi = {
+                level: this.selectedLevelFilter,
+                loading: !!this.networksLoading,
+                selectedId: '',
+                emptyTip: '',
+                options: []
+            };
+
             // 导航状态
             this.currentNavGuideCache = null;
             this.currentNavStepIdx = 0;
@@ -437,8 +412,7 @@
                     });
                 }
                 if (!map.getLayer('wmts-roads-layer')) {
-                    const chkRoads = document.getElementById('chkShowRoads');
-                    const isShowRoads = chkRoads ? chkRoads.checked : false;
+                    const isShowRoads = !!(window.WmtsRoadManager && window.WmtsRoadManager.roadsVisible);
                     map.addLayer({
                         id: 'wmts-roads-layer',
                         type: 'raster',
@@ -772,9 +746,8 @@
             const map = this.map;
             if (!map) return;
 
-            // 1. 确保 WMTS 道路图层显隐与当前复选框保持一致
-            const chkRoads = document.getElementById('chkShowRoads');
-            const isShowRoads = chkRoads ? chkRoads.checked : false;
+            // 1. 确保 WMTS 道路图层显隐与图层控制开关保持一致
+            const isShowRoads = !!(window.WmtsRoadManager && window.WmtsRoadManager.roadsVisible);
             if (map.getLayer('wmts-roads-layer')) {
                 map.setLayoutProperty('wmts-roads-layer', 'visibility', isShowRoads ? 'visible' : 'none');
             }
@@ -914,66 +887,16 @@
             // 规划模式切换、起终点选点、坐标输入弹窗与连续选点已迁到 Vue 模板事件，
             // 管理器只暴露 switchParadigm / togglePickMode / setRouteCoords / addDestPoint 等状态方法
 
-            // 路网级别切换
-            $('.level-radio-item').on('click', function () {
-                const lvl = $(this).find('input').val();
-                self.setLevelFilter(lvl);
-            });
-
-            // 下拉选择路网
-            $('#selRoadNetwork').on('change', function () {
-                self.selectedNetworkId = this.value;
-                try { localStorage.setItem('pgrb_last_network_id', self.selectedNetworkId); } catch (e) { }
-                self.currentRouteCoords = null;
-                self.currentRouteData = null;
-                self.currentDashGeojson = null;
-                if (self.rollingDashLayer) {
-                    self.rollingDashLayer.clear();
-                }
-                self.resetRoute();
-                self.loadRoadNetworkRange(self.selectedNetworkId);
-            });
+            // 级别胶囊与路网下拉已迁到 Vue 模板事件，管理器只暴露 setLevelFilter / selectNetwork
 
             // 规划与重置已迁到 Vue 模板事件（@click="planRoute" / @click="resetRoute"）
 
             // 分析演进按钮、动画控制条、路线显隐与导航抽屉已迁到 Vue 模板事件，
             // 管理器只暴露 startRouteAnimation / toggleAnimPlayPause / navNextStep / setRouteVisible 等状态方法
 
-            // 若尚未独立初始化 WmtsRoadManager，则兜底绑定 WMTS、图层面板与底图切换
+            // 图层控制面板与路网切片开关已迁到 Vue（useRouteNetwork），
+            // 若尚未独立初始化 WmtsRoadManager，则兜底绑定底图显隐与主题切换
             if (!window.WmtsRoadManager || !window.WmtsRoadManager.isInitialized) {
-                $('#chkShowRoads').off('change.wmts').on('change.wmts', function () {
-                    if (self.map && self.map.getLayer('wmts-roads-layer')) {
-                        self.map.setLayoutProperty('wmts-roads-layer', 'visibility', this.checked ? 'visible' : 'none');
-                    }
-                });
-
-                // 图层控制面板交互 (展开/折叠/点击外部关闭)
-                $('#btnToggleLayerControl').off('click.wmts').on('click.wmts', function (e) {
-                    e.stopPropagation();
-                    const $panel = $('#layerControlPanel');
-                    const isShown = $panel.is(':visible');
-                    if (isShown) {
-                        $panel.hide();
-                        $(this).removeClass('active');
-                    } else {
-                        $panel.show();
-                        $(this).addClass('active');
-                    }
-                });
-
-                $('#btnCloseLayerPanel').off('click.wmts').on('click.wmts', function (e) {
-                    e.stopPropagation();
-                    $('#layerControlPanel').hide();
-                    $('#btnToggleLayerControl').removeClass('active');
-                });
-
-                $(document).off('click.wmtsLayerControl').on('click.wmtsLayerControl', function (e) {
-                    if (!$(e.target).closest('#layerControlContainer').length) {
-                        $('#layerControlPanel').hide();
-                        $('#btnToggleLayerControl').removeClass('active');
-                    }
-                });
-
                 // 矢量底图与路网瓦片切换 (严格对照 0920 白名单与 background 保护逻辑)
                 $('#chkShowBaseMap').off('change.wmtsBase').on('change.wmtsBase', function () {
                     const visible = this.checked;
@@ -1245,12 +1168,11 @@
         }
 
         updateNetworkDropdown(targetSelectId = null, triggerLoad = true) {
-            const $select = $('#selRoadNetwork');
-            $select.empty();
             const filtered = this.getFilteredNetworks();
 
             if (this.networksLoading) {
-                $select.append('<option value="">加载路网配置中...</option>');
+                this.selectedNetworkId = '';
+                this.setNetwork({ level: this.selectedLevelFilter, loading: true, selectedId: '', emptyTip: '', options: [] });
                 return;
             }
 
@@ -1258,15 +1180,11 @@
                 const emptyTip = this.selectedLevelFilter === 'shp'
                     ? '当前暂无自定义 SHP 路网配置，请在“路网管理”中上传添加'
                     : '当前级别暂无立体路网配置';
-                $select.append(`<option value="">${emptyTip}</option>`);
                 this.selectedNetworkId = '';
+                this.setNetwork({ level: this.selectedLevelFilter, loading: false, selectedId: '', emptyTip, options: [] });
                 if (triggerLoad) this.loadRoadNetworkRange(null);
                 return;
             }
-
-            filtered.forEach(net => {
-                $select.append(`<option value="${net.id}">${net.name}</option>`);
-            });
 
             if (targetSelectId && filtered.some(n => n.id === targetSelectId)) {
                 this.selectedNetworkId = targetSelectId;
@@ -1276,23 +1194,27 @@
                 this.selectedNetworkId = filtered[0].id;
             }
 
-            $select.val(this.selectedNetworkId);
+            this.setNetwork({
+                level: this.selectedLevelFilter,
+                loading: false,
+                selectedId: this.selectedNetworkId,
+                emptyTip: '',
+                options: filtered.map(net => ({ value: net.id, label: net.name }))
+            });
             if (triggerLoad) {
                 try { localStorage.setItem('pgrb_last_network_id', this.selectedNetworkId); } catch (e) { }
                 this.loadRoadNetworkRange(this.selectedNetworkId);
             }
         }
 
-        setLevelFilter(lvl) {
+        // 级别切换：镜像先走，随后清空路线与重建下拉
+        setLevel(lvl) {
             this.selectedLevelFilter = lvl;
-            $('.level-radio-item').each(function () {
-                const val = $(this).find('input').val();
-                if (val === lvl) {
-                    $(this).addClass('active').find('input').prop('checked', true);
-                } else {
-                    $(this).removeClass('active');
-                }
-            });
+            this.setNetwork({ level: lvl });
+        }
+
+        setLevelFilter(lvl) {
+            this.setLevel(lvl);
             this.currentRouteCoords = null;
             this.currentRouteData = null;
             this.currentDashGeojson = null;
@@ -1301,6 +1223,21 @@
             }
             this.resetRoute();
             this.updateNetworkDropdown();
+        }
+
+        // 下拉选路网（Vue change 事件入口）
+        selectNetwork(networkId) {
+            this.selectedNetworkId = networkId || '';
+            try { localStorage.setItem('pgrb_last_network_id', this.selectedNetworkId); } catch (e) { }
+            this.currentRouteCoords = null;
+            this.currentRouteData = null;
+            this.currentDashGeojson = null;
+            if (this.rollingDashLayer) {
+                this.rollingDashLayer.clear();
+            }
+            this.resetRoute();
+            this.loadRoadNetworkRange(this.selectedNetworkId);
+            this.setNetwork({ selectedId: this.selectedNetworkId });
         }
 
         async loadRoadNetworkRange(networkId) {
@@ -1503,6 +1440,12 @@
             this.updateRouteVisibility();
         }
 
+        // 路网级别与下拉选项
+        setNetwork(patch) {
+            Object.assign(this.networkUi, patch);
+            this._emitUi();
+        }
+
         getUiSnapshot() {
             return {
                 paradigm: this.currentParadigm,
@@ -1519,7 +1462,10 @@
                 nav: Object.assign({}, this.navDrawer, {
                     cards: this.navDrawer.cards.map((card) => Object.assign({}, card))
                 }),
-                anim: Object.assign({}, this.animBar)
+                anim: Object.assign({}, this.animBar),
+                network: Object.assign({}, this.networkUi, {
+                    options: this.networkUi.options.map((opt) => Object.assign({}, opt))
+                })
             };
         }
 
@@ -2905,10 +2851,7 @@
                     $msg.css('color', '#10b981').text(res.data ? res.data.msg : '路网相交构建成功！');
                     setTimeout(() => {
                         $('#xzqModal').hide();
-                        this.selectedLevelFilter = this.currentXzqLevel;
-                        $(`.level-radio-item input[name="levelFilter"][value="${this.currentXzqLevel}"]`).prop('checked', true);
-                        $(`.level-radio-item`).removeClass('active');
-                        $(`.level-radio-item input[name="levelFilter"][value="${this.currentXzqLevel}"]`).closest('.level-radio-item').addClass('active');
+                        this.setLevel(this.currentXzqLevel);
                         this.fetchRoadNetworks(netId);
                     }, 1500);
                 } else {
@@ -3109,10 +3052,7 @@
 
                 setTimeout(() => {
                     $('#uploadModal').hide();
-                    this.selectedLevelFilter = 'shp';
-                    $('.level-radio-item input[name="levelFilter"][value="shp"]').prop('checked', true);
-                    $('.level-radio-item').removeClass('active');
-                    $('#levelItemShp').addClass('active');
+                    this.setLevel('shp');
                     this.fetchRoadNetworks(netId);
                 }, 1200);
             } catch (err) {
