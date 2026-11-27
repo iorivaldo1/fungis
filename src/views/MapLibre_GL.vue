@@ -408,22 +408,22 @@
       <div class="fungis-panel-body">
         <div class="fungis-form-row">
           <span class="fungis-form-label">坐标系:</span>
-          <select id="locateCrsSelect" class="fungis-select">
+          <select id="locateCrsSelect" v-model="locateForm.crs" class="fungis-select">
             <option value="WGS84" selected>WGS84 (经纬度)</option>
             <option value="BD09">BD09 (百度坐标)</option>
             <option value="CGCS2000">CGCS2000 投影</option>
           </select>
         </div>
-        <div class="fungis-form-row" id="rowLocateFormat">
+        <div class="fungis-form-row" id="rowLocateFormat" v-show="locateView.showFormat">
           <span class="fungis-form-label">格 式:</span>
-          <select id="locateFormatSelect" class="fungis-select">
+          <select id="locateFormatSelect" v-model="locateForm.format" class="fungis-select">
             <option value="degree" selected>度 (DD)</option>
             <option value="dms">度分秒 (DMS)</option>
           </select>
         </div>
-        <div class="fungis-form-row" id="rowLocateZone" style="display: none;">
+        <div class="fungis-form-row" id="rowLocateZone" v-show="locateView.showZone">
           <span class="fungis-form-label">分带号:</span>
-          <select id="locateZoneSelect" class="fungis-select">
+          <select id="locateZoneSelect" v-model="locateForm.zone" class="fungis-select">
             <option value="25">25带 (中央经线 75°)</option>
             <option value="26">26带 (中央经线 78°)</option>
             <option value="27">27带 (中央经线 81°)</option>
@@ -447,36 +447,36 @@
             <option value="45">45带 (中央经线 135°)</option>
           </select>
         </div>
-        <div id="rowLocateDecimal" style="display: flex; flex-direction: column; gap: 8px;">
+        <div id="rowLocateDecimal" v-show="locateView.showDecimal" style="display: flex; flex-direction: column; gap: 8px;">
           <div class="fungis-form-row">
-            <span class="fungis-form-label" id="lblCoordX">经度:</span>
-            <input type="number" step="any" id="locateCoordX" class="fungis-input" placeholder="输入经度或 X 坐标">
+            <span class="fungis-form-label" id="lblCoordX">{{ locateView.labelX }}</span>
+            <input type="number" step="any" id="locateCoordX" v-model="locateForm.x" class="fungis-input" placeholder="输入经度或 X 坐标">
           </div>
           <div class="fungis-form-row">
-            <span class="fungis-form-label" id="lblCoordY">纬度:</span>
-            <input type="number" step="any" id="locateCoordY" class="fungis-input" placeholder="输入纬度或 Y 坐标">
+            <span class="fungis-form-label" id="lblCoordY">{{ locateView.labelY }}</span>
+            <input type="number" step="any" id="locateCoordY" v-model="locateForm.y" class="fungis-input" placeholder="输入纬度或 Y 坐标">
           </div>
         </div>
-        <div id="rowLocateDmsX" class="fungis-form-row" style="display: none;">
+        <div id="rowLocateDmsX" class="fungis-form-row" v-show="locateView.showDms">
           <span class="fungis-form-label">经度:</span>
           <div class="fungis-dms-row">
-            <input type="number" id="dmsXdeg" class="fungis-dms-input" placeholder="度">°
-            <input type="number" id="dmsXmin" class="fungis-dms-input" placeholder="分">'
-            <input type="number" step="0.01" id="dmsXsec" class="fungis-dms-input" placeholder="秒">"
+            <input type="number" id="dmsXdeg" v-model="locateForm.dmsXdeg" class="fungis-dms-input" placeholder="度">°
+            <input type="number" id="dmsXmin" v-model="locateForm.dmsXmin" class="fungis-dms-input" placeholder="分">'
+            <input type="number" step="0.01" id="dmsXsec" v-model="locateForm.dmsXsec" class="fungis-dms-input" placeholder="秒">"
           </div>
         </div>
-        <div id="rowLocateDmsY" class="fungis-form-row" style="display: none;">
+        <div id="rowLocateDmsY" class="fungis-form-row" v-show="locateView.showDms">
           <span class="fungis-form-label">纬度:</span>
           <div class="fungis-dms-row">
-            <input type="number" id="dmsYdeg" class="fungis-dms-input" placeholder="度">°
-            <input type="number" id="dmsYmin" class="fungis-dms-input" placeholder="分">'
-            <input type="number" step="0.01" id="dmsYsec" class="fungis-dms-input" placeholder="秒">"
+            <input type="number" id="dmsYdeg" v-model="locateForm.dmsYdeg" class="fungis-dms-input" placeholder="度">°
+            <input type="number" id="dmsYmin" v-model="locateForm.dmsYmin" class="fungis-dms-input" placeholder="分">'
+            <input type="number" step="0.01" id="dmsYsec" v-model="locateForm.dmsYsec" class="fungis-dms-input" placeholder="秒">"
           </div>
         </div>
       </div>
       <div class="fungis-panel-footer">
-        <button type="button" id="btnClearLocateForm" class="fungis-btn-secondary">清空</button>
-        <button type="button" id="btnDoLocate" class="fungis-btn-primary">开始定位</button>
+        <button type="button" id="btnClearLocateForm" class="fungis-btn-secondary" @click="clearLocateForm">清空</button>
+        <button type="button" id="btnDoLocate" class="fungis-btn-primary" @click="doLocate">开始定位</button>
       </div>
     </div>
 
@@ -505,15 +505,32 @@
               </tr>
             </thead>
             <tbody id="locationTableBody">
-              <tr>
+              <tr v-if="locationList.length === 0">
                 <td colspan="3" style="text-align:center;color:#64748b;padding:16px;">暂无定位点数据</td>
+              </tr>
+              <tr v-for="item in locationList" :key="item.id">
+                <td><span style="color:#38bdf8;font-weight:600;">#{{ item.id }}</span></td>
+                <td><div style="font-family:monospace;font-size:11px;">{{ item.lng.toFixed(5) }}, {{ item.lat.toFixed(5) }}</div></td>
+                <td class="col-actions">
+                  <button type="button" class="table-action-icon-btn" :title="item.visible ? '隐藏' : '显示'"
+                    @click.stop="toggleLocationVisible(item)">
+                    <svg v-if="item.visible" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                  </button>
+                  <button type="button" class="table-action-icon-btn" title="居中定位" @click.stop="focusLocation(item)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                  </button>
+                  <button type="button" class="table-action-icon-btn btn-del" title="删除" @click.stop="removeLocation(item)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
       <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllLocations" class="fungis-btn-danger">清空所有标记</button>
+        <button type="button" id="btnClearAllLocations" class="fungis-btn-danger" @click="clearAllLocations">清空所有标记</button>
       </div>
     </div>
 
@@ -675,7 +692,7 @@
               d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18">
             </path>
           </svg>
-          <span id="btnLocTableBadge" class="btn-badge-count" style="display: none;">0</span>
+          <span id="btnLocTableBadge" v-show="locationList.length" class="btn-badge-count">{{ locationList.length }}</span>
         </button>
 
         <!-- SHP 矢量导入 -->
@@ -720,7 +737,8 @@
         </button>
 
         <!-- 当前设备定位 -->
-        <button type="button" id="btnCurrentLoc" class="btn-circle-tool" title="定位到当前设备位置">
+        <button type="button" id="btnCurrentLoc" class="btn-circle-tool" :class="{ active: currentLocating }"
+          title="定位到当前设备位置" @click.stop="locateCurrent">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
@@ -957,6 +975,9 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { getLocalMaxZoom, getLocalMaxZoomSync } from '@/utils/mapConfig.js'
 import { useFungisPanels } from '@/composables/maplibre/useFungisPanels.js'
 import { useClickInfo } from '@/composables/maplibre/useClickInfo.js'
+import { useLocateForm } from '@/composables/maplibre/useLocateForm.js'
+import { useLocationTable } from '@/composables/maplibre/useLocationTable.js'
+import { useCurrentLocation } from '@/composables/maplibre/useCurrentLocation.js'
 
 const mapContainerRef = ref(null)
 let mapInstance = null
@@ -981,6 +1002,27 @@ const {
   getMap: () => mapInstance,
   onPicked: () => openPanel('#panelClickInfo')
 })
+
+// 坐标定位表单与定位台账：表单行显隐、记录列表、marker 挂摘都由状态派生
+const {
+  records: locationList,
+  add: addLocation,
+  toggleVisible: toggleLocationVisible,
+  focus: focusLocation,
+  remove: removeLocation,
+  clearAll: clearAllLocations
+} = useLocationTable({ getMap: () => mapInstance })
+const {
+  form: locateForm,
+  view: locateView,
+  doLocate,
+  clearForm: clearLocateForm
+} = useLocateForm({ onLocate: addLocation })
+const {
+  locating: currentLocating,
+  locate: locateCurrent,
+  dispose: disposeCurrentLocation
+} = useCurrentLocation({ getMap: () => mapInstance })
 
 // 量算进行中优先退出量算，否则收起当前面板（原为脚本内部 document keydown 处理）
 function onGlobalKeydown(e) {
@@ -1397,6 +1439,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
+  disposeCurrentLocation()
   if (resizeRaf) {
     cancelAnimationFrame(resizeRaf)
     resizeRaf = null

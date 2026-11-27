@@ -1,8 +1,9 @@
 /**
  * fungis_maplibre_tools.js
  * fungis 核心功能移植套件 (针对 MapLibre GL JS 引擎)
- * 包含：多系定位、定位结果管理、SHP图层、JSON图层、空间量算、照片EXIF定位、设备当前定位
- * 注：底部面板互斥与「点击查询」已迁至 src/composables/maplibre/（Vue 状态驱动）
+ * 包含：SHP图层、JSON图层、空间量算、照片EXIF定位
+ * 注：面板互斥、「点击查询」、多系坐标定位、定位结果台账与设备当前定位均已迁至
+ *     src/composables/maplibre/（Vue 状态驱动），本文件只剩图层与量算
  */
 
 (function () {
@@ -11,19 +12,15 @@
     window.FungisMapLibreTools = {
         map: null,
 
-        // 1. 定位点集合
-        locationList: [],
-        locationIdCounter: 1,
-
-        // 2. SHP 图层集合
+        // 1. SHP 图层集合
         shpLayers: {},
         shpIdCounter: 1,
 
-        // 3. JSON 图层集合
+        // 2. JSON 图层集合
         jsonLayers: {},
         jsonIdCounter: 1,
 
-        // 4. 空间量算状态
+        // 3. 空间量算状态
         measure: {
             activeTool: null, // 'distance' | 'area' | null
             points: [],
@@ -31,242 +28,21 @@
             activeRubberPoint: null
         },
 
-        // 5. 照片点集合
+        // 4. 照片点集合
         photoList: [],
         photoMarkers: [],
-
-        // 6. 当前设备定位 Marker
-        userLocationMarker: null,
 
         // 初始化入口
         init: function (mapInstance) {
             this.map = mapInstance;
-            this.initLocate();
-            this.initLocationTable();
             this.initShpPanel();
             this.initJsonPanel();
             this.initMeasure();
             this.initPhotoUpload();
-            this.initCurrentLoc();
         },
 
         // =========================================================================
-        // 1. 坐标精准定位模块
-        // =========================================================================
-        initLocate: function () {
-            const self = this;
-            const $selCrs = $('#locateCrsSelect');
-            const $selFormat = $('#locateFormatSelect');
-            const $rowFormat = $('#rowLocateFormat');
-            const $rowZone = $('#rowLocateZone');
-            const $rowDecimal = $('#rowLocateDecimal');
-            const $rowDmsX = $('#rowLocateDmsX');
-            const $rowDmsY = $('#rowLocateDmsY');
-
-            // 联动表单项显示
-            function updateLocateFormView() {
-                const crs = $selCrs.val();
-                const format = $selFormat.val();
-
-                if (crs === 'WGS84') {
-                    $rowFormat.show();
-                    $rowZone.hide();
-                    if (format === 'dms') {
-                        $rowDecimal.hide();
-                        $rowDmsX.show();
-                        $rowDmsY.show();
-                    } else {
-                        $rowDecimal.show();
-                        $rowDmsX.hide();
-                        $rowDmsY.hide();
-                    }
-                } else if (crs === 'CGCS2000') {
-                    $rowFormat.hide();
-                    $rowZone.show();
-                    $rowDecimal.show();
-                    $rowDmsX.hide();
-                    $rowDmsY.hide();
-                    $('#lblCoordX').text('X (东向):');
-                    $('#lblCoordY').text('Y (北向):');
-                } else {
-                    $rowFormat.hide();
-                    $rowZone.hide();
-                    $rowDecimal.show();
-                    $rowDmsX.hide();
-                    $rowDmsY.hide();
-                    $('#lblCoordX').text('经度:');
-                    $('#lblCoordY').text('纬度:');
-                }
-            }
-
-            $selCrs.on('change', updateLocateFormView);
-            $selFormat.on('change', updateLocateFormView);
-            updateLocateFormView();
-
-            // 执行定位按钮
-            $('#btnDoLocate').on('click', function () {
-                const crs = $selCrs.val();
-                let x, y;
-
-                if (crs === 'WGS84' && $selFormat.val() === 'dms') {
-                    const parseDMS = function (deg, min, sec) {
-                        const d = parseFloat(deg || 0);
-                        const m = Math.abs(parseFloat(min || 0));
-                        const s = Math.abs(parseFloat(sec || 0));
-                        const sign = (d < 0 || Object.is(d, -0)) ? -1 : 1;
-                        return sign * (Math.abs(d) + m / 60 + s / 3600);
-                    };
-                    x = parseDMS($('#dmsXdeg').val(), $('#dmsXmin').val(), $('#dmsXsec').val());
-                    y = parseDMS($('#dmsYdeg').val(), $('#dmsYmin').val(), $('#dmsYsec').val());
-                } else {
-                    x = parseFloat($('#locateCoordX').val());
-                    y = parseFloat($('#locateCoordY').val());
-                }
-
-                if (isNaN(x) || isNaN(y)) {
-                    alert('请输入有效的坐标数值');
-                    return;
-                }
-
-                let lng, lat;
-                if (crs === 'WGS84') {
-                    lng = x;
-                    lat = y;
-                } else if (crs === 'BD09') {
-                    if (typeof window.bd09ToWgs84 === 'function') {
-                        const w = window.bd09ToWgs84(x, y);
-                        lng = w[0];
-                        lat = w[1];
-                    }
-                } else if (crs === 'CGCS2000') {
-                    const zone = parseInt($('#locateZoneSelect').val(), 10);
-                    const centralMeridian = zone * 3;
-                    const cgcs2000Str = '+proj=tmerc +lat_0=0 +lon_0=' + centralMeridian + ' +k=1 +x_0=500000 +y_0=0 +ellps=GRS80 +units=m +no_defs';
-                    let actualX = x;
-                    if (x > 10000000) {
-                        actualX = x % 1000000;
-                    }
-                    try {
-                        const [wLng, wLat] = proj4(cgcs2000Str, 'EPSG:4326', [actualX, y]);
-                        lng = wLng;
-                        lat = wLat;
-                    } catch (e) {
-                        alert('CGCS2000 坐标转换失败，请检查输入数值');
-                        return;
-                    }
-                }
-
-                if (lng < -180 || lng > 180 || lat < -90 || lat > 90) {
-                    alert('计算所得经纬度超出全球范围');
-                    return;
-                }
-
-                const currentId = self.locationIdCounter++;
-                const markerEl = document.createElement('div');
-                markerEl.className = 'mlgl-locate-marker';
-                markerEl.innerHTML = '<div class="mlgl-locate-dot"></div><div class="mlgl-locate-label"><span style="color:#38bdf8;font-weight:bold;">ID: ' + currentId + '</span> (' + x.toFixed(2) + ', ' + y.toFixed(2) + ')</div>';
-
-                const marker = new maplibregl.Marker({ element: markerEl })
-                    .setLngLat([lng, lat])
-                    .addTo(self.map);
-
-                const record = {
-                    id: currentId,
-                    lng: lng,
-                    lat: lat,
-                    rawX: x,
-                    rawY: y,
-                    crs: crs,
-                    visible: true,
-                    marker: marker
-                };
-
-                self.locationList.push(record);
-                self.map.flyTo({ center: [lng, lat], zoom: 15 });
-                self.renderLocationTable();
-            });
-
-            // 清除表单输入
-            $('#btnClearLocateForm').on('click', function () {
-                $('#locateCoordX, #locateCoordY, #dmsXdeg, #dmsXmin, #dmsXsec, #dmsYdeg, #dmsYmin, #dmsYsec').val('');
-            });
-        },
-
-        // =========================================================================
-        // 2. 定位结果管理列表模块
-        // =========================================================================
-        initLocationTable: function () {
-            const self = this;
-            $('#btnClearAllLocations').on('click', function () {
-                self.locationList.forEach(function (item) {
-                    if (item.marker) item.marker.remove();
-                });
-                self.locationList = [];
-                self.renderLocationTable();
-            });
-        },
-
-        renderLocationTable: function () {
-            const self = this;
-            const $tbody = $('#locationTableBody');
-            const $countBadge = $('#btnLocTableBadge');
-            $tbody.empty();
-
-            if (self.locationList.length === 0) {
-                $countBadge.hide().text('0');
-                $tbody.append('<tr><td colspan="3" style="text-align:center;color:#64748b;padding:16px;">暂无定位点数据</td></tr>');
-                return;
-            }
-
-            $countBadge.show().text(self.locationList.length);
-
-            self.locationList.forEach(function (item) {
-                const tr = $('<tr></tr>');
-                tr.append('<td><span style="color:#38bdf8;font-weight:600;">#' + item.id + '</span></td>');
-                tr.append('<td><div style="font-family:monospace;font-size:11px;">' + item.lng.toFixed(5) + ', ' + item.lat.toFixed(5) + '</div></td>');
-
-                const actionsTd = $('<td class="col-actions"></td>');
-                
-                // 显隐按钮
-                const btnVis = $('<button type="button" class="table-action-icon-btn" title="' + (item.visible ? '隐藏' : '显示') + '"></button>');
-                btnVis.html(item.visible ? 
-                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>' : 
-                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>');
-                btnVis.on('click', function (e) {
-                    e.stopPropagation();
-                    item.visible = !item.visible;
-                    if (item.visible) {
-                        item.marker.addTo(self.map);
-                    } else {
-                        item.marker.remove();
-                    }
-                    self.renderLocationTable();
-                });
-
-                // 聚焦定位按钮
-                const btnFocus = $('<button type="button" class="table-action-icon-btn" title="居中定位"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></button>');
-                btnFocus.on('click', function (e) {
-                    e.stopPropagation();
-                    self.map.flyTo({ center: [item.lng, item.lat], zoom: 15 });
-                });
-
-                // 删除按钮
-                const btnDel = $('<button type="button" class="table-action-icon-btn btn-del" title="删除"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>');
-                btnDel.on('click', function (e) {
-                    e.stopPropagation();
-                    if (item.marker) item.marker.remove();
-                    self.locationList = self.locationList.filter(function (i) { return i.id !== item.id; });
-                    self.renderLocationTable();
-                });
-
-                actionsTd.append(btnVis).append(btnFocus).append(btnDel);
-                tr.append(actionsTd);
-                $tbody.append(tr);
-            });
-        },
-
-        // =========================================================================
-        // 3. SHP 矢量图层模块
+        // 1. SHP 矢量图层模块
         // =========================================================================
         initShpPanel: function () {
             const self = this;
@@ -378,7 +154,7 @@
         },
 
         // =========================================================================
-        // 4. JSON / GeoJSON 矢量图层模块
+        // 2. JSON / GeoJSON 矢量图层模块
         // =========================================================================
         initJsonPanel: function () {
             const self = this;
@@ -664,7 +440,7 @@
         },
 
         // =========================================================================
-        // 5. 空间几何量算模块 (测距 / 测面)
+        // 3. 空间几何量算模块 (测距 / 测面)
         // =========================================================================
         initMeasure: function () {
             const self = this;
@@ -875,7 +651,7 @@
         },
 
         // =========================================================================
-        // 6. 照片 GPS 上传与空间定位模块
+        // 4. 照片 GPS 上传与空间定位模块
         // =========================================================================
         initPhotoUpload: function () {
             const self = this;
@@ -958,50 +734,5 @@
                 }
             });
         },
-
-        // =========================================================================
-        // 7. 浏览器实时设备定位模块
-        // =========================================================================
-        initCurrentLoc: function () {
-            const self = this;
-            const $btn = $('#btnCurrentLoc');
-
-            $btn.on('click', function () {
-                if (!navigator.geolocation) {
-                    alert('您的浏览器不支持 Geolocation 地理定位功能');
-                    return;
-                }
-
-                $btn.addClass('active');
-                navigator.geolocation.getCurrentPosition(function (position) {
-                    $btn.removeClass('active');
-                    const wgsLng = position.coords.longitude;
-                    const wgsLat = position.coords.latitude;
-
-                    if (!self.userLocationMarker) {
-                        const el = document.createElement('div');
-                        el.className = 'mlgl-user-location-marker';
-                        el.innerHTML = '<div class="mlgl-user-location-pulse"></div><div class="mlgl-user-location-dot"></div>';
-                        self.userLocationMarker = new maplibregl.Marker({ element: el })
-                            .setLngLat([wgsLng, wgsLat])
-                            .addTo(self.map);
-                    } else {
-                        self.userLocationMarker.setLngLat([wgsLng, wgsLat]);
-                    }
-
-                    self.map.flyTo({
-                        center: [wgsLng, wgsLat],
-                        zoom: 16,
-                        speed: 1.4
-                    });
-                }, function (err) {
-                    $btn.removeClass('active');
-                    alert('获取当前设备位置失败: ' + err.message);
-                }, {
-                    enableHighAccuracy: true,
-                    timeout: 8000
-                });
-            });
-        }
     };
 })();
