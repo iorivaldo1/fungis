@@ -1,0 +1,949 @@
+/**
+ * 临时回归：fungis 底部工具面板去 jQuery 第一刀
+ * 覆盖：面板互斥/收起/关闭按钮/Esc、点击拾取三系坐标、量算 Esc 优先、定位表单联动
+ * 运行：node scripts/.tmp_jq_regress.cjs
+ */
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const http = require('node:http')
+const { spawn } = require('node:child_process')
+
+const PORT = 9334
+const PAGE_URL = 'http://localhost:3010/maplibre-gl'
+const OUT_DIR = path.join(os.tmpdir(), 'fungis-jq-regress')
+fs.mkdirSync(OUT_DIR, { recursive: true })
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+function findChrome() {
+  const candidates = [
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+  ].filter(Boolean)
+  return candidates.find((p) => fs.existsSync(p))
+}
+
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = ''
+      res.on('data', (c) => { body += c })
+      res.on('end', () => {
+        try { resolve(JSON.parse(body)) } catch (e) { reject(e) }
+      })
+    }).on('error', reject)
+  })
+}
+
+async function connect(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl)
+    const client = { ws, id: 0, pending: new Map(), events: [] }
+    ws.addEventListener('open', () => resolve(client))
+    ws.addEventListener('error', () => reject(new Error('ws connect failed')))
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data)
+      if (msg.id && client.pending.has(msg.id)) {
+        const p = client.pending.get(msg.id)
+        client.pending.delete(msg.id)
+        msg.error ? p.reject(new Error(JSON.stringify(msg.error))) : p.resolve(msg.result)
+      } else if (msg.method) {
+        client.events.push(msg)
+      }
+    })
+  })
+}
+
+function send(client, method, params = {}) {
+  const id = ++client.id
+  return new Promise((resolve, reject) => {
+    client.pending.set(id, { resolve, reject })
+    client.ws.send(JSON.stringify({ id, method, params }))
+  })
+}
+
+async function evalJs(client, expression) {
+  const r = await send(client, 'Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (r.exceptionDetails) {
+    throw new Error('eval: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text || ''))
+  }
+  return r.result.value
+}
+
+async function waitFor(client, expression, timeout = 6000) {
+  const start = Date.now()
+  let last = null
+  while (Date.now() - start < timeout) {
+    try {
+      last = await evalJs(client, expression)
+      if (last) return last
+    } catch (e) {
+      last = e.message
+    }
+    await sleep(200)
+  }
+  throw new Error('waitFor timeout: ' + expression + ' | last=' + JSON.stringify(last))
+}
+
+async function clickAt(client, x, y) {
+  await send(client, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 })
+  await send(client, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, buttons: 1 })
+  await send(client, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, buttons: 0 })
+}
+
+async function pressEscape(client) {
+  const base = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }
+  await send(client, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base })
+  await send(client, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+}
+
+async function shot(client, name) {
+  const r = await send(client, 'Page.captureScreenshot', { format: 'png' })
+  const file = path.join(OUT_DIR, name)
+  fs.writeFileSync(file, Buffer.from(r.data, 'base64'))
+  return file
+}
+
+const results = []
+function record(id, ok, detail) {
+  results.push({ id, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${id} ${detail || ''}`)
+}
+
+async function main() {
+  const chromeExe = findChrome()
+  if (!chromeExe) throw new Error('未找到 Chrome')
+
+  const child = spawn(chromeExe, [
+    '--headless=new',
+    `--remote-debugging-port=${PORT}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-gpu',
+    '--enable-unsafe-swiftshader',
+    '--window-size=1280,900',
+    `--user-data-dir=${path.join(OUT_DIR, 'profile-' + Date.now())}`,
+    'about:blank'
+  ], { stdio: 'ignore' })
+
+  let wsUrl = null
+  for (let i = 0; i < 40 && !wsUrl; i++) {
+    await sleep(300)
+    try {
+      const list = await getJson(`http://127.0.0.1:${PORT}/json/list`)
+      const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+      if (page) wsUrl = page.webSocketDebuggerUrl
+    } catch (e) { /* 端口尚未就绪 */ }
+  }
+  if (!wsUrl) throw new Error('无法连接 CDP')
+
+  const client = await connect(wsUrl)
+  await send(client, 'Runtime.enable')
+  await send(client, 'Page.enable')
+  try { await send(client, 'Page.bringToFront') } catch (e) { /* noop */ }
+  // 导航前注入：记录 window 上注册的 keydown 监听，用于区分「未注册」与「未生效」
+  await send(client, 'Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.__kd = []; window.__kdr = []; (function () {
+      var origAdd = window.addEventListener
+      var origRemove = window.removeEventListener
+      window.addEventListener = function (type, fn, opts) {
+        if (type === 'keydown') { window.__kd.push(String(fn).slice(0, 90)) }
+        return origAdd.call(window, type, fn, opts)
+      }
+      window.removeEventListener = function (type, fn, opts) {
+        if (type === 'keydown') { window.__kdr.push(String(fn).slice(0, 90)) }
+        return origRemove.call(window, type, fn, opts)
+      }
+    })()`
+  })
+  // 当前定位回归需要地理权限与固定坐标（headless 默认拒绝）
+  try {
+    await send(client, 'Browser.grantPermissions', { origin: 'http://localhost:3010', permissions: ['geolocation'] })
+    await send(client, 'Emulation.setGeolocationOverride', { latitude: 30.05, longitude: 104.06, accuracy: 8 })
+  } catch (e) {
+    console.log('geo override failed: ' + e.message)
+  }
+  await send(client, 'Page.navigate', { url: PAGE_URL })
+
+  try {
+    // A1 页面与脚本就绪（等地图实例、WmtsRoadManager.init 与 window keydown 注册全部完成）
+    await waitFor(client, `!!document.querySelector('.maplibregl-canvas')`, 25000)
+    await waitFor(client, `!!(window.WmtsRoadManager && window.WmtsRoadManager.map) && window.__kd.length > 0`, 25000)
+    const btnCount = await evalJs(client, `document.querySelectorAll('.fungis-btn-group .btn-circle-tool').length`)
+    const panelCount = await evalJs(client, `document.querySelectorAll('.fungis-popup-panel').length`)
+    record('A1', btnCount === 8 && panelCount === 6, `buttons=${btnCount} panels=${panelCount}`)
+
+    if (process.argv.includes('--geo')) {
+      const geo = await evalJs(client, `(async () => {
+        const perm = await navigator.permissions.query({ name: 'geolocation' }).then((p) => p.state).catch((e) => 'ERR ' + e.message)
+        const direct = await new Promise((resolve) => {
+          const t = setTimeout(() => resolve('TIMEOUT'), 6000)
+          navigator.geolocation.getCurrentPosition(
+            (p) => { clearTimeout(t); resolve('OK ' + p.coords.longitude + ',' + p.coords.latitude) },
+            (e) => { clearTimeout(t); resolve('ERR code=' + e.code + ' ' + e.message) },
+            { enableHighAccuracy: true, timeout: 4000 }
+          )
+        })
+        return { perm, direct, hasGeo: typeof navigator.geolocation, origin: location.origin, secure: window.isSecureContext }
+      })()`)
+      console.log('GEO ' + JSON.stringify(geo))
+      const clickProbe = await evalJs(client, `(async () => {
+        const btn = document.getElementById('btnCurrentLoc')
+        const st = (btn.__vueParentComponent && btn.__vueParentComponent.setupState) || null
+        const before = btn.className
+        btn.click()
+        await new Promise((r) => setTimeout(r, 200))
+        const during = btn.className
+        await new Promise((r) => setTimeout(r, 1800))
+        return {
+          before, during, after: btn.className,
+          locFn: st ? typeof st.locateCurrent : 'NO_STATE',
+          locating: st ? st.currentLocating : 'NO_STATE',
+          hasMap: !!(window.WmtsRoadManager && window.WmtsRoadManager.map),
+          marker: !!document.querySelector('.mlgl-user-location-marker'),
+          keys: st ? Object.keys(st).filter((k) => /locat|Locat/.test(k)) : []
+        }
+      })()`)
+      console.log('CLICK ' + JSON.stringify(clickProbe))
+      return
+    }
+
+    if (process.argv.includes('--diag')) {
+      await sleep(2500)
+      const evts = client.events
+        .filter((e) => e.method === 'Runtime.exceptionThrown' || (e.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(e.params.type)))
+        .map((e) => e.method + ' :: ' + (e.params.exceptionDetails?.exception?.description || (e.params.args || []).map((a) => a.value || a.description).join(' ')))
+      console.log('DIAG EVENTS:\n' + evts.slice(0, 20).join('\n---\n'))
+      console.log('DIAG toolsMap=' + await evalJs(client, `!!(window.WmtsRoadManager && window.WmtsRoadManager.map)`))
+      console.log('DIAG jquery=' + await evalJs(client, `typeof window.$`))
+      return
+    }
+
+    if (process.argv.includes('--probe')) {
+      const r = await evalJs(client, `(async () => {
+        document.getElementById('btnClickInfo').click()
+        await new Promise(r => setTimeout(r, 300))
+        const inlineAfterOpen = document.getElementById('panelClickInfo').style.display
+        const legacyBind = typeof window.FungisMapLibreTools
+        const legacyInit = typeof window.FungisMapLibreTools
+        let got = 0
+        let lastKey = null
+        const probe = (ev) => { got++; lastKey = ev.key }
+        window.addEventListener('keydown', probe)
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await new Promise(r => setTimeout(r, 400))
+        const afterEsc = getComputedStyle(document.getElementById('panelClickInfo')).display
+        window.removeEventListener('keydown', probe)
+        // 直接通过组件实例调用 setup 里的 closePanel / 读 activePanelId
+        const el = document.getElementById('panelClickInfo')
+        const comp = el.__vueParentComponent
+        const st = comp && comp.setupState ? comp.setupState : null
+        const setupPanelId = st ? st.activePanelId : 'NO_SETUP'
+        let afterSetupClose = 'NO_FN'
+        if (st && typeof st.closePanel === 'function') {
+          st.closePanel()
+          await new Promise(r => setTimeout(r, 300))
+          afterSetupClose = getComputedStyle(el).display + ' | state=' + JSON.stringify(st.activePanelId)
+        }
+        return { inlineAfterOpen, legacyBind, legacyInit, probeGot: got, lastKey, afterEsc, kd: window.__kd, kdr: window.__kdr, measureTip: document.getElementById('measureTipText').textContent.trim(), setupPanelId, afterSetupClose }
+      })()`)
+      console.log('PROBE ' + JSON.stringify(r))
+      const logs = client.events
+        .filter((e) => e.method === 'Runtime.consoleAPICalled')
+        .map((e) => e.params.type + ': ' + (e.params.args || []).map((a) => a.value ?? a.description).join(' '))
+      console.log('CONSOLE:\n' + logs.slice(-15).join('\n'))
+      return
+    }
+
+    // A2 初始全部收起
+    const hiddenAll = await evalJs(client, `Array.from(document.querySelectorAll('.fungis-popup-panel')).every(p => getComputedStyle(p).display === 'none')`)
+    record('A2', hiddenAll === true, `allHidden=${hiddenAll}`)
+
+    // A3 点击圆形按钮展开面板 + 按钮 active
+    await evalJs(client, `document.getElementById('btnClickInfo').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display !== 'none'`)
+    const activeCls = await evalJs(client, `document.getElementById('btnClickInfo').classList.contains('active')`)
+    record('A3', activeCls === true, `panelVisible + active=${activeCls}`)
+
+    // A4 互斥：点定位按钮 → 点击查询收起
+    await evalJs(client, `document.getElementById('btnLocate').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelLocate')).display !== 'none'`)
+    const mutual = await evalJs(client, `getComputedStyle(document.getElementById('panelClickInfo')).display === 'none'
+      && !document.getElementById('btnClickInfo').classList.contains('active')
+      && document.getElementById('btnLocate').classList.contains('active')`)
+    record('A4', mutual === true, `mutualExclusive=${mutual}`)
+
+    // A5 再次点击同一按钮收起
+    await evalJs(client, `document.getElementById('btnLocate').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelLocate')).display === 'none'`)
+    const collapsed = await evalJs(client, `!document.getElementById('btnLocate').classList.contains('active')`)
+    record('A5', collapsed === true, `collapsed=${collapsed}`)
+
+    // A6 面板内关闭按钮
+    await evalJs(client, `document.getElementById('btnShpPanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelShpPanel')).display !== 'none'`)
+    await evalJs(client, `document.querySelector('#panelShpPanel .fungis-panel-close').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelShpPanel')).display === 'none'`)
+    record('A6', true, 'close button works')
+
+    // A7 Esc 关闭面板
+    await evalJs(client, `document.getElementById('btnJsonPanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelJsonPanel')).display !== 'none'`)
+    await pressEscape(client)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelJsonPanel')).display === 'none'`)
+    record('A7', true, 'Esc closes panel')
+
+    // A8 量算：Esc 优先退出测量且面板保持展开
+    await evalJs(client, `document.getElementById('btnMeasurePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display !== 'none'`)
+    await evalJs(client, `document.getElementById('btnMeasureDistance').click()`)
+    await waitFor(client, `document.getElementById('measureTipText').textContent.includes('测距中')`)
+    await pressEscape(client)
+    await waitFor(client, `document.getElementById('measureTipText').textContent.includes('测量已完成')`)
+    const panelStillOpen = await evalJs(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display !== 'none'`)
+    record('A8', panelStillOpen === true, `measureStopped, panelKept=${panelStillOpen}`)
+
+    // A9 Esc 第二次才关面板
+    await pressEscape(client)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display === 'none'`)
+    record('A9', true, 'second Esc closes panel')
+
+    // A10 点击拾取：勾选后点地图 → 三系坐标更新 + 红点标记
+    await evalJs(client, `document.getElementById('btnClickInfo').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display !== 'none'`)
+    await evalJs(client, `document.getElementById('chkClickInfoActive').click()`)
+    await waitFor(client, `document.getElementById('chkClickInfoActive').checked === true`)
+    await clickAt(client, 640, 420)
+    const wgs = await waitFor(client, `(() => { const t = document.getElementById('valWgsLng').textContent.trim(); return t !== '--' ? t : '' })()`, 8000)
+    const detail = await evalJs(client, `({
+      wgsLat: document.getElementById('valWgsLat').textContent.trim(),
+      bdLng: document.getElementById('valBdLng').textContent.trim(),
+      zone: document.getElementById('valProjZone').textContent.trim(),
+      projX: document.getElementById('valProjX').textContent.trim(),
+      marker: !!document.querySelector('.mlgl-click-marker')
+    })`)
+    const pickOk = /^-?\d+\.\d+$/.test(wgs) && /^-?\d+\.\d+$/.test(detail.wgsLat) && detail.zone.includes('带') && /^\d+\.\d+$/.test(detail.projX) && detail.marker
+    record('A10', !!pickOk, `wgs=${wgs},${detail.wgsLat} bd=${detail.bdLng} zone=${detail.zone} projX=${detail.projX} marker=${detail.marker}`)
+
+    // A11 关闭面板后再次点击地图 → 自动展开（原 togglePanel 行为保留）
+    await pressEscape(client)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display === 'none'`)
+    await clickAt(client, 700, 460)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display !== 'none'`, 8000)
+    record('A11', true, 'map click auto-opens panel')
+
+    // A12 取消勾选 → 红点清除，且后续点击不再弹面板
+    await evalJs(client, `document.getElementById('chkClickInfoActive').click()`)
+    await waitFor(client, `!document.querySelector('.mlgl-click-marker')`)
+    await pressEscape(client)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display === 'none'`)
+    await clickAt(client, 760, 500)
+    await sleep(600)
+    const stayHidden = await evalJs(client, `getComputedStyle(document.getElementById('panelClickInfo')).display === 'none'`)
+    record('A12', stayHidden === true, `disabledPicking, panelStaysHidden=${stayHidden}`)
+
+    // A13 未迁移模块（坐标定位）表单联动仍正常
+    await evalJs(client, `document.getElementById('btnLocate').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelLocate')).display !== 'none'`)
+    await evalJs(client, `(() => { const s = document.getElementById('locateCrsSelect'); s.value = 'CGCS2000'; s.dispatchEvent(new Event('change')) })()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('rowLocateZone')).display !== 'none'`)
+    const locateOk = await evalJs(client, `getComputedStyle(document.getElementById('rowLocateFormat')).display === 'none'
+      && document.getElementById('lblCoordX').textContent.trim() === 'X (东向):'`)
+    record('A13', locateOk === true, `locateFormLinkage=${locateOk}`)
+    await evalJs(client, `document.getElementById('btnLocate').click()`)
+
+    // ============ B 组：坐标定位表单 / 定位台账 / 当前定位（刀 2 迁入 Vue）============
+    // alert 换成记录器避免原生对话框阻塞 CDP；记录行数只数首列以 # 开头的行（排除空态行）
+    await evalJs(client, `window.__alerts = []; window.__origAlert = window.alert; window.alert = (m) => window.__alerts.push(String(m)); window.__rowCount = () => Array.from(document.querySelectorAll('#locationTableBody tr')).filter((r) => r.cells[0].textContent.trim().startsWith('#')).length`)
+    const setVal = (id, v) => evalJs(client, `(() => { const el = document.getElementById('${id}'); el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })) })()`)
+    const cellText = (i, c) => evalJs(client, `(() => { const rows = Array.from(document.querySelectorAll('#locationTableBody tr')).filter((r) => r.cells[0].textContent.trim().startsWith('#')); const row = rows[${i}]; return row ? row.cells[${c}].textContent.trim() : '' })()`)
+
+    // B1 表单联动：CGCS2000 → 分带行显示、格式行隐藏、标签 X/Y；切回 WGS84 → 标签复位（原实现会残留 X/Y）
+    await evalJs(client, `document.getElementById('btnLocate').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelLocate')).display !== 'none'`)
+    await setVal('locateCrsSelect', 'CGCS2000')
+    await waitFor(client, `getComputedStyle(document.getElementById('rowLocateZone')).display !== 'none'`)
+    const b1a = await evalJs(client, `getComputedStyle(document.getElementById('rowLocateFormat')).display === 'none'
+      && document.getElementById('lblCoordX').textContent.trim() === 'X (东向):'
+      && document.getElementById('lblCoordY').textContent.trim() === 'Y (北向):'`)
+    await setVal('locateCrsSelect', 'WGS84')
+    await waitFor(client, `getComputedStyle(document.getElementById('rowLocateZone')).display === 'none'`)
+    const b1b = await evalJs(client, `document.getElementById('lblCoordX').textContent.trim() === '经度:'
+      && document.getElementById('lblCoordY').textContent.trim() === '纬度:'`)
+    record('B1', b1a === true && b1b === true, `crsRows=${b1a} labelReset=${b1b}`)
+
+    // B2 WGS84 度数定位 → 台账 1 行 / marker 1 个 / 徽标 1 / 地图飞行
+    await setVal('locateCoordX', '102.5542')
+    await setVal('locateCoordY', '35.1036')
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 1`)
+    const b2 = await evalJs(client, `({
+      text: (() => { const r = Array.from(document.querySelectorAll('#locationTableBody tr')).find((x) => x.cells[0].textContent.trim().startsWith('#')); return r ? r.cells[1].textContent.trim() : '' })(),
+      markers: document.querySelectorAll('.mlgl-locate-marker').length,
+      badge: document.getElementById('btnLocTableBadge').textContent.trim(),
+      badgeShown: getComputedStyle(document.getElementById('btnLocTableBadge')).display !== 'none'
+    })`)
+    record('B2', b2.text === '102.55420, 35.10360' && b2.markers === 1 && b2.badge === '1' && b2.badgeShown === true, `text=${b2.text} markers=${b2.markers} badge=${b2.badge}/${b2.badgeShown}`)
+
+    // B3 度分秒定位 → 102°33'15.12" = 102.55420
+    await setVal('locateFormatSelect', 'dms')
+    await waitFor(client, `getComputedStyle(document.getElementById('rowLocateDmsX')).display !== 'none'
+      && getComputedStyle(document.getElementById('rowLocateDecimal')).display === 'none'`)
+    await setVal('dmsXdeg', '102'); await setVal('dmsXmin', '33'); await setVal('dmsXsec', '15.12')
+    await setVal('dmsYdeg', '35'); await setVal('dmsYmin', '6'); await setVal('dmsYsec', '12.96')
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 2`)
+    const b3 = await cellText(1, 1)
+    record('B3', b3 === '102.55420, 35.10360', `dms=${b3}`)
+
+    // B4 BD09 定位 → 结果与页面 bd09ToWgs84 一致
+    await setVal('locateCrsSelect', 'BD09')
+    const bd = await evalJs(client, `(() => { const w = window.bd09ToWgs84(102.5542, 35.1036); return w[0].toFixed(5) + ', ' + w[1].toFixed(5) })()`)
+    await setVal('locateCoordX', '102.5542')
+    await setVal('locateCoordY', '35.1036')
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 3`)
+    const b4 = await cellText(2, 1)
+    record('B4', b4 === bd, `bd09=${b4} expect=${bd}`)
+
+    // B5 CGCS2000 带号前缀（34 + 550531.46）→ 反算回经纬度
+    await setVal('locateCrsSelect', 'CGCS2000')
+    const cg = await evalJs(client, `(() => {
+      const projStr = '+proj=tmerc +lat_0=0 +lon_0=102 +k=1 +x_0=500000 +y_0=0 +ellps=GRS80 +units=m +no_defs'
+      const p = window.proj4('EPSG:4326', projStr, [102.5542, 35.1036])
+      return { x: p[0].toFixed(2), y: p[1].toFixed(2) }
+    })()`)
+    await setVal('locateCoordX', '34' + cg.x)
+    await setVal('locateCoordY', cg.y)
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 4`)
+    const b5 = await cellText(3, 1)
+    record('B5', b5 === '102.55420, 35.10360', `x=34${cg.x} y=${cg.y} got=${b5}`)
+
+    // B6 台账显隐：隐藏 → marker 少一个且 title 变「显示」；再点 → 恢复
+    await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#1').querySelectorAll('.table-action-icon-btn')[0].click()`)
+    await waitFor(client, `document.querySelectorAll('.mlgl-locate-marker').length === 3`)
+    const b6a = await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#1').querySelector('.table-action-icon-btn').title`)
+    await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#1').querySelectorAll('.table-action-icon-btn')[0].click()`)
+    await waitFor(client, `document.querySelectorAll('.mlgl-locate-marker').length === 4`)
+    const b6b = await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#1').querySelector('.table-action-icon-btn').title`)
+    record('B6', b6a === '显示' && b6b === '隐藏', `hiddenTitle=${b6a} shownTitle=${b6b}`)
+
+    // B7 聚焦第 2 条 + 删除第 1 条 → 剩 3 行、marker 3 个、ID 不重排
+    await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#2').querySelectorAll('.table-action-icon-btn')[1].click()`)
+    await sleep(900)
+    const b7focus = await evalJs(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return Math.abs(c.lng - 102.5542) < 0.6 && Math.abs(c.lat - 35.1036) < 0.6 })()`)
+    await evalJs(client, `Array.from(document.querySelectorAll('#locationTableBody tr')).find((r) => r.cells[0].textContent.trim() === '#1').querySelectorAll('.table-action-icon-btn')[2].click()`)
+    await waitFor(client, `window.__rowCount() === 3`)
+    const b7 = await evalJs(client, `({ markers: document.querySelectorAll('.mlgl-locate-marker').length, ids: Array.from(document.querySelectorAll('#locationTableBody tr')).filter((r) => r.cells[0].textContent.trim().startsWith('#')).map((r) => r.cells[0].textContent.trim()) })`)
+    record('B7', b7focus === true && b7.markers === 3 && b7.ids[0] === '#2', `focus=${b7focus} markers=${b7.markers} ids=${JSON.stringify(b7.ids)}`)
+
+    // B8 清空表单
+    await evalJs(client, `document.getElementById('btnClearLocateForm').click()`)
+    const b8 = await evalJs(client, `['locateCoordX','locateCoordY','dmsXdeg','dmsXmin','dmsXsec','dmsYdeg','dmsYmin','dmsYsec'].every((id) => document.getElementById(id).value === '')`)
+    record('B8', b8 === true, `formCleared=${b8}`)
+
+    // B9 空输入 → 提示且不新增记录
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await sleep(400)
+    const b9 = await evalJs(client, `({ alerts: window.__alerts.slice(), rows: window.__rowCount() })`)
+    record('B9', b9.alerts[0] === '请输入有效的坐标数值' && b9.rows === 3, `alerts=${JSON.stringify(b9.alerts)} rows=${b9.rows}`)
+
+    // B10 清空所有标记 → 空态、marker 归零、徽标隐藏
+    await evalJs(client, `document.getElementById('btnClearAllLocations').click()`)
+    await waitFor(client, `document.querySelectorAll('.mlgl-locate-marker').length === 0`)
+    const b10 = await evalJs(client, `({ rows: window.__rowCount(), empty: document.getElementById('locationTableBody').textContent.includes('暂无定位点数据'), badgeShown: getComputedStyle(document.getElementById('btnLocTableBadge')).display !== 'none' })`)
+    record('B10', b10.rows === 0 && b10.empty === true && b10.badgeShown === false, JSON.stringify(b10))
+
+    // B11 当前设备定位（geolocation 已 mock 到 104.06, 30.05）
+    await evalJs(client, `document.getElementById('btnCurrentLoc').click()`)
+    let geoOk = false
+    let geoErr = ''
+    try {
+      await waitFor(client, `!!document.querySelector('.mlgl-user-location-marker')`, 12000)
+      // flyTo 有动画，要轮询到相机到位后再判定
+      await waitFor(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return Math.abs(c.lng - 104.06) < 1 && Math.abs(c.lat - 30.05) < 1 })()`, 12000)
+      geoOk = true
+    } catch (e) {
+      geoErr = await evalJs(client, `window.__alerts.slice(-1)[0] || ''`)
+    }
+    const geoCenter = await evalJs(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return c.lng.toFixed(3) + ',' + c.lat.toFixed(3) })()`)
+    record('B11', geoOk === true, `userMarker=${geoOk} center=${geoCenter} lastAlert=${geoErr}`)
+
+    // 恢复原生 alert，避免影响后续断言
+    await evalJs(client, `window.alert = window.__origAlert`)
+
+    // B12 截图留证：造 2 条记录后展开台账面板
+    await setVal('locateCrsSelect', 'WGS84')
+    await setVal('locateFormatSelect', 'degree')
+    await setVal('locateCoordX', '102.5542'); await setVal('locateCoordY', '35.1036')
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 1`)
+    await setVal('locateCoordX', '103.0011'); await setVal('locateCoordY', '35.5022')
+    await evalJs(client, `document.getElementById('btnDoLocate').click()`)
+    await waitFor(client, `window.__rowCount() === 2`)
+    await evalJs(client, `document.getElementById('btnLocationTable').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelLocationTable')).display !== 'none'`)
+    await sleep(500)
+    const fileTable = await shot(client, 'maplibre-locate-table.png')
+    record('B12', true, fileTable)
+
+    // ============ C 组：SHP / JSON 矢量图层（刀 3 迁入 Vue）============
+    await evalJs(client, `window.__alerts = []; window.alert = (m) => window.__alerts.push(String(m))`)
+
+    // C1 SHP 面板空态 + 拖拽态类名来回切换
+    await evalJs(client, `document.getElementById('btnShpPanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelShpPanel')).display !== 'none'`)
+    const c1empty = await evalJs(client, `document.getElementById('shpLayerList').textContent.includes('暂无加载图层')`)
+    await evalJs(client, `document.getElementById('shpDropBox').dispatchEvent(new Event('dragover', { bubbles: true }))`)
+    const c1on = await evalJs(client, `document.getElementById('shpDropBox').classList.contains('dragging')`)
+    await evalJs(client, `document.getElementById('shpDropBox').dispatchEvent(new Event('dragleave', { bubbles: true }))`)
+    const c1off = await evalJs(client, `document.getElementById('shpDropBox').classList.contains('dragging')`)
+    record('C1', c1empty === true && c1on === true && c1off === false, `empty=${c1empty} dragOn=${c1on} dragOff=${c1off}`)
+
+    // C2 SHP 面板注入非 shp 文件 → 提示且列表不变
+    await evalJs(client, `(() => {
+      const dt = new DataTransfer()
+      dt.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' }))
+      const input = document.getElementById('shpFileInput')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor(client, `window.__alerts.length > 0`)
+    const c2 = await evalJs(client, `({ alerts: window.__alerts.slice(), cards: document.querySelectorAll('#shpLayerList .layer-item-card').length, inputCleared: document.getElementById('shpFileInput').value === '' })`)
+    record('C2', c2.alerts[0] === '未检测到 .shp 或 .zip 压缩包文件' && c2.cards === 0 && c2.inputCleared === true, `alerts=${JSON.stringify(c2.alerts)} cards=${c2.cards} cleared=${c2.inputCleared}`)
+
+    // C3 JSON 面板注入 geojson → 卡片 1 张（名称/色点/3 按钮/标注下拉 2 字段）
+    await evalJs(client, `document.getElementById('btnJsonPanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelJsonPanel')).display !== 'none'`)
+    await evalJs(client, `(() => {
+      const gj = { type: 'FeatureCollection', features: [
+        { type: 'Feature', properties: { name: 'pt-a', code: 101 }, geometry: { type: 'Point', coordinates: [102.5, 35.1] } },
+        { type: 'Feature', properties: { name: 'pt-b', code: 102 }, geometry: { type: 'Point', coordinates: [102.6, 35.2] } },
+        { type: 'Feature', properties: { name: 'poly', code: 103 }, geometry: { type: 'Polygon', coordinates: [[[102.4, 35.0], [102.7, 35.0], [102.7, 35.3], [102.4, 35.3], [102.4, 35.0]]] } }
+      ] }
+      const dt = new DataTransfer()
+      dt.items.add(new File([JSON.stringify(gj)], 'demo.geojson', { type: 'application/json' }))
+      const input = document.getElementById('jsonFileInput')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor(client, `document.querySelectorAll('#jsonLayerList .layer-item-card').length === 1`)
+    const c3 = await evalJs(client, `(() => {
+      const card = document.querySelector('#jsonLayerList .layer-item-card')
+      const sel = card.querySelector('select')
+      return {
+        name: card.querySelector('.layer-card-left span:last-child').textContent.trim(),
+        dot: !!card.querySelector('.layer-color-dot'),
+        buttons: card.querySelectorAll('.table-action-icon-btn').length,
+        options: sel ? Array.from(sel.options).map((o) => o.value) : [],
+        empty: document.getElementById('jsonLayerList').textContent.includes('暂无加载图层')
+      }
+    })()`)
+    record('C3', c3.name === 'demo.geojson' && c3.dot === true && c3.buttons === 2
+      && JSON.stringify(c3.options) === JSON.stringify(['', 'name', 'code']) && c3.empty === false,
+      `name=${c3.name} dot=${c3.dot} buttons=${c3.buttons} options=${JSON.stringify(c3.options)}`)
+
+    // C4 地图上 source / fill / line / circle 均已注册，且视野飞到数据范围
+    const c4 = await evalJs(client, `(() => {
+      const m = window.WmtsRoadManager.map
+      return { src: !!m.getSource('src_json_1'), fill: !!m.getLayer('fill_json_1'), line: !!m.getLayer('line_json_1'), circle: !!m.getLayer('circle_json_1') }
+    })()`)
+    let c4fit = false
+    try {
+      await waitFor(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return Math.abs(c.lng - 102.55) < 0.5 && Math.abs(c.lat - 35.15) < 0.5 })()`, 8000)
+      c4fit = true
+    } catch (e) { c4fit = false }
+    record('C4', c4.src && c4.fill && c4.line && c4.circle && c4fit, `src=${c4.src} fill=${c4.fill} line=${c4.line} circle=${c4.circle} fit=${c4fit}`)
+
+    // C5 取消/恢复勾选 → 三层 visibility 同步（label 尚未创建，跳过不报错）
+    await evalJs(client, `document.querySelector('#jsonLayerList .layer-item-card input[type=checkbox]').click()`)
+    await waitFor(client, `window.WmtsRoadManager.map.getLayoutProperty('fill_json_1', 'visibility') === 'none'`)
+    const c5a = await evalJs(client, `(() => { const m = window.WmtsRoadManager.map; return ['fill_json_1','line_json_1','circle_json_1'].every((id) => m.getLayoutProperty(id, 'visibility') === 'none') })()`)
+    await evalJs(client, `document.querySelector('#jsonLayerList .layer-item-card input[type=checkbox]').click()`)
+    await waitFor(client, `window.WmtsRoadManager.map.getLayoutProperty('fill_json_1', 'visibility') === 'visible'`)
+    const c5b = await evalJs(client, `(() => { const m = window.WmtsRoadManager.map; return ['fill_json_1','line_json_1','circle_json_1'].every((id) => m.getLayoutProperty(id, 'visibility') === 'visible') })()`)
+    record('C5', c5a === true && c5b === true, `hidden=${c5a} shown=${c5b}`)
+
+    // C6 标注下拉选 name → label 图层创建，text-field 为 get name；选空 → 图层移除
+    await evalJs(client, `(() => { const s = document.querySelector('#jsonLayerList .layer-item-card select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await waitFor(client, `!!window.WmtsRoadManager.map.getLayer('label_json_1')`)
+    const c6field = await evalJs(client, `JSON.stringify(window.WmtsRoadManager.map.getLayoutProperty('label_json_1', 'text-field'))`)
+    await evalJs(client, `(() => { const s = document.querySelector('#jsonLayerList .layer-item-card select'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await waitFor(client, `!window.WmtsRoadManager.map.getLayer('label_json_1')`)
+    record('C6', c6field === '["get","name"]', `textField=${c6field} removedOnEmpty=true`)
+
+    // C7 聚焦按钮 → 地图回到图层范围
+    await evalJs(client, `(() => { window.WmtsRoadManager.map.jumpTo({ center: [110, 40], zoom: 8 }); return true })()`)
+    await evalJs(client, `document.querySelectorAll('#jsonLayerList .layer-item-card .table-action-icon-btn')[0].click()`)
+    let c7 = false
+    try {
+      await waitFor(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return Math.abs(c.lng - 102.55) < 0.5 && Math.abs(c.lat - 35.15) < 0.5 })()`, 8000)
+      c7 = true
+    } catch (e) { c7 = false }
+    record('C7', c7 === true, `focusFit=${c7}`)
+
+    // C8 删除按钮 → 卡片消失、source 摘除、回空态
+    await evalJs(client, `document.querySelectorAll('#jsonLayerList .layer-item-card .table-action-icon-btn')[1].click()`)
+    await waitFor(client, `document.querySelectorAll('#jsonLayerList .layer-item-card').length === 0`)
+    const c8 = await evalJs(client, `({
+      src: !!window.WmtsRoadManager.map.getSource('src_json_1'),
+      empty: document.getElementById('jsonLayerList').textContent.includes('暂无加载图层')
+    })`)
+    record('C8', c8.src === false && c8.empty === true, `src=${c8.src} empty=${c8.empty}`)
+
+    // C9 一次注入 2 个文件 → 2 张卡片；清空全部图层 → 卡片与 source 全清
+    await evalJs(client, `(() => {
+      const mk = (n, lng) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: n }, geometry: { type: 'Point', coordinates: [lng, 35] } }] })
+      const dt = new DataTransfer()
+      dt.items.add(new File([JSON.stringify(mk('a', 102.5))], 'a.geojson', { type: 'application/json' }))
+      dt.items.add(new File([JSON.stringify(mk('b', 103.5))], 'b.geojson', { type: 'application/json' }))
+      const input = document.getElementById('jsonFileInput')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor(client, `document.querySelectorAll('#jsonLayerList .layer-item-card').length === 2`)
+    const c9names = await evalJs(client, `Array.from(document.querySelectorAll('#jsonLayerList .layer-item-card .layer-card-left span:last-child')).map((s) => s.textContent.trim())`)
+    await evalJs(client, `document.getElementById('btnClearAllJson').click()`)
+    await waitFor(client, `document.querySelectorAll('#jsonLayerList .layer-item-card').length === 0`)
+    const c9 = await evalJs(client, `({
+      srcs: ['src_json_2', 'src_json_3'].filter((id) => !!window.WmtsRoadManager.map.getSource(id)).length,
+      empty: document.getElementById('jsonLayerList').textContent.includes('暂无加载图层')
+    })`)
+    record('C9', JSON.stringify(c9names) === JSON.stringify(['a.geojson', 'b.geojson']) && c9.srcs === 0 && c9.empty === true,
+      `names=${JSON.stringify(c9names)} leftSources=${c9.srcs} empty=${c9.empty}`)
+
+    // C10 截图留证：造 2 个图层 + 选一个标注字段，展开 JSON 面板
+    await evalJs(client, `(() => {
+      const gj = { type: 'FeatureCollection', features: [
+        { type: 'Feature', properties: { name: 'p1' }, geometry: { type: 'Point', coordinates: [102.5, 35.1] } },
+        { type: 'Feature', properties: { name: 'p2' }, geometry: { type: 'Point', coordinates: [102.6, 35.2] } },
+        { type: 'Feature', properties: { name: 'poly' }, geometry: { type: 'Polygon', coordinates: [[[102.4, 35.0], [102.7, 35.0], [102.7, 35.3], [102.4, 35.3], [102.4, 35.0]]] } }
+      ] }
+      const dt = new DataTransfer()
+      dt.items.add(new File([JSON.stringify(gj)], 'demo.geojson', { type: 'application/json' }))
+      dt.items.add(new File([JSON.stringify(gj)], 'demo2.geojson', { type: 'application/json' }))
+      const input = document.getElementById('jsonFileInput')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor(client, `document.querySelectorAll('#jsonLayerList .layer-item-card').length === 2`)
+    await evalJs(client, `(() => { const s = document.querySelector('#jsonLayerList .layer-item-card select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await sleep(900)
+    const fileLayer = await shot(client, 'maplibre-vector-layers.png')
+    record('C10', true, fileLayer)
+
+    // ===================== D 组：空间量算 + 照片 EXIF（最后两个 jQuery 模块 Vue 化） =====================
+    await evalJs(client, `document.getElementById('btnMeasurePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display !== 'none'`)
+    const rect = await evalJs(client, `(() => { const r = document.querySelector('.maplibregl-canvas').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } })()`)
+    const cx = rect.x + Math.round(rect.w / 2)
+    const cy = rect.y + Math.round(rect.h / 2)
+
+    // dblclick 用 CDP 合成；部分环境不会派发地图的 dblclick，补一条 DOM 事件兜底
+    async function dblclickAt(x, y, doneExpr) {
+      await send(client, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 2, buttons: 1 })
+      await send(client, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 2, buttons: 0 })
+      let ok = false
+      try { await waitFor(client, doneExpr, 3000); ok = true } catch (e) { /* 交给兜底 */ }
+      if (!ok) {
+        await evalJs(client, `document.querySelector('.maplibregl-canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${x}, clientY: ${y}, bubbles: true }))`)
+      }
+    }
+
+    // D1 启动测距：按钮 active 派生 + 光标十字 + 提示文案
+    await evalJs(client, `document.getElementById('btnMeasureDistance').click()`)
+    const d1 = await evalJs(client, `({
+      dist: document.getElementById('btnMeasureDistance').classList.contains('active'),
+      area: document.getElementById('btnMeasureArea').classList.contains('active'),
+      tip: document.getElementById('measureTipText').textContent.trim(),
+      cursor: document.querySelector('.maplibregl-canvas').style.cursor
+    })`)
+    record('D1', d1.dist === true && d1.area === false && d1.tip.includes('测距中') && d1.cursor === 'crosshair',
+      `active=${d1.dist} tip=${d1.tip.slice(0, 10)} cursor=${d1.cursor}`)
+
+    // D2 三点折线 + 双击收尾 → measure-source 有几何、段距离与总长气泡
+    await clickAt(client, cx - 90, cy - 50)
+    await clickAt(client, cx + 50, cy - 50)
+    await clickAt(client, cx + 50, cy + 70)
+    await dblclickAt(cx + 50, cy + 70, `document.getElementById('measureTipText').textContent.includes('测量已完成')`)
+    await waitFor(client, `document.getElementById('measureTipText').textContent.includes('测量已完成')`)
+    const d2 = await evalJs(client, `(() => {
+      const src = window.WmtsRoadManager.map.getSource('measure-source')
+      const feats = (src && src._data && src._data.features) || []
+      const texts = Array.from(document.querySelectorAll('.mlgl-measure-badge')).map((e) => e.textContent.trim())
+      return {
+        kinds: feats.map((f) => f.geometry.type),
+        badges: texts,
+        total: texts.filter((t) => t.startsWith('总长: ')),
+        active: document.getElementById('btnMeasureDistance').classList.contains('active'),
+        cursor: document.querySelector('.maplibregl-canvas').style.cursor
+      }
+    })()`)
+    record('D2', d2.kinds.includes('LineString') && d2.kinds.includes('Point') && d2.total.length === 1 && /^总长: [\d.]+ (km|m)$/.test(d2.total[0]) && d2.active === false && d2.cursor === '',
+      `kinds=${d2.kinds.join('/')} total=${d2.total[0]} active=${d2.active}`)
+
+    // D3 测面：三点 + 双击闭合 → 面和总面积气泡（含亩换算）
+    await evalJs(client, `document.getElementById('btnMeasureArea').click()`)
+    await waitFor(client, `document.getElementById('measureTipText').textContent.includes('测面中')`)
+    const badgesBeforeArea = await evalJs(client, `document.querySelectorAll('.mlgl-measure-badge').length`)
+    await clickAt(client, cx - 110, cy + 30)
+    await clickAt(client, cx - 20, cy - 40)
+    await clickAt(client, cx + 110, cy + 40)
+    await dblclickAt(cx + 110, cy + 40, `document.getElementById('measureTipText').textContent.includes('测量已完成')`)
+    await waitFor(client, `Array.from(document.querySelectorAll('.mlgl-measure-badge')).some((e) => e.textContent.includes('总面积'))`)
+    const d3 = await evalJs(client, `(() => {
+      const src = window.WmtsRoadManager.map.getSource('measure-source')
+      const feats = (src && src._data && src._data.features) || []
+      const area = Array.from(document.querySelectorAll('.mlgl-measure-badge')).map((e) => e.textContent.trim()).filter((t) => t.startsWith('总面积: '))
+      return { hasPolygon: feats.some((f) => f.geometry.type === 'Polygon'), area, badgesBefore: ${badgesBeforeArea} }
+    })()`)
+    record('D3', d3.hasPolygon === true && d3.area.length === 1 && /^总面积: [\d.]+ (km²|m²)/.test(d3.area[0]),
+      `polygon=${d3.hasPolygon} area=${d3.area[0]}`)
+
+    // D4 清除：气泡与几何全清、提示回到初始文案、按钮不再 active
+    await evalJs(client, `document.getElementById('btnMeasureClear').click()`)
+    await waitFor(client, `document.querySelectorAll('.mlgl-measure-badge').length === 0`)
+    const d4 = await evalJs(client, `(() => {
+      const src = window.WmtsRoadManager.map.getSource('measure-source')
+      return {
+        feats: ((src && src._data && src._data.features) || []).length,
+        tip: document.getElementById('measureTipText').textContent.trim(),
+        actives: document.querySelectorAll('.measure-btn.active').length
+      }
+    })()`)
+    record('D4', d4.feats === 0 && d4.tip === '选择上方测距或测面工具开始测量。' && d4.actives === 0,
+      `features=${d4.feats} tip=${d4.tip.slice(0, 8)} actives=${d4.actives}`)
+
+    // D5 照片 EXIF：用桩替掉解析库（只验证本页的落点/预览接线），注入带 GPS 的照片
+    await evalJs(client, `(() => {
+      window.__origExif = window.EXIF
+      window.__fakeExifTags = {
+        GPSLatitude: [{ numerator: 35, denominator: 1 }, { numerator: 6, denominator: 1 }, { numerator: 12, denominator: 1 }],
+        GPSLatitudeRef: 'N',
+        GPSLongitude: [{ numerator: 102, denominator: 1 }, { numerator: 33, denominator: 1 }, { numerator: 15, denominator: 1 }],
+        GPSLongitudeRef: 'E',
+        DateTimeOriginal: '2026:11:27 10:00:00'
+      }
+      window.EXIF = {
+        getData(file, cb) { cb.call({}) },
+        getTag(img, tag) { return (window.__fakeExifTags || {})[tag] }
+      }
+      const bin = atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==')
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'gps-photo.png', { type: 'image/png' }))
+      const input = document.getElementById('photoFileInputGeneral')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor(client, `document.querySelectorAll('.mlgl-photo-marker').length === 1`)
+    await waitFor(client, `(() => { const c = window.WmtsRoadManager.map.getCenter(); return Math.abs(c.lng - 102.554167) < 0.02 && Math.abs(c.lat - 35.103333) < 0.02 })()`, 12000)
+    const d5a = await evalJs(client, `({
+      markers: document.querySelectorAll('.mlgl-photo-marker').length,
+      inputCleared: document.getElementById('photoFileInputGeneral').value === ''
+    })`)
+    await evalJs(client, `document.querySelector('.mlgl-photo-marker').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('modalPhotoPreview')).display === 'flex'`)
+    const filePreview = await shot(client, 'maplibre-photo-preview.png')
+    const d5b = await evalJs(client, `({
+      title: document.getElementById('photoPreviewTitle').textContent.trim(),
+      meta: document.getElementById('photoPreviewMeta').textContent.replace(/\\s+/g, ' ').trim(),
+      srcIsBlob: document.getElementById('photoPreviewImg').getAttribute('src').startsWith('blob:')
+    })`)
+    record('D5', d5a.markers === 1 && d5a.inputCleared === true && d5b.title === 'gps-photo.png'
+      && d5b.meta.includes('2026:11:27 10:00:00') && d5b.meta.includes('102.554167, 35.103333') && d5b.srcIsBlob === true,
+      `markers=${d5a.markers} title=${d5b.title} meta=${d5b.meta.slice(0, 46)} shot=${filePreview}`)
+
+    // D6 预览浮层关闭（CSS 默认 display:none，显式写回 none）
+    await evalJs(client, `document.getElementById('btnClosePhotoPreview').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('modalPhotoPreview')).display === 'none'`)
+    // 收尾：还原解析库并摘掉照片标记，避免影响后续截图
+    await evalJs(client, `(() => {
+      window.EXIF = window.__origExif
+      document.querySelectorAll('.mlgl-photo-marker').forEach((el) => el.remove())
+      return true
+    })()`)
+    record('D6', true, 'preview closed on close button')
+
+    // D7 截图留证：量算面板展开态（按钮 active + 提示文案），面板全程保持展开
+    const d7open = await evalJs(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display !== 'none'`)
+    await evalJs(client, `document.getElementById('btnMeasureArea').click()`)
+    await sleep(400)
+    const fileMeasure = await shot(client, 'maplibre-measure-photo.png')
+    record('D7', d7open === true, fileMeasure)
+    await evalJs(client, `document.getElementById('btnMeasureClear').click()`)
+    await evalJs(client, `document.getElementById('btnMeasurePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelMeasurePanel')).display === 'none'`)
+
+    // ============ E 组：路径规划面板（模式/选点/坐标/多点集合迁入 Vue）============
+    // 坐标输入框不再是状态存储：断言同时看管理器快照与 Vue 渲染出的文本/样式/图钉要素
+    await evalJs(client, `document.getElementById('btnToggleRoutePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('routePanel')).display !== 'none'
+      && !!window.PgrbRouteManager && window.PgrbRouteManager.isInitialized === true`)
+    const e1 = await evalJs(client, `({
+      active: document.getElementById('paradigm1to1').classList.contains('active'),
+      start: getComputedStyle(document.getElementById('groupSingleStart')).display,
+      end: getComputedStyle(document.getElementById('groupSingleEnd')).display,
+      multiOrig: getComputedStyle(document.getElementById('groupMultiOrigins')).display,
+      multiDest: getComputedStyle(document.getElementById('groupMultiDestinations')).display,
+      bridge: typeof window.PgrbRouteManager.onUiChange === 'function'
+    })`)
+    record('E1', e1.active === true && e1.start === 'flex' && e1.end === 'flex'
+      && e1.multiOrig === 'none' && e1.multiDest === 'none' && e1.bridge === true, JSON.stringify(e1))
+
+    // E2 切到 1 对 N：active 迁移、终点集合出现、终点行隐藏
+    await evalJs(client, `document.getElementById('paradigm1toN').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('groupMultiDestinations')).display !== 'none'`)
+    const e2 = await evalJs(client, `({
+      active: document.getElementById('paradigm1toN').classList.contains('active'),
+      oldActive: document.getElementById('paradigm1to1').classList.contains('active'),
+      end: getComputedStyle(document.getElementById('groupSingleEnd')).display,
+      start: getComputedStyle(document.getElementById('groupSingleStart')).display,
+      paradigm: window.PgrbRouteManager.currentParadigm
+    })`)
+    record('E2', e2.active === true && e2.oldActive === false && e2.end === 'none' && e2.start === 'flex'
+      && e2.paradigm === '1_to_n', JSON.stringify(e2))
+
+    // E3 切回 1 对 1：分组复原
+    await evalJs(client, `document.getElementById('paradigm1to1').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('groupMultiDestinations')).display === 'none'`)
+    const e3 = await evalJs(client, `({
+      start: getComputedStyle(document.getElementById('groupSingleStart')).display,
+      end: getComputedStyle(document.getElementById('groupSingleEnd')).display,
+      multi: getComputedStyle(document.getElementById('groupMultiOrigins')).display
+    })`)
+    record('E3', e3.start === 'flex' && e3.end === 'flex' && e3.multi === 'none', JSON.stringify(e3))
+
+    // E4 坐标弹窗：逐字输入即写回管理器快照，面板文本/高亮/图钉要素同步
+    await evalJs(client, `document.getElementById('btnOpenCoordModal').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('coordInputModal')).display === 'flex'`)
+    await setVal('startLng', '102.5542')
+    await setVal('startLat', '35.1036')
+    await setVal('endLng', '103.5')
+    await setVal('endLat', '35.9')
+    await waitFor(client, `document.getElementById('textStartCoord').textContent.trim() === '102.55420, 35.10360'`)
+    const e4 = await evalJs(client, `({
+      endText: document.getElementById('textEndCoord').textContent.trim(),
+      hasCoord: document.getElementById('groupSingleStart').classList.contains('has-coord'),
+      pins: window.PgrbRouteManager.currentPinsGeojson.features.length,
+      store: window.PgrbRouteManager.routeCoords.startLng
+    })`)
+    record('E4', e4.endText === '103.50000, 35.90000' && e4.hasCoord === true && e4.pins === 2
+      && e4.store === '102.5542', JSON.stringify(e4))
+
+    // E5 确定关闭弹窗 + 互换起终点（只读管理器状态，不再读 DOM value）
+    await evalJs(client, `document.getElementById('btnConfirmCoordModal').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('coordInputModal')).display === 'none'`)
+    await evalJs(client, `document.getElementById('btnSwapWaypoints').click()`)
+    await waitFor(client, `document.getElementById('textStartCoord').textContent.trim() === '103.50000, 35.90000'`)
+    const e5 = await evalJs(client, `({
+      startInput: document.getElementById('startLng').value,
+      start: window.PgrbRouteManager.routeCoords.startLng,
+      end: window.PgrbRouteManager.routeCoords.endLng
+    })`)
+    record('E5', e5.startInput === '103.5' && e5.start === '103.5' && e5.end === '102.5542', JSON.stringify(e5))
+
+    // E6 地图选点：按钮文案/高亮切换，点图后坐标写回并自动复位拾取态
+    await evalJs(client, `document.getElementById('btnPickStart').click()`)
+    await waitFor(client, `document.getElementById('btnPickStart').textContent.trim() === '正在选点...'`)
+    const e6a = await evalJs(client, `({
+      active: document.getElementById('btnPickStart').classList.contains('active'),
+      endLabel: document.getElementById('btnPickEnd').textContent.trim(),
+      cursor: window.WmtsRoadManager.map.getContainer().classList.contains('picking-cursor')
+    })`)
+    await clickAt(client, 700, 420)
+    await waitFor(client, `window.PgrbRouteManager.routeCoords.startLng !== '103.5'`)
+    await waitFor(client, `document.getElementById('btnPickStart').textContent.trim() === '地图选点'`)
+    const e6b = await evalJs(client, `({
+      lng: parseFloat(window.PgrbRouteManager.routeCoords.startLng),
+      lat: parseFloat(window.PgrbRouteManager.routeCoords.startLat),
+      picking: window.PgrbRouteManager.pickingMode,
+      cursor: window.WmtsRoadManager.map.getContainer().classList.contains('picking-cursor')
+    })`)
+    record('E6', e6a.active === true && e6a.endLabel === '地图选点' && e6a.cursor === true
+      && e6b.lng > 100 && e6b.lat > 30 && e6b.picking === null && e6b.cursor === false,
+      JSON.stringify({ e6a, e6b }))
+
+    // E7 N 对 1：起点集合连续选点 → 列表渲染/删除/清空
+    await evalJs(client, `document.getElementById('paradigmNto1').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('groupMultiOrigins')).display !== 'none'`)
+    const e7a = await evalJs(client, `({
+      start: getComputedStyle(document.getElementById('groupSingleStart')).display,
+      end: getComputedStyle(document.getElementById('groupSingleEnd')).display
+    })`)
+    await evalJs(client, `document.getElementById('btnContinuousPickOrigins').click()`)
+    await waitFor(client, `document.getElementById('btnContinuousPickOrigins').textContent.trim() === '正在连续选起点 (点击地图添加)'`)
+    await clickAt(client, 600, 380)
+    await clickAt(client, 640, 460)
+    await waitFor(client, `document.querySelectorAll('#origPointsList .multi-point-row').length === 2`)
+    const e7b = await evalJs(client, `({
+      count: document.getElementById('origPointsCount').textContent.trim(),
+      tags: Array.from(document.querySelectorAll('#origPointsList .point-tag-badge')).map((e) => e.textContent.trim()),
+      pins: window.PgrbRouteManager.currentPinsGeojson.features.filter((f) => f.properties.type === 'orig').length
+    })`)
+    await evalJs(client, `document.querySelectorAll('#origPointsList .btn-del-point')[0].click()`)
+    await waitFor(client, `document.querySelectorAll('#origPointsList .multi-point-row').length === 1`)
+    const e7c = await evalJs(client, `Array.from(document.querySelectorAll('#origPointsList .point-tag-badge')).map((e) => e.textContent.trim())`)
+    await evalJs(client, `document.getElementById('btnClearOrigins').click()`)
+    await waitFor(client, `document.querySelectorAll('#origPointsList .multi-point-row').length === 0`)
+    const e7d = await evalJs(client, `({
+      empty: !!document.querySelector('#origPointsList .empty-points-tip'),
+      count: document.getElementById('origPointsCount').textContent.trim()
+    })`)
+    record('E7', e7a.start === 'none' && e7a.end === 'flex' && e7b.count === '2'
+      && e7b.tags.join(',') === 'S1,S2' && e7b.pins === 2 && e7c.join(',') === 'S1'
+      && e7d.empty === true && e7d.count === '0',
+      JSON.stringify({ e7a, e7b, e7c, e7d }))
+
+    // E8 重置：坐标、面板文本、多点集合全部回空态
+    await evalJs(client, `document.getElementById('btnResetRoute').click()`)
+    await waitFor(client, `document.getElementById('textStartCoord').textContent.trim() === '在地图上点击选起点'`)
+    const e8 = await evalJs(client, `({
+      inputs: ['startLng', 'startLat', 'endLng', 'endLat'].every((id) => document.getElementById(id).value === ''),
+      store: window.PgrbRouteManager.routeCoords,
+      hasCoord: document.getElementById('groupSingleStart').classList.contains('has-coord'),
+      dests: document.querySelectorAll('#destPointsList .multi-point-row').length,
+      origs: document.querySelectorAll('#origPointsList .multi-point-row').length
+    })`)
+    const fileRoute = await shot(client, 'maplibre-route-panel.png')
+    record('E8', e8.inputs === true && e8.store.startLng === '' && e8.store.endLng === ''
+      && e8.hasCoord === false && e8.dests === 0 && e8.origs === 0, JSON.stringify(e8) + ' shot=' + fileRoute)
+    await evalJs(client, `document.getElementById('btnCloseRoutePanel').click()`)
+    await sleep(400)
+
+    // 恢复原生 alert
+    await evalJs(client, `window.alert = window.__origAlert`)
+
+    // A14 截图留证（展开点击查询面板，含已拾取的坐标值）
+    await evalJs(client, `document.getElementById('btnClickInfo').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('panelClickInfo')).display !== 'none'`)
+    await sleep(400)
+    const file = await shot(client, 'maplibre-panels.png')
+    record('A14', true, file)
+
+    // A15 无未捕获异常 / 无 console error
+    const badExceptions = client.events.filter((e) => e.method === 'Runtime.exceptionThrown')
+    const badErrors = client.events.filter((e) => e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error')
+    const firstErr = badErrors[0] ? JSON.stringify(badErrors[0].params.args?.map((a) => a.value || a.description)) : ''
+    record('A15', badExceptions.length === 0 && badErrors.length === 0, `exceptions=${badExceptions.length} consoleErrors=${badErrors.length} ${firstErr.slice(0, 300)}`)
+  } finally {
+    try { client.ws.close() } catch (e) { /* noop */ }
+    try { child.kill() } catch (e) { /* noop */ }
+  }
+
+  const failed = results.filter((r) => !r.ok)
+  console.log(`\n==== ${results.length - failed.length}/${results.length} PASS ====`)
+  if (failed.length) {
+    failed.forEach((f) => console.log('FAILED: ' + f.id + ' ' + f.detail))
+    process.exit(1)
+  }
+}
+
+main().catch((e) => {
+  console.error('REGRESS ERROR:', e.message)
+  process.exit(1)
+})

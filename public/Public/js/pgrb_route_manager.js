@@ -277,6 +277,10 @@
             this.multiOrigPoints = [];
             this.isContinuousPicking = false;
 
+            // 路线面板 UI 镜像：起终点坐标与模式状态由管理器持有，DOM 输入框不再充当状态存储
+            this.routeCoords = { startLng: '', startLat: '', endLng: '', endLat: '' };
+            this.onUiChange = null;
+
             // 动画状态
             this.currentAnimateData = null;
             this.currentAnimationFrames = [];
@@ -344,6 +348,7 @@
             this.bindDOMEvents();
             this.bindMapEvents();
             this.updateMarkers(); // 初始如有预设坐标立即渲染 WebGL 图钉
+            this._emitUi();
 
             // 全异步拉取路网数据，不阻塞主线程
             this.fetchRoadNetworks(this.selectedNetworkId || null);
@@ -868,51 +873,8 @@
             this.map.on('move', () => this.updateZoomDisplay());
             this.updateZoomDisplay();
 
-            // 规划模式切换
-            $('#paradigm1to1').on('click', () => this.switchParadigm('1_to_1'));
-            $('#paradigm1toN').on('click', () => this.switchParadigm('1_to_n'));
-            $('#paradigmNto1').on('click', () => this.switchParadigm('n_to_1'));
-
-            // 地图选点切换
-            $('#btnPickStart').on('click', () => this.togglePickMode('start'));
-            $('#btnPickEnd').on('click', () => this.togglePickMode('end'));
-
-            // 点击起终点整行区域快捷选点
-            $('#groupSingleStart').off('click.rowPick').on('click.rowPick', (e) => {
-                if (!$(e.target).closest('#btnPickStart').length) {
-                    this.togglePickMode('start');
-                }
-            });
-            $('#groupSingleEnd').off('click.rowPick').on('click.rowPick', (e) => {
-                if (!$(e.target).closest('#btnPickEnd').length) {
-                    this.togglePickMode('end');
-                }
-            });
-
-            // 弹出式经纬度坐标输入模态框控制
-            $('#btnOpenCoordModal').off('click.coordModal').on('click.coordModal', () => {
-                $('#coordInputModal').fadeIn(150);
-            });
-            $('#btnCloseCoordModal').off('click.coordModal').on('click.coordModal', () => {
-                $('#coordInputModal').fadeOut(150);
-            });
-            $('#btnConfirmCoordModal').off('click.coordModal').on('click.coordModal', () => {
-                this.updateMarkers();
-                $('#coordInputModal').fadeOut(150);
-            });
-            $('#btnClearCoordInputs').off('click.coordModal').on('click.coordModal', () => {
-                $('#startLng, #startLat, #endLng, #endLat').val('');
-                this.updateMarkers();
-            });
-
-            // 手工输入坐标实时更新图钉与引线
-            $('#startLng, #startLat, #endLng, #endLat').on('input change', () => this.updateMarkers());
-
-            // 连续选点
-            $('#btnContinuousPickDests').on('click', () => this.toggleContinuousPicking('dests'));
-            $('#btnContinuousPickOrigins').on('click', () => this.toggleContinuousPicking('origins'));
-            $('#btnClearDests').on('click', () => this.clearDestPoints());
-            $('#btnClearOrigins').on('click', () => this.clearOrigPoints());
+            // 规划模式切换、起终点选点、坐标输入弹窗与连续选点已迁到 Vue 模板事件，
+            // 管理器只暴露 switchParadigm / togglePickMode / setRouteCoords / addDestPoint 等状态方法
 
             // 路网级别切换
             $('.level-radio-item').on('click', function () {
@@ -1129,11 +1091,9 @@
 
                 if (this.pickingMode) {
                     if (this.pickingMode === 'start') {
-                        $('#startLng').val(lng);
-                        $('#startLat').val(lat);
+                        this.setRouteCoords({ startLng: String(lng), startLat: String(lat) }, false);
                     } else if (this.pickingMode === 'end') {
-                        $('#endLng').val(lng);
-                        $('#endLat').val(lat);
+                        this.setRouteCoords({ endLng: String(lng), endLat: String(lat) }, false);
                     }
                     // 重新选点后，旧路径与吸附虚线立即重置失效
                     this.clearSingleRouteLayers();
@@ -1187,11 +1147,9 @@
                 const lng = Number(e.lngLat.lng.toFixed(6));
                 const lat = Number(e.lngLat.lat.toFixed(6));
                 if (this.draggedPinId === 'start') {
-                    $('#startLng').val(lng);
-                    $('#startLat').val(lat);
+                    this.setRouteCoords({ startLng: String(lng), startLat: String(lat) }, false);
                 } else if (this.draggedPinId === 'end') {
-                    $('#endLng').val(lng);
-                    $('#endLat').val(lat);
+                    this.setRouteCoords({ endLng: String(lng), endLat: String(lat) }, false);
                 }
                 this.updatePinsGeojson();
                 this.updateDashlineEndpoints();
@@ -1458,24 +1416,8 @@
             this.currentParadigm = newParadigm;
             this.resetPickingMode();
             this.stopContinuousPicking();
-
-            $('.paradigm-item').removeClass('active');
-            if (newParadigm === '1_to_1') {
-                $('#paradigm1to1').addClass('active');
-                $('#paradigmBadge').text('1 对 1').css({ background: 'rgba(14, 165, 233, 0.2)', color: '#38bdf8' });
-                $('#groupSingleStart, #groupSingleEnd').show();
-                $('#groupMultiOrigins, #groupMultiDestinations').hide();
-            } else if (newParadigm === '1_to_n') {
-                $('#paradigm1toN').addClass('active');
-                $('#paradigmBadge').text('1 对 N').css({ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b' });
-                $('#groupSingleStart, #groupMultiDestinations').show();
-                $('#groupSingleEnd, #groupMultiOrigins').hide();
-            } else if (newParadigm === 'n_to_1') {
-                $('#paradigmNto1').addClass('active');
-                $('#paradigmBadge').text('N 对 1').css({ background: 'rgba(16, 185, 129, 0.2)', color: '#10b981' });
-                $('#groupMultiOrigins, #groupSingleEnd').show();
-                $('#groupSingleStart, #groupMultiDestinations').hide();
-            }
+            // 分段控制器的 active、单/多点分组显隐均由 Vue 从 paradigm 派生
+            this._emitUi();
 
             this.resetRoute();
             $('#routeResultSection').slideUp(200);
@@ -1484,62 +1426,79 @@
         togglePickMode(mode) {
             if (this.pickingMode === mode) {
                 this.resetPickingMode();
-            } else {
-                this.pickingMode = mode;
-                if (mode === 'start') {
-                    $('#btnPickStart').addClass('active').text('正在选点...');
-                    $('#btnPickEnd').removeClass('active').text('地图选点');
-                } else if (mode === 'end') {
-                    $('#btnPickEnd').addClass('active').text('正在选点...');
-                    $('#btnPickStart').removeClass('active').text('地图选点');
-                }
-                $(this.map.getContainer()).addClass('picking-cursor');
+                return;
             }
+            this.pickingMode = mode;
+            if (this.map) this.map.getContainer().classList.add('picking-cursor');
+            this._emitUi();
         }
 
         resetPickingMode() {
             this.pickingMode = null;
-            $('#btnPickStart, #btnPickEnd').removeClass('active').text('地图选点');
-            if (!this.isContinuousPicking) {
-                $(this.map.getContainer()).removeClass('picking-cursor');
+            if (this.map && !this.isContinuousPicking) {
+                this.map.getContainer().classList.remove('picking-cursor');
             }
+            this._emitUi();
         }
 
         toggleContinuousPicking(target) {
             if (this.isContinuousPicking === target) {
                 this.stopContinuousPicking();
-            } else {
-                this.isContinuousPicking = target;
-                this.resetPickingMode();
-                $(this.map.getContainer()).addClass('picking-cursor');
-                if (target === 'dests') {
-                    $('#btnContinuousPickDests').addClass('active').find('span').text('正在连续选终点 (点击地图添加)');
-                } else if (target === 'origins') {
-                    $('#btnContinuousPickOrigins').addClass('active').find('span').text('正在连续选起点 (点击地图添加)');
-                }
+                return;
             }
+            this.isContinuousPicking = target;
+            this.resetPickingMode();
+            if (this.map) this.map.getContainer().classList.add('picking-cursor');
+            this._emitUi();
         }
 
         stopContinuousPicking() {
             this.isContinuousPicking = false;
-            $(this.map.getContainer()).removeClass('picking-cursor');
-            $('#btnContinuousPickDests').removeClass('active').find('span').text('+ 在地图上连续选终点');
-            $('#btnContinuousPickOrigins').removeClass('active').find('span').text('+ 在地图上连续选起点');
+            if (this.map) this.map.getContainer().classList.remove('picking-cursor');
+            this._emitUi();
+        }
+
+        // ==========================================
+        // 路线面板状态桥 (Vue 侧只读快照 + 单向方法调用)
+        // ==========================================
+        getRouteCoords() {
+            const num = (v) => {
+                const n = parseFloat(v);
+                return Number.isNaN(n) ? NaN : n;
+            };
+            return {
+                startLng: num(this.routeCoords.startLng),
+                startLat: num(this.routeCoords.startLat),
+                endLng: num(this.routeCoords.endLng),
+                endLat: num(this.routeCoords.endLat)
+            };
+        }
+
+        setRouteCoords(patch, render = true) {
+            Object.assign(this.routeCoords, patch);
+            this._emitUi();
+            if (render) this.updateMarkers();
+        }
+
+        getUiSnapshot() {
+            return {
+                paradigm: this.currentParadigm,
+                pickingMode: this.pickingMode,
+                continuousPicking: this.isContinuousPicking,
+                coord: Object.assign({}, this.routeCoords),
+                dests: this.multiDestPoints.map((pt) => ({ id: pt.id, lng: pt.lng, lat: pt.lat, color: pt.color })),
+                origs: this.multiOrigPoints.map((pt) => ({ id: pt.id, lng: pt.lng, lat: pt.lat, color: pt.color }))
+            };
+        }
+
+        _emitUi() {
+            if (typeof this.onUiChange === 'function') {
+                this.onUiChange(this.getUiSnapshot());
+            }
         }
 
         updatePinsGeojson() {
-            const sLng = parseFloat($('#startLng').val());
-            const sLat = parseFloat($('#startLat').val());
-            const eLng = parseFloat($('#endLng').val());
-            const eLat = parseFloat($('#endLat').val());
-
-            // 实时同步轻量化面板起终点文本与状态
-            const hasStart = !isNaN(sLng) && !isNaN(sLat);
-            const hasEnd = !isNaN(eLng) && !isNaN(eLat);
-            $('#textStartCoord').text(hasStart ? `${sLng.toFixed(5)}, ${sLat.toFixed(5)}` : '在地图上点击选起点');
-            $('#textEndCoord').text(hasEnd ? `${eLng.toFixed(5)}, ${eLat.toFixed(5)}` : '在地图上点击选终点');
-            $('#groupSingleStart').toggleClass('has-coord', hasStart);
-            $('#groupSingleEnd').toggleClass('has-coord', hasEnd);
+            const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
             const features = [];
             if (!isNaN(sLng) && !isNaN(sLat)) {
@@ -1575,6 +1534,8 @@
             if (this.map && this.map.getSource('route-pins-source')) {
                 this.map.getSource('route-pins-source').setData(this.currentPinsGeojson);
             }
+            // 面板文本、has-coord 样式与多点列表全部由 Vue 从该快照派生
+            this._emitUi();
         }
 
         updateMarkers() {
@@ -1601,12 +1562,13 @@
             }
             const firstCoord = this.currentRouteCoords[0];
             const lastCoord = this.currentRouteCoords[this.currentRouteCoords.length - 1];
+            const panelCoords = this.getRouteCoords();
             const startLngLat = this.startMarker ? this.startMarker.getLngLat() : null;
             const endLngLat = this.endMarker ? this.endMarker.getLngLat() : null;
-            const sLng = startLngLat ? startLngLat.lng : parseFloat($('#startLng').val());
-            const sLat = startLngLat ? startLngLat.lat : parseFloat($('#startLat').val());
-            const eLng = endLngLat ? endLngLat.lng : parseFloat($('#endLng').val());
-            const eLat = endLngLat ? endLngLat.lat : parseFloat($('#endLat').val());
+            const sLng = startLngLat ? startLngLat.lng : panelCoords.startLng;
+            const sLat = startLngLat ? startLngLat.lat : panelCoords.startLat;
+            const eLng = endLngLat ? endLngLat.lng : panelCoords.endLng;
+            const eLat = endLngLat ? endLngLat.lat : panelCoords.endLat;
 
             const rollingLines = [];
 
@@ -1634,41 +1596,16 @@
             const color = ROUTE_PALETTE[idx % ROUTE_PALETTE.length];
             this.multiDestPoints.push({ id: `dest_${idx + 1}`, lng, lat, color });
             this.updatePinsGeojson();
-            this.renderDestsListDOM();
-        }
-
-        renderDestsListDOM() {
-            $('#destPointsCount').text(this.multiDestPoints.length);
-            const $list = $('#destPointsList');
-            if (this.multiDestPoints.length === 0) {
-                $list.html('<div style="color:#64748b;font-size:11px;text-align:center;padding:10px 0;">暂未添加终点</div>');
-                return;
-            }
-            $list.html(this.multiDestPoints.map((pt, idx) => `
-                <div class="multi-point-row">
-                    <div style="display:flex;align-items:center;gap:6px;">
-                        <span class="point-tag-badge" style="background:${pt.color};">D${idx + 1}</span>
-                        <span class="point-coords-text">${pt.lng.toFixed(4)}, ${pt.lat.toFixed(4)}</span>
-                    </div>
-                    <button type="button" class="btn-del-point" data-del-dest="${idx}">&times;</button>
-                </div>
-            `).join(''));
-            $list.find('[data-del-dest]').on('click', (e) => {
-                const idx = parseInt($(e.currentTarget).data('del-dest'), 10);
-                this.removeDestPoint(idx);
-            });
         }
 
         removeDestPoint(idx) {
             this.multiDestPoints.splice(idx, 1);
             this.updatePinsGeojson();
-            this.renderDestsListDOM();
         }
 
         clearDestPoints() {
             this.multiDestPoints = [];
             this.updatePinsGeojson();
-            this.renderDestsListDOM();
         }
 
         addOrigPoint(lng, lat) {
@@ -1676,41 +1613,16 @@
             const color = ROUTE_PALETTE[idx % ROUTE_PALETTE.length];
             this.multiOrigPoints.push({ id: `orig_${idx + 1}`, lng, lat, color });
             this.updatePinsGeojson();
-            this.renderOrigsListDOM();
-        }
-
-        renderOrigsListDOM() {
-            $('#origPointsCount').text(this.multiOrigPoints.length);
-            const $list = $('#origPointsList');
-            if (this.multiOrigPoints.length === 0) {
-                $list.html('<div style="color:#64748b;font-size:11px;text-align:center;padding:10px 0;">暂未添加起点</div>');
-                return;
-            }
-            $list.html(this.multiOrigPoints.map((pt, idx) => `
-                <div class="multi-point-row">
-                    <div style="display:flex;align-items:center;gap:6px;">
-                        <span class="point-tag-badge" style="background:${pt.color};">S${idx + 1}</span>
-                        <span class="point-coords-text">${pt.lng.toFixed(4)}, ${pt.lat.toFixed(4)}</span>
-                    </div>
-                    <button type="button" class="btn-del-point" data-del-orig="${idx}">&times;</button>
-                </div>
-            `).join(''));
-            $list.find('[data-del-orig]').on('click', (e) => {
-                const idx = parseInt($(e.currentTarget).data('del-orig'), 10);
-                this.removeOrigPoint(idx);
-            });
         }
 
         removeOrigPoint(idx) {
             this.multiOrigPoints.splice(idx, 1);
             this.updatePinsGeojson();
-            this.renderOrigsListDOM();
         }
 
         clearOrigPoints() {
             this.multiOrigPoints = [];
             this.updatePinsGeojson();
-            this.renderOrigsListDOM();
         }
 
         resetRoute() {
@@ -1722,10 +1634,7 @@
             if (this.rollingDashLayer) {
                 this.rollingDashLayer.clear();
             }
-            $('#startLng, #startLat, #endLng, #endLat').val('');
-            $('#textStartCoord').text('在地图上点击选起点');
-            $('#textEndCoord').text('在地图上点击选终点');
-            $('#groupSingleStart, #groupSingleEnd').removeClass('has-coord');
+            this.routeCoords = { startLng: '', startLat: '', endLng: '', endLat: '' };
             $('#routeResultSection').slideUp(200);
             this.clearSingleRouteLayers();
             this.clearMultiRoutes();
@@ -1799,10 +1708,7 @@
             $('#btnPlanRoute').prop('disabled', true).text('计算中...');
 
             if (this.currentParadigm === '1_to_1') {
-                const sLng = parseFloat($('#startLng').val());
-                const sLat = parseFloat($('#startLat').val());
-                const eLng = parseFloat($('#endLng').val());
-                const eLat = parseFloat($('#endLat').val());
+                const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
                 if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
                     alert('请先在地图选点或输入有效起点终点坐标！');
@@ -1876,8 +1782,9 @@
             } else {
                 // 1:N 或 N:1 批处理
                 const is1toN = (this.currentParadigm === '1_to_n');
-                const centerLng = parseFloat(is1toN ? $('#startLng').val() : $('#endLng').val());
-                const centerLat = parseFloat(is1toN ? $('#startLat').val() : $('#endLat').val());
+                const panelCoords = this.getRouteCoords();
+                const centerLng = is1toN ? panelCoords.startLng : panelCoords.endLng;
+                const centerLat = is1toN ? panelCoords.startLat : panelCoords.endLat;
                 const targetPoints = is1toN ? this.multiDestPoints : this.multiOrigPoints;
 
                 if (isNaN(centerLng) || isNaN(centerLat)) {
@@ -1979,12 +1886,7 @@
                 // 渲染起终点吸附引线并自动居中
                 this.updateDashlineEndpoints();
                 if (this.currentRouteCoords && this.currentRouteCoords.length > 0) {
-                    const startLngLat = this.startMarker ? this.startMarker.getLngLat() : null;
-                    const endLngLat = this.endMarker ? this.endMarker.getLngLat() : null;
-                    const sLng = startLngLat ? startLngLat.lng : parseFloat($('#startLng').val());
-                    const sLat = startLngLat ? startLngLat.lat : parseFloat($('#startLat').val());
-                    const eLng = endLngLat ? endLngLat.lng : parseFloat($('#endLng').val());
-                    const eLat = endLngLat ? endLngLat.lat : parseFloat($('#endLat').val());
+                    const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
                     const focusPts = [];
                     if (!isNaN(sLng) && !isNaN(sLat)) focusPts.push([sLng, sLat]);
                     if (!isNaN(eLng) && !isNaN(eLat)) focusPts.push([eLng, eLat]);
@@ -2000,6 +1902,7 @@
             $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
             this.clearSingleRouteLayers();
             this.clearMultiRoutes();
+            const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
             if (!Array.isArray(routes) || routes.length === 0) {
                 $('#resStatus').text('未找到有效路线').css('color', '#ef4444');
@@ -2033,10 +1936,6 @@
                 if (coords && coords.length > 0) {
                     const firstCoord = coords[0];
                     const lastCoord = coords[coords.length - 1];
-                    const sLng = parseFloat($('#startLng').val());
-                    const sLat = parseFloat($('#startLat').val());
-                    const eLng = parseFloat($('#endLng').val());
-                    const eLat = parseFloat($('#endLat').val());
 
                     if (paradigm === '1_to_n') {
                         if (idx === 0 && !isNaN(sLng) && !isNaN(sLat)) {
@@ -2332,10 +2231,7 @@
         // A* 堆演进动画控制
         // ==========================================
         async startRouteAnimation() {
-            const sLng = parseFloat($('#startLng').val());
-            const sLat = parseFloat($('#startLat').val());
-            const eLng = parseFloat($('#endLng').val());
-            const eLat = parseFloat($('#endLat').val());
+            const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
             if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
                 alert('请先设定有效的起点终点坐标！');

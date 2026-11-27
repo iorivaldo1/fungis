@@ -135,47 +135,53 @@
 
       <!-- 3. 规划模式分段控制器 -->
       <div class="paradigm-segmented-bar">
-        <div class="paradigm-item active" id="paradigm1to1">
+        <div class="paradigm-item" :class="{ active: routeUi.paradigm === '1_to_1' }" id="paradigm1to1" @click="selectRouteParadigm('1_to_1')">
           <span>1 对 1</span>
           <span class="sub-label">点对点</span>
         </div>
-        <div class="paradigm-item" id="paradigm1toN">
+        <div class="paradigm-item" :class="{ active: routeUi.paradigm === '1_to_n' }" id="paradigm1toN" @click="selectRouteParadigm('1_to_n')">
           <span>1 对 N</span>
           <span class="sub-label">1起多终</span>
         </div>
-        <div class="paradigm-item" id="paradigmNto1">
+        <div class="paradigm-item" :class="{ active: routeUi.paradigm === 'n_to_1' }" id="paradigmNto1" @click="selectRouteParadigm('n_to_1')">
           <span>N 对 1</span>
           <span class="sub-label">多起1终</span>
         </div>
-        <!-- 隐藏的旧 badge 保持 JS 兼容 -->
-        <span id="paradigmBadge" style="display: none;">1 对 1</span>
       </div>
 
       <!-- 4. 起终点点选卡片 -->
       <div class="waypoints-direct-container">
         <!-- 起点选点行 (1:1 / 1:N) -->
-        <div class="waypoint-click-row" id="groupSingleStart" title="在地图上点击选取起点">
+        <div class="waypoint-click-row" id="groupSingleStart" title="在地图上点击选取起点"
+          :class="{ 'has-coord': routeHasStart }" :style="{ display: routeShowSingleStart ? 'flex' : 'none' }"
+          @click="toggleRoutePick('start')">
           <div class="waypoint-row-left">
             <span class="waypoint-badge start">起</span>
-            <span class="waypoint-text" id="textStartCoord">在地图上点击选起点</span>
+            <span class="waypoint-text" id="textStartCoord">{{ routeStartText }}</span>
           </div>
-          <button type="button" id="btnPickStart" class="btn-waypoint-pick" title="在地图上点选起点">地图选点</button>
+          <button type="button" id="btnPickStart" class="btn-waypoint-pick"
+            :class="{ active: routeUi.pickingMode === 'start' }" title="在地图上点选起点"
+            @click.stop="toggleRoutePick('start')">{{ routePickLabel('start') }}</button>
           <span id="labelSingleStart" style="display: none;">起点</span>
         </div>
 
         <!-- 终点选点行 (1:1 / N:1) -->
-        <div class="waypoint-click-row" id="groupSingleEnd" title="在地图上点击选取终点">
+        <div class="waypoint-click-row" id="groupSingleEnd" title="在地图上点击选取终点"
+          :class="{ 'has-coord': routeHasEnd }" :style="{ display: routeShowSingleEnd ? 'flex' : 'none' }"
+          @click="toggleRoutePick('end')">
           <div class="waypoint-row-left">
             <span class="waypoint-badge end">终</span>
-            <span class="waypoint-text" id="textEndCoord">在地图上点击选终点</span>
+            <span class="waypoint-text" id="textEndCoord">{{ routeEndText }}</span>
           </div>
-          <button type="button" id="btnPickEnd" class="btn-waypoint-pick" title="在地图上点选终点">地图选点</button>
+          <button type="button" id="btnPickEnd" class="btn-waypoint-pick"
+            :class="{ active: routeUi.pickingMode === 'end' }" title="在地图上点选终点"
+            @click.stop="toggleRoutePick('end')">{{ routePickLabel('end') }}</button>
           <span id="labelSingleEnd" style="display: none;">终点</span>
         </div>
 
         <!-- 快捷工具栏：互换起终点 + 弹出坐标输入框按钮 -->
         <div class="waypoint-toolbar-row">
-          <button type="button" id="btnSwapWaypoints" class="btn-waypoint-tool" title="互换起点和终点" @click="onSwapWaypoints">
+          <button type="button" id="btnSwapWaypoints" class="btn-waypoint-tool" title="互换起点和终点" @click="swapWaypoints">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
               stroke-linecap="round" stroke-linejoin="round">
               <polyline points="7 10 12 15 17 10"></polyline>
@@ -183,7 +189,7 @@
             </svg>
             <span>互换起终点</span>
           </button>
-          <button type="button" id="btnOpenCoordModal" class="btn-waypoint-tool" title="弹出精确输入经纬度坐标">
+          <button type="button" id="btnOpenCoordModal" class="btn-waypoint-tool" title="弹出精确输入经纬度坐标" @click="coordModalOpen = true">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="9" y1="3" x2="9" y2="21"></line>
@@ -195,7 +201,7 @@
       </div>
 
       <!-- 弹出式坐标精确输入浮层 -->
-      <div id="coordInputModal" class="coord-input-modal" style="display: none;">
+      <div id="coordInputModal" class="coord-input-modal" :style="{ display: coordModalOpen ? 'flex' : 'none' }">
         <div class="coord-modal-header">
           <span class="coord-modal-title">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -207,7 +213,7 @@
             </svg>
             输入起终点坐标
           </span>
-          <span id="btnCloseCoordModal" class="coord-modal-close" title="关闭">&times;</span>
+          <span id="btnCloseCoordModal" class="coord-modal-close" title="关闭" @click="coordModalOpen = false">&times;</span>
         </div>
         <div class="coord-modal-body">
           <div class="coord-input-group">
@@ -216,9 +222,11 @@
               <span>起点坐标 (经度, 纬度)</span>
             </div>
             <div class="coord-inputs-row">
-              <input type="text" inputmode="decimal" id="startLng" class="compact-coord-input" placeholder="经度">
+              <input type="text" inputmode="decimal" id="startLng" class="compact-coord-input" placeholder="经度"
+                :value="routeUi.coord.startLng" @input="onCoordInput('startLng', $event)">
               <span class="coord-split">,</span>
-              <input type="text" inputmode="decimal" id="startLat" class="compact-coord-input" placeholder="纬度">
+              <input type="text" inputmode="decimal" id="startLat" class="compact-coord-input" placeholder="纬度"
+                :value="routeUi.coord.startLat" @input="onCoordInput('startLat', $event)">
             </div>
           </div>
           <div class="coord-input-group">
@@ -227,47 +235,65 @@
               <span>终点坐标 (经度, 纬度)</span>
             </div>
             <div class="coord-inputs-row">
-              <input type="text" inputmode="decimal" id="endLng" class="compact-coord-input" placeholder="经度">
+              <input type="text" inputmode="decimal" id="endLng" class="compact-coord-input" placeholder="经度"
+                :value="routeUi.coord.endLng" @input="onCoordInput('endLng', $event)">
               <span class="coord-split">,</span>
-              <input type="text" inputmode="decimal" id="endLat" class="compact-coord-input" placeholder="纬度">
+              <input type="text" inputmode="decimal" id="endLat" class="compact-coord-input" placeholder="纬度"
+                :value="routeUi.coord.endLat" @input="onCoordInput('endLat', $event)">
             </div>
           </div>
         </div>
         <div class="coord-modal-footer">
-          <button type="button" id="btnClearCoordInputs" class="btn-coord-clear">清空</button>
-          <button type="button" id="btnConfirmCoordModal" class="btn-coord-confirm">确定选点</button>
+          <button type="button" id="btnClearCoordInputs" class="btn-coord-clear" @click="clearRouteCoords">清空</button>
+          <button type="button" id="btnConfirmCoordModal" class="btn-coord-confirm" @click="coordModalOpen = false">确定选点</button>
         </div>
       </div>
 
-      <!-- 多起点管理容器 (N:1 显示，默认隐藏) -->
-      <div class="form-group" id="groupMultiOrigins" style="display: none;">
+      <!-- 多起点管理容器 (N:1 显示，其余范式隐藏) -->
+      <div class="form-group" id="groupMultiOrigins" :style="{ display: routeShowMultiOrig ? 'block' : 'none' }">
         <div class="form-label compact-label">
-          <span>起点集合 (<b id="origPointsCount" style="color:#10b981;">0</b> 个)</span>
-          <button type="button" id="btnClearOrigins" class="btn-multi-clear">清空</button>
+          <span>起点集合 (<b id="origPointsCount" style="color:#10b981;">{{ routeUi.origs.length }}</b> 个)</span>
+          <button type="button" id="btnClearOrigins" class="btn-multi-clear" @click="clearRouteOrigs">清空</button>
         </div>
         <div class="multi-action-bar">
-          <button type="button" id="btnContinuousPickOrigins" class="btn-multi-pick">
-            <span>+ 连续在地图选起点</span>
+          <button type="button" id="btnContinuousPickOrigins" class="btn-multi-pick"
+            :class="{ active: routeUi.continuousPicking === 'origins' }" @click="toggleRouteContinuous('origins')">
+            <span>{{ routeContinuousLabel('origins') }}</span>
           </button>
         </div>
         <div class="multi-points-card" id="origPointsList">
-          <div class="empty-points-tip">暂未添加起点，点击上方按钮选点</div>
+          <div v-if="routeUi.origs.length === 0" class="empty-points-tip">暂未添加起点，点击上方按钮选点</div>
+          <div v-for="(pt, idx) in routeUi.origs" :key="pt.id" class="multi-point-row">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="point-tag-badge" :style="{ background: pt.color }">S{{ idx + 1 }}</span>
+              <span class="point-coords-text">{{ pt.lng.toFixed(4) }}, {{ pt.lat.toFixed(4) }}</span>
+            </div>
+            <button type="button" class="btn-del-point" @click.stop="removeRouteOrig(idx)">&times;</button>
+          </div>
         </div>
       </div>
 
-      <!-- 多终点管理容器 (1:N 显示，默认隐藏) -->
-      <div class="form-group" id="groupMultiDestinations" style="display: none;">
+      <!-- 多终点管理容器 (1:N 显示，其余范式隐藏) -->
+      <div class="form-group" id="groupMultiDestinations" :style="{ display: routeShowMultiDest ? 'block' : 'none' }">
         <div class="form-label compact-label">
-          <span>终点集合 (<b id="destPointsCount" style="color:#38bdf8;">0</b> 个)</span>
-          <button type="button" id="btnClearDests" class="btn-multi-clear">清空</button>
+          <span>终点集合 (<b id="destPointsCount" style="color:#38bdf8;">{{ routeUi.dests.length }}</b> 个)</span>
+          <button type="button" id="btnClearDests" class="btn-multi-clear" @click="clearRouteDests">清空</button>
         </div>
         <div class="multi-action-bar">
-          <button type="button" id="btnContinuousPickDests" class="btn-multi-pick">
-            <span>+ 连续在地图选终点</span>
+          <button type="button" id="btnContinuousPickDests" class="btn-multi-pick"
+            :class="{ active: routeUi.continuousPicking === 'dests' }" @click="toggleRouteContinuous('dests')">
+            <span>{{ routeContinuousLabel('dests') }}</span>
           </button>
         </div>
         <div class="multi-points-card" id="destPointsList">
-          <div class="empty-points-tip">暂未添加终点，点击上方按钮选点</div>
+          <div v-if="routeUi.dests.length === 0" class="empty-points-tip">暂未添加终点，点击上方按钮选点</div>
+          <div v-for="(pt, idx) in routeUi.dests" :key="pt.id" class="multi-point-row">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="point-tag-badge" :style="{ background: pt.color }">D{{ idx + 1 }}</span>
+              <span class="point-coords-text">{{ pt.lng.toFixed(4) }}, {{ pt.lat.toFixed(4) }}</span>
+            </div>
+            <button type="button" class="btn-del-point" @click.stop="removeRouteDest(idx)">&times;</button>
+          </div>
         </div>
       </div>
 
@@ -1004,6 +1030,7 @@ import { useVectorLayers } from '@/composables/maplibre/useVectorLayers.js'
 import { useLayerUpload } from '@/composables/maplibre/useLayerUpload.js'
 import { useMeasure } from '@/composables/maplibre/useMeasure.js'
 import { usePhotoLocator } from '@/composables/maplibre/usePhotoLocator.js'
+import { useRoutePanel } from '@/composables/maplibre/useRoutePanel.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1014,8 +1041,8 @@ let middleMouseDownHandler = null
 let mouseMoveHandler = null
 let mouseUpHandler = null
 
-// 路径规划面板：首次展开时才初始化 PgrbRouteManager（面板展开/收起、选点行、坐标弹窗、
-// 开始规划与重置均由管理器内部绑定，页面不再用 jQuery 抓 DOM）
+// 路径规划面板：首次展开时才初始化 PgrbRouteManager（选点行、坐标弹窗、多点集合已由 Vue 渲染，
+// 规划请求与结果卡仍在管理器内绑定）
 let routeManagerInited = false
 let legacyBaseApiUrl = ''
 
@@ -1122,6 +1149,39 @@ const {
   dispose: disposePhotoLocator
 } = usePhotoLocator({ getMap: () => mapInstance, fileInput: photoFileInputEl })
 
+// 路径规划面板：模式、选点、坐标、多点集合由管理器快照驱动（坐标不再存在 DOM 输入框里）
+const coordModalOpen = ref(false)
+const {
+  ui: routeUi,
+  attach: attachRoutePanel,
+  detach: detachRoutePanel,
+  hasStart: routeHasStart,
+  hasEnd: routeHasEnd,
+  startText: routeStartText,
+  endText: routeEndText,
+  showSingleStart: routeShowSingleStart,
+  showSingleEnd: routeShowSingleEnd,
+  showMultiDest: routeShowMultiDest,
+  showMultiOrig: routeShowMultiOrig,
+  pickLabel: routePickLabel,
+  continuousLabel: routeContinuousLabel,
+  selectParadigm: selectRouteParadigm,
+  togglePick: toggleRoutePick,
+  toggleContinuous: toggleRouteContinuous,
+  clearDests: clearRouteDests,
+  clearOrigs: clearRouteOrigs,
+  removeDest: removeRouteDest,
+  removeOrig: removeRouteOrig,
+  setCoord: setRouteCoord,
+  clearCoords: clearRouteCoords,
+  swapWaypoints
+} = useRoutePanel()
+
+// 坐标输入框逐字更新：每次只改一个字段，图钉与吸附引线由管理器重算
+function onCoordInput(key, event) {
+  setRouteCoord(key, event.target.value)
+}
+
 // 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
@@ -1140,34 +1200,14 @@ function onToggleRoutePanel() {
       geoserverUrl: legacyBaseApiUrl,
       apiBaseUrl: legacyBaseApiUrl
     })
+    // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法
+    attachRoutePanel()
   }
   // 管理器的事件在本次点击派发之后才生效，首次展开由页面直接处理
   const panel = document.getElementById('routePanel')
   if (panel) panel.style.display = 'block'
   const btn = document.getElementById('btnToggleRoutePanel')
   if (btn) btn.classList.add('active')
-}
-
-function onSwapWaypoints() {
-  const read = (id) => {
-    const el = document.getElementById(id)
-    return el ? el.value : ''
-  }
-  const write = (id, value) => {
-    const el = document.getElementById(id)
-    if (el) el.value = value
-  }
-  const sLng = read('startLng')
-  const sLat = read('startLat')
-  const eLng = read('endLng')
-  const eLat = read('endLat')
-  write('startLng', eLng)
-  write('startLat', eLat)
-  write('endLng', sLng)
-  write('endLat', sLat)
-  if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-    window.PgrbRouteManager.updateMarkers()
-  }
 }
 
 // 资源按需动态加载器
@@ -1516,8 +1556,8 @@ onMounted(async () => {
         window.WmtsRoadManager.init(map, { geoserverUrl: baseApiUrl, apiBaseUrl: baseApiUrl })
       }
 
-      // 2. 路径规划面板、选点行、坐标弹窗、开始规划/重置等交互由 PgrbRouteManager 内部绑定，
-      //    本页只负责首次展开时懒初始化管理器（页面胶水不再依赖 jQuery）
+      // 2. 路径规划面板的模式切换/选点行/坐标弹窗/多点集合已由 Vue 渲染并直接调用管理器方法，
+      //    规划请求、结果卡与导航/HUD 仍在管理器内，本页只负责首次展开时懒初始化
 
       // 3. 地图实例就绪后挂接量算事件、点击拾取事件与全局 Esc（面板互斥已归 Vue）
       bindMeasure()
@@ -1531,6 +1571,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
+  detachRoutePanel()
   disposeCurrentLocation()
   disposeVectorLayers()
   disposeMeasure()
