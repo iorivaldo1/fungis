@@ -84,11 +84,12 @@ const portalRoutes = [
       card: { tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'], bg: "url('/images/wmts_river.webp') center/cover no-repeat" } }
   },
   {
+    // 百度坐标系 2 合 1：坐标偏差对比 / BD09MC 切片网格 共用一份 BMap 实例
     path: '/tools/baidu-crs',
-    name: 'BaiduCrsWorkspace',
-    component: () => import('../views/tools/BaiduCrsWorkspace.vue'),
+    name: 'BaiduCrsPage',
+    component: () => import('../views/tools/BaiduCrsPage.vue'),
     meta: { group: 'tools', title: '百度坐标系转换与切片', icon: 'river', menuOrder: 2,
-      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片'], bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'], bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
   },
 
   // ---------- 以下为按引擎分组的旧页面：已收口的一律保留旧路径做 redirect ----------
@@ -181,16 +182,16 @@ const portalRoutes = [
         component: () => import('../views/Baidu/LocationMap.vue'),
         meta: { group: 'map-workspace', title: '百度二维定位', icon: 'location', menuOrder: 3 }
       },
-      // 已收口到 /tools/baidu-crs（Tab 壳）
+      // 已收口到 /tools/baidu-crs（单页 + 模式胶囊）
       {
         path: 'topic-map',
         name: 'BaiduTopicMap',
-        redirect: { path: '/tools/baidu-crs', query: { tab: 'coord' } }
+        redirect: { path: '/tools/baidu-crs', query: { mode: 'coord' } }
       },
       {
         path: 'tile-slice',
         name: 'BaiduTileSlice',
-        redirect: { path: '/tools/baidu-crs', query: { tab: 'slice' } }
+        redirect: { path: '/tools/baidu-crs', query: { mode: 'slice' } }
       }
     ]
   },

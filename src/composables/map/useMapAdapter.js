@@ -14,14 +14,18 @@ import { ref } from 'vue'
  * - Leaflet（leaflet）：用 scope.wrap(map) 代理 addLayer/removeLayer/hasLayer/on/off，
  *   页面代码不改写法，图层自动落进本页的 L.layerGroup，事件只在本页激活时生效。
  *   Leaflet 由页面注入 deps.L，避免把 leaflet 静态打进天地图页面的 chunk。
+ * - 百度（baidu）：BMap 由页面注入 deps.BMap（脚本异步加载，不能静态引入）；
+ *   scope.wrap(map) 额外代理 addOverlay / addTileLayer，覆盖标记点与自定义切片图层。
  *
- * 跨引擎限制：天地图 T.Map 与 Leaflet L.map 各自独占容器与图层栈，无法互换；
- * 「共享实例」只在同引擎内成立（A* ↔ pgRouting 共用一份 Leaflet 实例，
- * QIX/SBN/GiST ↔ 水系溯源 共用一份天地图实例）。
+ * 跨引擎限制：天地图 T.Map / Leaflet L.map / 百度 BMap.Map 各自独占容器与图层栈，
+ * 无法互换；「共享实例」只在同引擎内成立（A* ↔ pgRouting 共用一份 Leaflet 实例，
+ * QIX/SBN/GiST ↔ 水系溯源 共用一份天地图实例，百度坐标两模式共用一份 BMap 实例）。
  */
 
 const hosts = new Map()
 const sharedStates = new Map()
+// BMap 的 Point 只能从全局命名空间取，create 时记一份供 applyView 复用
+let baiduApi = null
 
 const PARK_ID = 'map-adapter-park'
 const HOST_CLASS = 'map-adapter-host'
@@ -182,6 +186,45 @@ const ENGINE_IMPLS = {
 
       return scope
     }
+  },
+
+  baidu: {
+    create(hostEl, { deps } = {}) {
+      const BMap = deps && deps.BMap
+      if (!BMap) throw new Error('[useMapAdapter] baidu 引擎需要 useMapAdapter({ deps: { BMap } })')
+      baiduApi = BMap
+      return new BMap.Map(hostEl)
+    },
+    applyView(map, initialView) {
+      if (!map || !baiduApi || !initialView || !Array.isArray(initialView.center)) return
+      // 与天地图同口径：[lng, lat]
+      map.centerAndZoom(
+        new baiduApi.Point(initialView.center[0], initialView.center[1]),
+        initialView.zoom
+      )
+    },
+    resize(map) {
+      // BMap 自己监听 window resize；宿主换挂时容器尺寸不变，重设一次中心触发内部重排即可
+      if (!map || typeof map.getCenter !== 'function') return
+      const center = map.getCenter()
+      if (center) map.setCenter(center)
+    },
+    add(map, obj, kind) {
+      // 自定义切片图层走 addTileLayer，标记点/圆/文字标注走 addOverlay
+      if (kind === 'layer') map.addTileLayer(obj)
+      else map.addOverlay(obj)
+    },
+    remove(map, obj, kind) {
+      if (kind === 'layer') map.removeTileLayer(obj)
+      else map.removeOverlay(obj)
+    },
+    destroy(map) {
+      try {
+        map.clearOverlays()
+      } catch (e) {
+        // 卸载阶段吞掉，避免脏状态阻塞路由切换
+      }
+    }
   }
 }
 
@@ -231,7 +274,7 @@ const resolveEl = (slot) => {
 
 /**
  * @param {Object} options
- * @param {'tdt'|'leaflet'} options.engine   引擎标识
+ * @param {'tdt'|'leaflet'|'baidu'} options.engine   引擎标识
  * @param {Number} options.idleMs  引用归零后延迟销毁时间（0 = 立即销毁）
  * @param {Boolean} options.persist 引用归零后不销毁（会话级单实例，供跨路由复用）
  * @param {Object} options.deps    引擎依赖（leaflet 需要 { L }，由页面注入，避免静态打包）
@@ -349,6 +392,9 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0, persist = false, dep
     const add = (entry) => impl.add(host.map, entry.obj, entry.kind)
     const remove = (entry) => impl.remove(host.map, entry.obj, entry.kind)
     const keyOf = (type, fn) => `${type}::${fn && fn.toString()}`
+    // 天地图的 addOverLay / Leaflet 的 addLayer / BMap 的 addOverlay + addTileLayer 收敛到同一套代理
+    const ADD_KINDS = { addOverLay: 'overlay', addOverlay: 'overlay', addLayer: 'layer', addTileLayer: 'layer' }
+    const REMOVE_KINDS = { removeOverLay: 'overlay', removeOverlay: 'overlay', removeLayer: 'layer', removeTileLayer: 'layer' }
 
     const track = (obj, kind = 'overlay') => {
       if (!obj) return obj
@@ -372,30 +418,31 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0, persist = false, dep
       viewTracking = true
       facade = new Proxy(rawMap, {
         get(target, prop) {
-          if (prop === 'addOverLay' || prop === 'addLayer') {
+          if (ADD_KINDS[prop]) {
+            const kind = ADD_KINDS[prop]
             return (obj) => {
-              const kind = prop === 'addLayer' ? 'layer' : 'overlay'
               track(obj, kind)
               // 代理壳代管装卸：可见时立即落图，失活时 track 已将其摘掉
               if (visible && host.map && obj) impl.add(host.map, obj, kind)
               return facade
             }
           }
-          if (prop === 'removeOverLay' || prop === 'removeLayer') {
+          if (REMOVE_KINDS[prop]) {
+            const kind = REMOVE_KINDS[prop]
             return (obj) => {
               const idx = entries.findIndex((e) => e.obj === obj)
               if (idx > -1) {
                 const [entry] = entries.splice(idx, 1)
                 if (host.map) remove(entry)
               } else if (host.map) {
-                impl.remove(host.map, obj, prop === 'removeLayer' ? 'layer' : 'overlay')
+                impl.remove(host.map, obj, kind)
               }
               return facade
             }
           }
           if (prop === 'hasLayer') return (obj) => entries.some((e) => e.obj === obj)
           // 共享实例下清屏只能清本页的，否则会把别的页的图层一起扫掉
-          if (prop === 'clearOverLays' || prop === 'clearLayers') {
+          if (prop === 'clearOverLays' || prop === 'clearOverlays' || prop === 'clearLayers') {
             return () => {
               if (host.map) entries.forEach(remove)
               entries.length = 0
