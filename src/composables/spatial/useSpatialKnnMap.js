@@ -26,7 +26,7 @@ export function useSpatialKnnMap({
   let bboxLayer = null
   let pMarker = null
 
-  const adapter = useMapAdapter({ engine: 'tdt' })
+  const adapter = useMapAdapter({ engine: 'tdt', persist: true })
   const scope = adapter.createScope()
 
   let slotEl = null

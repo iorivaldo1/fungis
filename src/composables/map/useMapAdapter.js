@@ -233,9 +233,10 @@ const resolveEl = (slot) => {
  * @param {Object} options
  * @param {'tdt'|'leaflet'} options.engine   引擎标识
  * @param {Number} options.idleMs  引用归零后延迟销毁时间（0 = 立即销毁）
+ * @param {Boolean} options.persist 引用归零后不销毁（会话级单实例，供跨路由复用）
  * @param {Object} options.deps    引擎依赖（leaflet 需要 { L }，由页面注入，避免静态打包）
  */
-export function useMapAdapter({ engine = 'tdt', idleMs = 0, deps = null } = {}) {
+export function useMapAdapter({ engine = 'tdt', idleMs = 0, persist = false, deps = null } = {}) {
   const impl = ENGINE_IMPLS[engine]
   if (!impl) throw new Error(`[useMapAdapter] 未注册的地图引擎: ${engine}`)
 
@@ -310,6 +311,15 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0, deps = null } = {}) 
     }
     if (host.refs > 0) return
 
+    if (persist) {
+      // 会话级单实例：只摘引用，实例泊在隐藏容器里等下一个路由复用
+      if (host.timer) {
+        clearTimeout(host.timer)
+        host.timer = null
+      }
+      return
+    }
+
     if (idleMs > 0) {
       host.timer = setTimeout(destroyHost, idleMs)
     } else {
@@ -329,40 +339,129 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0, deps = null } = {}) 
     }
 
     const entries = []
+    const wrappers = new Map()
     let visible = true
+    // 只有调用过 wrap() 的页面（水系页 / 未来的旧脚本）才记相机，空间索引三页保持原有共享相机行为
+    let viewTracking = false
+    let savedView = null
+    let facade = null
 
     const add = (entry) => impl.add(host.map, entry.obj, entry.kind)
     const remove = (entry) => impl.remove(host.map, entry.obj, entry.kind)
+    const keyOf = (type, fn) => `${type}::${fn && fn.toString()}`
+
+    const track = (obj, kind = 'overlay') => {
+      if (!obj) return obj
+      const entry = { obj, kind }
+      entries.push(entry)
+      // 失活页在后台新画的叠置物直接摘掉，等 show() 再装回
+      if (!visible) remove(entry)
+      return obj
+    }
+
+    const forget = (obj) => {
+      const idx = entries.findIndex((e) => e.obj === obj)
+      if (idx > -1) entries.splice(idx, 1)
+    }
+
+    /**
+     * 天地图版代理壳：给旧脚本（public/js/*.js）用的兼容层。
+     * 叠置物进本页作用域，清屏只清本页，事件只在本页激活时生效。
+     */
+    const wrap = (rawMap) => {
+      viewTracking = true
+      facade = new Proxy(rawMap, {
+        get(target, prop) {
+          if (prop === 'addOverLay' || prop === 'addLayer') {
+            return (obj) => {
+              const kind = prop === 'addLayer' ? 'layer' : 'overlay'
+              track(obj, kind)
+              // 代理壳代管装卸：可见时立即落图，失活时 track 已将其摘掉
+              if (visible && host.map && obj) impl.add(host.map, obj, kind)
+              return facade
+            }
+          }
+          if (prop === 'removeOverLay' || prop === 'removeLayer') {
+            return (obj) => {
+              const idx = entries.findIndex((e) => e.obj === obj)
+              if (idx > -1) {
+                const [entry] = entries.splice(idx, 1)
+                if (host.map) remove(entry)
+              } else if (host.map) {
+                impl.remove(host.map, obj, prop === 'removeLayer' ? 'layer' : 'overlay')
+              }
+              return facade
+            }
+          }
+          if (prop === 'hasLayer') return (obj) => entries.some((e) => e.obj === obj)
+          // 共享实例下清屏只能清本页的，否则会把别的页的图层一起扫掉
+          if (prop === 'clearOverLays' || prop === 'clearLayers') {
+            return () => {
+              if (host.map) entries.forEach(remove)
+              entries.length = 0
+              return facade
+            }
+          }
+          if (prop === 'addEventListener') {
+            return (type, fn) => {
+              const wrapped = (...args) => { if (visible) fn.apply(null, args) }
+              wrappers.set(keyOf(type, fn), { type, fn, wrapped })
+              target.addEventListener(type, wrapped)
+              return facade
+            }
+          }
+          if (prop === 'removeEventListener') {
+            return (type, fn) => {
+              const k = keyOf(type, fn)
+              const rec = wrappers.get(k)
+              target.removeEventListener(type, rec ? rec.wrapped : fn)
+              wrappers.delete(k)
+              return facade
+            }
+          }
+          const value = target[prop]
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+        set(target, prop, value) {
+          target[prop] = value
+          return true
+        }
+      })
+      return facade
+    }
 
     scope = {
-      track(obj, kind = 'overlay') {
-        if (!obj) return obj
-        const entry = { obj, kind }
-        entries.push(entry)
-        // 失活页在后台新画的叠置物直接摘掉，等 show() 再装回
-        if (!visible) remove(entry)
-        return obj
-      },
-      forget(obj) {
-        const idx = entries.findIndex((e) => e.obj === obj)
-        if (idx > -1) entries.splice(idx, 1)
-      },
+      wrap,
+      track,
+      forget,
       show() {
         visible = true
         if (!host.map) return
         entries.forEach(add)
+        if (viewTracking && savedView) {
+          impl.applyView(host.map, savedView)
+          savedView = null
+        }
       },
       hide() {
         visible = false
         if (!host.map) return
         entries.forEach(remove)
+        if (viewTracking) {
+          const center = host.map.getCenter()
+          savedView = { center: [center.getLng(), center.getLat()], zoom: host.map.getZoom() }
+        }
       },
       isVisible: () => visible,
       size: () => entries.length,
       dispose() {
-        // 卸载时先把本页叠置物从地图上摘干净，避免共享实例里残留
-        if (host.map) entries.forEach(remove)
+        // 卸载时先把本页叠置物与事件从地图上摘干净，避免共享实例里残留
+        if (host.map) {
+          entries.forEach(remove)
+          wrappers.forEach((rec) => host.map.removeEventListener(rec.type, rec.wrapped))
+        }
         entries.length = 0
+        wrappers.clear()
         host.scopes.delete(scope)
       }
     }

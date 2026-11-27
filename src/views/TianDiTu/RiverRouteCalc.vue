@@ -1,6 +1,6 @@
 <template>
   <div class="map-container">
-    <div id="mapDiv">
+    <div id="mapDiv" ref="mapSlot">
       <button id="func1" @click.stop="toggleLayer">隐藏图层</button>
       <button id="river_route" @click.stop="toggleRiverRoute">获取河流路线</button>
       <div id="route_info_panel">
@@ -27,12 +27,17 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, onActivated, onDeactivated, ref } from 'vue';
 import { RiverRouteTool } from '../../../public/js/river_route.js';
 import { loadTiandituScript } from '@/utils/tiandituToken.js';
+import { useMapAdapter } from '@/composables/map/useMapAdapter.js';
 
 const showPageInfo = ref(true);
+const mapSlot = ref(null);
 let map = null;
+// 会话级共享天地图实例：空间索引三页与本页共用一份，切路由不重建
+const mapAdapter = useMapAdapter({ engine: 'tdt', persist: true });
+const mapScope = mapAdapter.createScope();
 let wmtsLayer = null;
 let isWmtsVisible = true;
 let riverRouteTool = null;
@@ -70,8 +75,10 @@ onMounted(async () => {
   try {
     await loadTiandituScript();
     
-    map = new window.T.Map("mapDiv");
-    map.centerAndZoom(new window.T.LngLat(103.01, 29.99), 15);
+    // map 实为 scope.wrap(rawMap) 的代理壳：旧脚本的 addOverLay / 事件都自动落进本页作用域
+    map = mapScope.wrap(mapAdapter.acquire(mapSlot.value, {
+      initialView: { center: [103.01, 29.99], zoom: 15 }
+    }).map);
 
   fetch(capsUrl)
     .then(res => {
@@ -124,10 +131,23 @@ onMounted(async () => {
   }
 });
 
+onActivated(() => {
+  mapAdapter.attach(mapSlot.value);
+  mapAdapter.resize();
+  mapScope.show();
+});
+
+onDeactivated(() => {
+  mapScope.hide();
+  mapAdapter.detach(mapSlot.value);
+});
+
 onUnmounted(() => {
   if (riverRouteTool) {
     riverRouteTool.clearRouteOverlays();
   }
+  mapAdapter.release();
+  map = null;
 });
 
 function toggleLayer() {
