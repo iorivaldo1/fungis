@@ -55,7 +55,7 @@ fungis/
 │   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
 │   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
 │   │   └── api.js               # 两域共用接口前缀
-│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（9 个，共 1033 行；legacy 脚本已整体下线）
+│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（10 个，共 1206 行；legacy 脚本已整体下线）
 │   │   ├── useFungisPanels.js   # 底部 8 个面板互斥：activePanelId 同时派生按钮 active 与面板显隐
 │   │   ├── useClickInfo.js      # 地图点击拾取：WGS84/BD09/CGCS2000 → 红点与面板数值
 │   │   ├── useLocateForm.js     # 多系坐标定位表单：行显隐、轴标签、三系换算与带号前缀
@@ -64,7 +64,8 @@ fungis/
 │   │   ├── useVectorLayers.js   # SHP/JSON 图层注册表：记录纯数据 + source/layer 按 id 挂摘
 │   │   ├── useLayerUpload.js    # 矢量文件上传：FileList → GeoJSON（zip / shp+prj+dbf / geojson）
 │   │   ├── useMeasure.js        # 空间量算：测距/测面状态、measure-source 三层、距离与面积气泡
-│   │   └── usePhotoLocator.js   # 照片 EXIF GPS：解析落点、marker、预览浮层与 objectURL 回收
+│   │   ├── usePhotoLocator.js   # 照片 EXIF GPS：解析落点、marker、预览浮层与 objectURL 回收
+│   │   └── useRoutePanel.js     # 路径面板模式/选点/坐标/多点集合：管理器快照 → 响应式 state
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
@@ -119,6 +120,12 @@ npm install
 npm run dev        # 默认 3000 端口，scripts/dev-chrome.cjs 会拉起 Chrome
 ```
 
+回归（需先起 dev server，默认打到 `http://localhost:3010/maplibre-gl`）：
+
+```bash
+node scripts/maplibre_jq_regress.cjs   # headless Chrome + CDP，52 项：面板/拾取/定位/图层/量算/照片/路线面板
+```
+
 常用变量（`.env.development` / `.env.production`）：`VITE_PROXY_TARGET`（PG 后端）、`TOOMAP_FONTS_DIR`（本地字体目录，dev 由 Vite 中间件映射 `/toomap_fonts/*`）。
 
 ## 构建与部署
@@ -142,7 +149,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），底部 8 个工具面板的互斥、点击查询、多系坐标定位、定位结果台账、设备当前定位以及 SHP/JSON 矢量图层的上传与列表也改由 `composables/maplibre/`（7 个 composable）+ `components/maplibre/VectorLayerList.vue` 状态驱动；jQuery 仅剩 `public/Public/js/` 下 legacy 脚本内部使用（`fungis_maplibre_tools.js` 20 处 / `pgrb_route_manager.js` 315 处）。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），底部 8 个工具面板的互斥、点击查询、多系坐标定位、定位结果台账、设备当前定位以及 SHP/JSON 矢量图层的上传与列表改由 `composables/maplibre/`（10 个 composable）+ `components/maplibre/VectorLayerList.vue` 状态驱动；其中路线面板的模式切换、起终点选点、坐标输入与多起点/多终点集合已改走管理器快照桥（坐标不再存在 DOM 输入框里）。jQuery 仅剩 `public/Public/js/pgrb_route_manager.js` 内部使用（217 处，规划请求/结果卡、导航抽屉、动画条与三个弹窗待续）。
 - **三维与模拟**：现切三维地形（`views/lab-3d/TerrainSandboxPage.vue` 单页 + `terrain/` 四模块，含网格线框切换与扩散查询，原三页 3311 行 → 2806 行）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、WebGL 物理场模拟（`views/lab-3d/SimulationStagePage.vue` 外壳 + `simulation/` 三场景与共享地形加载，切场景先销毁 WebGL 上下文再重建，原三页 1781 行 → 1732 行）。
 - **GIS 工具箱**：在线瓦片框选下载、百度坐标系两模式（`views/tools/BaiduCrsPage.vue` 单页 + `baiduCrs/` 坐标偏差与切片模块，共用一份 BMap 实例，原两页 678 行 → 856 行；行数不降是因为两个面板/样式并进同一文件，省下的是实例、事件与生命周期各一份）。
 

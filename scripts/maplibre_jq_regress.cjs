@@ -1,7 +1,8 @@
 /**
- * 临时回归：fungis 底部工具面板去 jQuery 第一刀
- * 覆盖：面板互斥/收起/关闭按钮/Esc、点击拾取三系坐标、量算 Esc 优先、定位表单联动
- * 运行：node scripts/.tmp_jq_regress.cjs
+ * MapLibre 旗舰页去 jQuery 回归（headless Chrome + CDP）
+ * 覆盖：A 底部面板互斥/点击拾取、B 坐标定位表单/台账/当前定位、C 矢量图层、
+ *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）
+ * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
 const os = require('node:os')

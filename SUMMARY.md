@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）在用；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
+- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（3,017 行 / 217 处 `$()`）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -377,6 +377,25 @@
 
 提交：`10bdcff`
 
+**3.2-O `pgrb_route_manager.js` 去 jQuery 第一刀：模式 / 选点 / 坐标 / 多点集合 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useRoutePanel.js` | 173 | 管理器 UI 快照 → 响应式 state；范式 / 选点 / 坐标 / 多点集合的模板事件转方法调用 |
+| `public/Public/js/pgrb_route_manager.js` | 3,017 | 新增 `routeCoords` / `getRouteCoords` / `setRouteCoords` / `getUiSnapshot` / `_emitUi`；删 `renderDestsListDOM` / `renderOrigsListDOM` 与 24 处 DOM 绑定 |
+| `views/MapLibre_GL.vue` | 1,612 | 范式 `active`、单 / 多点分组显隐、选点按钮文案、坐标弹窗、两个多点列表全部派生；坐标输入 `:value` + `@input` |
+| `scripts/maplibre_jq_regress.cjs` | 949 | 原 `.tmp_jq_regress.cjs` 改名纳入版本库，新增 E 组 8 项 |
+
+- 起终点坐标不再以 DOM 为存储：旧实现 `$('#startLng').val()` 既是读取源也是写入目标（8 处读、3 处写），改成 `routeCoords`（文本）+ `getRouteCoords()`（数值），`setRouteCoords(patch, render)` 一步完成「写状态 → 推快照 → 重算图钉」。
+- 管理器与 Vue 之间走快照桥：`onUiChange(snapshot)` 推送、`getUiSnapshot()` 供首次 `attach()` 对齐；Vue 侧只渲染，输入框用 `:value` + `@input` 而不是 `v-model`，避免双向回写成环。
+- 拖拽图钉时 `updatePinsGeojson` 每帧推快照，`apply()` 对 `dests` / `origs` 做内容比对，未变不换引用，列表不跟着重渲染。
+- 范式与选点按钮的 `active` / 文案、单点多点分组显隐全部由 `routeUi` 派生，管理器只留 `switchParadigm` / `togglePickMode` / `toggleContinuousPicking` 三个状态方法（`picking-cursor` 从 jQuery 改 `classList`）。
+- `planRoute` / `renderRouteResult` / `renderMultiRoutesResult` / `startRouteAnimation` 里 4 处 `$('#startLng').val()` 同步换成 `getRouteCoords()`：Vue 尚未 flush 时读 DOM 会拿到上一帧的值。
+- 隐藏兼容节点 `#paradigmBadge` 随最后一处写入一起删除，不再保留只有兼容用途的死节点。
+- 验证：构建 6.34s；CDP 52/52 PASS——A/B/C/D 46 项保持，E 组 8 项覆盖范式切换与分组显隐、坐标弹窗开合与逐字输入后的文本 / 高亮 / 图钉要素、互换起终点、地图选点后自动复位拾取态、N 对 1 连续选点两条 → 单条删除 → 清空、重置回空态。
+
+提交：`c39adbc`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -408,11 +427,12 @@
 | 矢量图层卡片抽成子组件复用 | SHP 与 JSON 的卡片结构（色点 / 名称 / 显隐 / 聚焦 / 删除 / 标注下拉 / 空态）完全等价，各写一遍等于维护两份 DOM 契约；抽成 `VectorLayerList.vue` 后两个面板只保留 emit 接线，类名沿用 `.layer-item-card` 等既有规则，视觉零改动 |
 | 图层记录不存 geojson | 整份要素集合进 `ref` 会被 Vue 深代理，大文件上传时响应式开销全落在几何坐标上；geojson 只交给 `addSource`，记录只留列表渲染需要的字段 |
 | MapLibre 图层与量算的地图事件成对绑定 | 相机飞行、橡皮筋预览、双击收尾都依赖地图实例的回调，而在模板上监不到；`bind()` 在 mount 后调一次、`dispose()` 里逐个 `off`，`raw` 标记与 marker 不进 `ref`，路由往返不留指向旧地图的句柄 |
+| 路线面板用「快照桥」而不是 `v-model` 双向绑定 | 坐标、范式、选点态的真实来源在地图侧（图钉、吸附引线、边界校验都要用），若模板改成 `v-model` 就会形成两个写入口；管理器推只读快照、模板事件只调方法，单向流下 Vue 重渲染不会反向覆盖管理器状态 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已收敛到最后一处：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,574 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）仍依赖 jQuery，`.sh` 与页面 `scriptList` 里的 jQuery 加载暂时不能摘。
+2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,612 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,017 行 / 217 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉其中路线面板的模式 / 选点 / 坐标 / 多点集合，剩余为规划请求与结果卡、导航抽屉、动画控制条、路网下拉与管理 / 行政区 / 上传三个弹窗；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
