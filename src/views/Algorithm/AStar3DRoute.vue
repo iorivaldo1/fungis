@@ -180,10 +180,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, shallowRef, onMounted, onUnmounted, markRaw } from 'vue'
+import { ref, reactive, computed, shallowRef, onMounted, onUnmounted, onActivated, onDeactivated, markRaw } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import UploadBtn from '@/components/UploadBtn.vue'
+import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 import LocationBtn from '@/components/LocationBtn.vue'
 import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
 import HeapAnimPlayer from '@/components/routing/HeapAnimPlayer.vue'
@@ -310,6 +311,10 @@ const xzqBuildSteps = [
 ]
 
 let map = null
+// 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
+const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L } })
+const mapScope = mapAdapter.createScope()
+let rawMap = null
 let vecLayer = null
 let cvaLayer = null
 let baseMapGroup = null
@@ -655,17 +660,20 @@ onMounted(() => {
   )
   const safeBounds = targetBounds.pad(0.3)
 
-  map = L.map(mapContainer.value, {
-    center: [30.632, 104.114],
-    zoom: 17,
-    minZoom: 6,
-    maxZoom: 18,
-    maxBounds: safeBounds,
-    maxBoundsViscosity: 1.0,
-    zoomControl: true,
-    attributionControl: false,
-    preferCanvas: false
-  })
+  // 共享实例：实例、宿主 div、相机快照都由 adapter / scope 持有，本页只拿代理壳
+  rawMap = mapAdapter.acquire(mapContainer.value, {
+    initialView: { center: [30.632, 104.114], zoom: 17 },
+    options: {
+      minZoom: 6,
+      maxZoom: 18,
+      maxBounds: safeBounds,
+      maxBoundsViscosity: 1.0,
+      zoomControl: true,
+      attributionControl: false,
+      preferCanvas: false
+    }
+  }).map
+  map = mapScope.wrap(rawMap)
 
   mapInstance.value = map
   ensureMapPanes()
@@ -722,16 +730,28 @@ onMounted(() => {
   window.addEventListener('keydown', onNavKeyDown)
 })
 
+onActivated(() => {
+  // 切回本 tab：把共享实例的宿主 div 换挂回本页，并恢复本页相机与图层
+  mapAdapter.attach(mapContainer.value)
+  mapAdapter.resize()
+  mapScope.show()
+})
+
+onDeactivated(() => {
+  // 离开本 tab：相机快照 + 本页图层整组摘除，实例留给下一个 tab
+  mapScope.hide()
+  mapAdapter.detach(mapContainer.value)
+})
+
 onUnmounted(() => {
   clearAnimateLayers()
   destroyAnimationLayers()
   clearBuildTimers()
   window.removeEventListener('keydown', onNavKeyDown)
   clearNavHighlight()
-  if (map) {
-    map.remove()
-    map = null
-  }
+  mapAdapter.release()
+  map = null
+  rawMap = null
 })
 </script>
 

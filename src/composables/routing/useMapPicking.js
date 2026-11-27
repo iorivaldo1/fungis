@@ -76,7 +76,7 @@ export function useMapPicking({
         showBoundaryWarningPopup([sLat, sLon], '起点坐标超出路网边界范围')
         startLng.value = ''
         startLat.value = ''
-        if (startMarker) { startMarker.remove(); startMarker = null }
+        if (startMarker) { map.removeLayer(startMarker); startMarker = null }
       } else {
         if (startMarker) {
           startMarker.setLatLng([sLat, sLon])
@@ -86,7 +86,7 @@ export function useMapPicking({
         }
       }
     } else if (startMarker) {
-      startMarker.remove()
+      map.removeLayer(startMarker)
       startMarker = null
     }
 
@@ -95,7 +95,7 @@ export function useMapPicking({
         showBoundaryWarningPopup([eLat, eLon], '终点坐标超出路网边界范围')
         endLng.value = ''
         endLat.value = ''
-        if (endMarker) { endMarker.remove(); endMarker = null }
+        if (endMarker) { map.removeLayer(endMarker); endMarker = null }
       } else {
         if (endMarker) {
           endMarker.setLatLng([eLat, eLon])
@@ -105,7 +105,7 @@ export function useMapPicking({
         }
       }
     } else if (endMarker) {
-      endMarker.remove()
+      map.removeLayer(endMarker)
       endMarker = null
     }
   }
@@ -145,7 +145,8 @@ export function useMapPicking({
   function removeDestPoint(idx) {
     const target = multiDestPoints.value[idx]
     if (target && target.marker) {
-      target.marker.remove()
+      const map = getMap()
+      if (map) map.removeLayer(target.marker)
     }
     multiDestPoints.value.splice(idx, 1)
     multiDestPoints.value.forEach((pt, i) => {
@@ -161,8 +162,9 @@ export function useMapPicking({
   }
 
   function clearDestPoints() {
+    const map = getMap()
     multiDestPoints.value.forEach(pt => {
-      if (pt && pt.marker) pt.marker.remove()
+      if (pt && pt.marker && map) map.removeLayer(pt.marker)
     })
     multiDestPoints.value = []
     clearMultiRoutes()
@@ -172,7 +174,8 @@ export function useMapPicking({
   function removeOrigPoint(idx) {
     const target = multiOrigPoints.value[idx]
     if (target && target.marker) {
-      target.marker.remove()
+      const map = getMap()
+      if (map) map.removeLayer(target.marker)
     }
     multiOrigPoints.value.splice(idx, 1)
     multiOrigPoints.value.forEach((pt, i) => {
@@ -188,8 +191,9 @@ export function useMapPicking({
   }
 
   function clearOrigPoints() {
+    const map = getMap()
     multiOrigPoints.value.forEach(pt => {
-      if (pt && pt.marker) pt.marker.remove()
+      if (pt && pt.marker && map) map.removeLayer(pt.marker)
     })
     multiOrigPoints.value = []
     clearMultiRoutes()

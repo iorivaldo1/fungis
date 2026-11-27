@@ -10,11 +10,14 @@ import { ref } from 'vue'
  * 边界：
  * - 只负责「实例 + 容器 + 叠置物作用域」，不碰各页面的图层内容与步进状态机；
  * - 引擎差异收在 ENGINE_IMPLS，页面只面向 acquire / attach / detach / release；
- * - 当前只注册天地图（3.2-B 空间索引三页）；Leaflet 适配等 3.2-C 接
- *   AStar3DRoute / RoadRouteCalc 时再补，避免提交未被跑过的代码路径。
+ * - 天地图（tdt）：叠置物由页面显式 track/forget，整组 add/remove；
+ * - Leaflet（leaflet）：用 scope.wrap(map) 代理 addLayer/removeLayer/hasLayer/on/off，
+ *   页面代码不改写法，图层自动落进本页的 L.layerGroup，事件只在本页激活时生效。
+ *   Leaflet 由页面注入 deps.L，避免把 leaflet 静态打进天地图页面的 chunk。
  *
  * 跨引擎限制：天地图 T.Map 与 Leaflet L.map 各自独占容器与图层栈，无法互换；
- * 「共享实例」只在同引擎内成立（QIX/SBN/GiST ↔ 水系溯源 共用一份天地图实例）。
+ * 「共享实例」只在同引擎内成立（A* ↔ pgRouting 共用一份 Leaflet 实例，
+ * QIX/SBN/GiST ↔ 水系溯源 共用一份天地图实例）。
  */
 
 const hosts = new Map()
@@ -25,15 +28,15 @@ const HOST_CLASS = 'map-adapter-host'
 
 const ENGINE_IMPLS = {
   tdt: {
-    create(hostEl, initialView) {
-      const map = new window.T.Map(hostEl)
-      if (initialView && Array.isArray(initialView.center)) {
-        map.centerAndZoom(
-          new window.T.LngLat(initialView.center[0], initialView.center[1]),
-          initialView.zoom
-        )
-      }
-      return map
+    create(hostEl) {
+      return new window.T.Map(hostEl)
+    },
+    applyView(map, initialView) {
+      if (!map || !initialView || !Array.isArray(initialView.center)) return
+      map.centerAndZoom(
+        new window.T.LngLat(initialView.center[0], initialView.center[1]),
+        initialView.zoom
+      )
     },
     resize(map) {
       if (map && typeof map.checkResize === 'function') map.checkResize()
@@ -53,6 +56,131 @@ const ENGINE_IMPLS = {
       } catch (e) {
         // 卸载阶段吞掉，避免脏状态阻塞路由切换
       }
+    }
+  },
+
+  leaflet: {
+    create(hostEl, { options, deps } = {}) {
+      const L = deps && deps.L
+      if (!L) throw new Error('[useMapAdapter] leaflet 引擎需要 useMapAdapter({ deps: { L } })')
+      return L.map(hostEl, {
+        zoomControl: true,
+        attributionControl: false,
+        preferCanvas: false,
+        ...(options || {})
+      })
+    },
+    applyView(map, initialView) {
+      if (!map || !initialView || !Array.isArray(initialView.center)) return
+      // Leaflet 的 center 是 [lat, lng]，与天地图 [lng, lat] 相反
+      map.setView(initialView.center, initialView.zoom, { animate: false })
+    },
+    resize(map) {
+      if (map && typeof map.invalidateSize === 'function') map.invalidateSize({ animate: false })
+    },
+    add(map, obj) {
+      map.addLayer(obj)
+    },
+    remove(map, obj) {
+      map.removeLayer(obj)
+    },
+    destroy(map) {
+      try {
+        map.remove()
+      } catch (e) {
+        // 卸载阶段吞掉，避免脏状态阻塞路由切换
+      }
+    },
+    /** Leaflet 的图层作用域：一个页面一份 L.layerGroup + 一层代理壳 */
+    createScope(host, deps) {
+      const L = deps && deps.L
+      if (!L) throw new Error('[useMapAdapter] leaflet 作用域需要 deps.L')
+
+      const group = L.layerGroup()
+      const wrappers = new Map()
+      let visible = true
+      let savedView = null
+      let facade = null
+
+      const key = (type, fn) => `${type}::${fn && fn.toString()}`
+
+      const wrap = (rawMap) => {
+        facade = new Proxy(rawMap, {
+          get(target, prop) {
+            if (prop === 'addLayer') {
+              return (layer) => { if (layer) group.addLayer(layer); return facade }
+            }
+            if (prop === 'removeLayer') {
+              return (layer) => { if (layer) group.removeLayer(layer); return facade }
+            }
+            if (prop === 'hasLayer') return (layer) => group.hasLayer(layer)
+            if (prop === 'eachLayer') {
+              return (fn, ctx) => { group.eachLayer(fn, ctx); return facade }
+            }
+            // 共享实例下不能真的 remove 地图，卸载交给 adapter.release()
+            if (prop === 'remove') return () => facade
+            if (prop === 'on' || prop === 'addEventListener') {
+              return (type, fn, ctx) => {
+                const wrapped = (...args) => { if (visible) fn.apply(ctx, args) }
+                wrappers.set(key(type, fn), wrapped)
+                target.on(type, wrapped, ctx)
+                return facade
+              }
+            }
+            if (prop === 'off' || prop === 'removeEventListener') {
+              return (type, fn, ctx) => {
+                const k = key(type, fn)
+                target.off(type, wrappers.get(k) || fn, ctx)
+                wrappers.delete(k)
+                return facade
+              }
+            }
+            const value = target[prop]
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+          set(target, prop, value) {
+            target[prop] = value
+            return true
+          }
+        })
+        return facade
+      }
+
+      const scope = {
+        wrap,
+        track(obj) {
+          group.addLayer(obj)
+          return obj
+        },
+        forget(obj) {
+          group.removeLayer(obj)
+        },
+        show() {
+          visible = true
+          if (!host.map) return
+          if (!host.map.hasLayer(group)) host.map.addLayer(group)
+          if (savedView) {
+            host.map.setView(savedView.center, savedView.zoom, { animate: false })
+            savedView = null
+          }
+        },
+        hide() {
+          visible = false
+          if (!host.map) return
+          savedView = { center: host.map.getCenter(), zoom: host.map.getZoom() }
+          if (host.map.hasLayer(group)) host.map.removeLayer(group)
+        },
+        isVisible: () => visible,
+        size: () => Object.keys(group._layers || {}).length,
+        dispose() {
+          if (host.map && host.map.hasLayer(group)) host.map.removeLayer(group)
+          group.clearLayers()
+          wrappers.clear()
+          host.scopes.delete(scope)
+        }
+      }
+
+      return scope
     }
   }
 }
@@ -103,10 +231,11 @@ const resolveEl = (slot) => {
 
 /**
  * @param {Object} options
- * @param {'tdt'} options.engine   引擎标识
+ * @param {'tdt'|'leaflet'} options.engine   引擎标识
  * @param {Number} options.idleMs  引用归零后延迟销毁时间（0 = 立即销毁）
+ * @param {Object} options.deps    引擎依赖（leaflet 需要 { L }，由页面注入，避免静态打包）
  */
-export function useMapAdapter({ engine = 'tdt', idleMs = 0 } = {}) {
+export function useMapAdapter({ engine = 'tdt', idleMs = 0, deps = null } = {}) {
   const impl = ENGINE_IMPLS[engine]
   if (!impl) throw new Error(`[useMapAdapter] 未注册的地图引擎: ${engine}`)
 
@@ -115,10 +244,18 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0 } = {}) {
 
   const attach = (slot) => {
     const el = resolveEl(slot)
-    if (el && host.hostEl.parentElement !== el) el.appendChild(host.hostEl)
+    if (!el) return
+    // 宿主 div 不在模板里，页面 scoped 样式靠 data-v-* 命中，这里把这组属性抄过来
+    for (const attr of Array.from(el.attributes)) {
+      if (attr.name.startsWith('data-v-')) host.hostEl.setAttribute(attr.name, attr.value)
+    }
+    if (host.hostEl.parentElement !== el) el.appendChild(host.hostEl)
   }
 
-  const detach = () => {
+  const detach = (slot) => {
+    // 只在宿主还挂在本页 slot 里时才回收，避免切换时序把新页的宿主抢走
+    const el = slot ? resolveEl(slot) : null
+    if (el && host.hostEl.parentElement !== el) return
     const park = getParkEl()
     if (host.hostEl.parentElement !== park) park.appendChild(host.hostEl)
   }
@@ -142,7 +279,7 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0 } = {}) {
    * 取当前引擎的地图实例：首次创建并挂到 slot，之后复用同一实例。
    * @returns {{ map: any, reused: boolean }}
    */
-  const acquire = (slot, { initialView } = {}) => {
+  const acquire = (slot, { initialView, options } = {}) => {
     if (host.timer) {
       clearTimeout(host.timer)
       host.timer = null
@@ -151,10 +288,16 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0 } = {}) {
     host.refs += 1
     const reused = !!host.map
 
-    // 先入 DOM 再创建：T.Map 初始化会直接量容器尺寸
+    // 先入 DOM 再创建：两个引擎都要量容器尺寸
     attach(slot)
-    if (!host.map) host.map = impl.create(host.hostEl, initialView)
-    else resize()
+    if (!host.map) {
+      host.map = impl.create(host.hostEl, { initialView, options, deps })
+      if (typeof impl.applyView === 'function') impl.applyView(host.map, initialView)
+    } else {
+      resize()
+      // 复用时把相机交还给本页的初始视野（每页各自记住自己的位置由 scope 负责）
+      if (typeof impl.applyView === 'function') impl.applyView(host.map, initialView)
+    }
 
     return { map: host.map, reused }
   }
@@ -179,6 +322,12 @@ export function useMapAdapter({ engine = 'tdt', idleMs = 0 } = {}) {
    * 避免 A 页的包围盒、折线、查询点标记串到 B 页。
    */
   const createScope = () => {
+    if (typeof impl.createScope === 'function') {
+      scope = impl.createScope(host, deps)
+      host.scopes.add(scope)
+      return scope
+    }
+
     const entries = []
     let visible = true
 

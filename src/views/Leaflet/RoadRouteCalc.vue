@@ -303,9 +303,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 
 const mapContainer = ref(null)
 const shpFileInput = ref(null)
@@ -349,6 +350,10 @@ const uploadMsg = reactive({
 })
 
 let map = null
+// 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
+const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L } })
+const mapScope = mapAdapter.createScope()
+let rawMap = null
 let vecLayer = null
 let cvaLayer = null
 let baseMapGroup = null
@@ -954,17 +959,19 @@ onMounted(() => {
   )
   const safeBounds = targetBounds.pad(0.3)
 
-  map = L.map(mapContainer.value || 'map', {
-    center: [30.632, 104.114],
-    zoom: 17,
-    minZoom: 6,
-    maxZoom: 18,
-    maxBounds: safeBounds,
-    maxBoundsViscosity: 1.0,
-    zoomControl: true,
-    attributionControl: false,
-    preferCanvas: true
-  })
+  map = mapScope.wrap(mapAdapter.acquire(mapContainer.value, {
+    initialView: { center: [30.632, 104.114], zoom: 17 },
+    options: {
+      minZoom: 6,
+      maxZoom: 18,
+      maxBounds: safeBounds,
+      maxBoundsViscosity: 1.0,
+      zoomControl: true,
+      attributionControl: false,
+      // 与 A* 页对齐：共享实例的渲染器口径由首建方决定，索性两页统一用 SVG
+      preferCanvas: false
+    }
+  }).map)
 
   const tk = '73a87062ca36baaed0feebe7989f453a'
 
@@ -1001,11 +1008,21 @@ onMounted(() => {
   fetchRoadNetworks()
 })
 
+onActivated(() => {
+  mapAdapter.attach(mapContainer.value)
+  mapAdapter.resize()
+  mapScope.show()
+})
+
+onDeactivated(() => {
+  mapScope.hide()
+  mapAdapter.detach(mapContainer.value)
+})
+
 onUnmounted(() => {
-  if (map) {
-    map.remove()
-    map = null
-  }
+  mapAdapter.release()
+  map = null
+  rawMap = null
 })
 </script>
 
