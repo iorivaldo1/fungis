@@ -175,7 +175,7 @@
 
         <!-- 快捷工具栏：互换起终点 + 弹出坐标输入框按钮 -->
         <div class="waypoint-toolbar-row">
-          <button type="button" id="btnSwapWaypoints" class="btn-waypoint-tool" title="互换起点和终点">
+          <button type="button" id="btnSwapWaypoints" class="btn-waypoint-tool" title="互换起点和终点" @click="onSwapWaypoints">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
               stroke-linecap="round" stroke-linejoin="round">
               <polyline points="7 10 12 15 17 10"></polyline>
@@ -752,7 +752,7 @@
       </div>
 
       <!-- 3. 独立路径规划控制按钮 -->
-      <button type="button" id="btnToggleRoutePanel" class="btn-circle-tool" title="路径规划面板">
+      <button type="button" id="btnToggleRoutePanel" class="btn-circle-tool" title="路径规划面板" @click="onToggleRoutePanel">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <circle cx="6" cy="19" r="3"></circle>
@@ -951,6 +951,49 @@ let resizeRaf = null
 let middleMouseDownHandler = null
 let mouseMoveHandler = null
 let mouseUpHandler = null
+
+// 路径规划面板：首次展开时才初始化 PgrbRouteManager（面板展开/收起、选点行、坐标弹窗、
+// 开始规划与重置均由管理器内部绑定，页面不再用 jQuery 抓 DOM）
+let routeManagerInited = false
+let legacyBaseApiUrl = ''
+
+function onToggleRoutePanel() {
+  if (routeManagerInited) return
+  routeManagerInited = true
+  if (window.PgrbRouteManager && mapInstance) {
+    window.PgrbRouteManager.init(mapInstance, {
+      geoserverUrl: legacyBaseApiUrl,
+      apiBaseUrl: legacyBaseApiUrl
+    })
+  }
+  // 管理器的事件在本次点击派发之后才生效，首次展开由页面直接处理
+  const panel = document.getElementById('routePanel')
+  if (panel) panel.style.display = 'block'
+  const btn = document.getElementById('btnToggleRoutePanel')
+  if (btn) btn.classList.add('active')
+}
+
+function onSwapWaypoints() {
+  const read = (id) => {
+    const el = document.getElementById(id)
+    return el ? el.value : ''
+  }
+  const write = (id, value) => {
+    const el = document.getElementById(id)
+    if (el) el.value = value
+  }
+  const sLng = read('startLng')
+  const sLat = read('startLat')
+  const eLng = read('endLng')
+  const eLat = read('endLat')
+  write('startLng', eLng)
+  write('startLat', eLat)
+  write('endLng', sLng)
+  write('endLat', sLat)
+  if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
+    window.PgrbRouteManager.updateMarkers()
+  }
+}
 
 // 资源按需动态加载器
 const loadCss = (href) => {
@@ -1292,113 +1335,17 @@ onMounted(async () => {
       map.on('zoom', updateZoomDisplay)
       updateZoomDisplay()
 
-      const $ = window.jQuery || window.$
-
       // 1. 独立初始化 WMTS 背景道路切片与图层控制 (线上生产走当前域名 Nginx /geoserver/ 反向代理)
       const baseApiUrl = isHttps ? '' : (currentHost === 'localhost' ? '' : `http://${currentHost}:8080`)
+      legacyBaseApiUrl = baseApiUrl
       if (window.WmtsRoadManager) {
         window.WmtsRoadManager.init(map, { geoserverUrl: baseApiUrl, apiBaseUrl: baseApiUrl })
       }
 
-      // 2. 点击路径规划按钮后，初次调用并初始化公共路径规划业务引擎
-      let isRouteManagerInited = false
-      const $btnToggleRoute = $('#btnToggleRoutePanel')
-      const $routePanel = $('#routePanel')
+      // 2. 路径规划面板、选点行、坐标弹窗、开始规划/重置等交互由 PgrbRouteManager 内部绑定，
+      //    本页只负责首次展开时懒初始化管理器（页面胶水不再依赖 jQuery）
 
-      $btnToggleRoute.off('click').on('click', function (e) {
-        if (!isRouteManagerInited) {
-          isRouteManagerInited = true
-          if (window.PgrbRouteManager) {
-            window.PgrbRouteManager.init(map, { geoserverUrl: baseApiUrl, apiBaseUrl: baseApiUrl })
-          }
-          $routePanel.fadeIn(200)
-          $btnToggleRoute.addClass('active')
-          e.stopImmediatePropagation()
-        }
-      })
-
-      // 3. 起终点坐标一键快速对调功能
-      $('#btnSwapWaypoints').off('click').on('click', function () {
-        const sLng = $('#startLng').val()
-        const sLat = $('#startLat').val()
-        const eLng = $('#endLng').val()
-        const eLat = $('#endLat').val()
-        $('#startLng').val(eLng)
-        $('#startLat').val(eLat)
-        $('#endLng').val(sLng)
-        $('#endLat').val(sLat)
-        if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-          window.PgrbRouteManager.updateMarkers()
-        }
-      })
-
-      // 4. 弹出式经纬度坐标输入模态框控制
-      const $coordModal = $('#coordInputModal')
-      $('#btnOpenCoordModal').off('click').on('click', function (e) {
-        e.stopPropagation()
-        $coordModal.fadeIn(150)
-      })
-      $('#btnCloseCoordModal').off('click').on('click', function (e) {
-        e.stopPropagation()
-        $coordModal.fadeOut(150)
-      })
-      $('#btnConfirmCoordModal').off('click').on('click', function (e) {
-        e.stopPropagation()
-        if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-          window.PgrbRouteManager.updateMarkers()
-        }
-        $coordModal.fadeOut(150)
-      })
-      $('#btnClearCoordInputs').off('click').on('click', function (e) {
-        e.stopPropagation()
-        $('#startLng, #startLat, #endLng, #endLat').val('')
-        if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-          window.PgrbRouteManager.updateMarkers()
-        }
-      })
-
-      // 5. 点击起终点整行区域快捷进入选点模式
-      $('#groupSingleStart').off('click').on('click', function (e) {
-        if (!$(e.target).closest('#btnPickStart').length) {
-          if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-            window.PgrbRouteManager.togglePickMode('start')
-          } else {
-            $('#btnPickStart').trigger('click')
-          }
-        }
-      })
-      $('#groupSingleEnd').off('click').on('click', function (e) {
-        if (!$(e.target).closest('#btnPickEnd').length) {
-          if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-            window.PgrbRouteManager.togglePickMode('end')
-          } else {
-            $('#btnPickEnd').trigger('click')
-          }
-        }
-      })
-
-      // 6. 显示规划路径模块：点击“开始规划路径”后才动态出现
-      $('#btnPlanRoute').off('click.mlglUi').on('click.mlglUi', function () {
-        const sLng = $('#startLng').val()
-        const eLng = $('#endLng').val()
-        if (sLng && eLng) {
-          if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-            window.PgrbRouteManager.planRoute()
-          }
-          $('#routeResultSection').slideDown(200)
-        }
-      })
-      $('#btnResetRoute').off('click.mlglUi').on('click.mlglUi', function () {
-        if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-          window.PgrbRouteManager.resetRoute()
-        }
-        $('#routeResultSection').slideUp(200)
-        $('#textStartCoord').text('在地图上点击选起点')
-        $('#textEndCoord').text('在地图上点击选终点')
-        $('#groupSingleStart, #groupSingleEnd').removeClass('has-coord')
-      })
-
-      // 7. 初始化从 fungis 移植过来的 8 项核心功能套件
+      // 3. 初始化从 fungis 移植过来的 8 项核心功能套件
       if (window.FungisMapLibreTools) {
         window.FungisMapLibreTools.init(map)
       }
