@@ -55,7 +55,7 @@ fungis/
 │   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
 │   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
 │   │   └── api.js               # 两域共用接口前缀
-│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（10 个，共 1206 行；legacy 脚本已整体下线）
+│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（11 个，共 1342 行；legacy 脚本已整体下线）
 │   │   ├── useFungisPanels.js   # 底部 8 个面板互斥：activePanelId 同时派生按钮 active 与面板显隐
 │   │   ├── useClickInfo.js      # 地图点击拾取：WGS84/BD09/CGCS2000 → 红点与面板数值
 │   │   ├── useLocateForm.js     # 多系坐标定位表单：行显隐、轴标签、三系换算与带号前缀
@@ -65,7 +65,8 @@ fungis/
 │   │   ├── useLayerUpload.js    # 矢量文件上传：FileList → GeoJSON（zip / shp+prj+dbf / geojson）
 │   │   ├── useMeasure.js        # 空间量算：测距/测面状态、measure-source 三层、距离与面积气泡
 │   │   ├── usePhotoLocator.js   # 照片 EXIF GPS：解析落点、marker、预览浮层与 objectURL 回收
-│   │   └── useRoutePanel.js     # 路径面板模式/选点/坐标/多点集合：管理器快照 → 响应式 state
+│   │   ├── useRoutePanel.js     # 路径面板模式/选点/坐标/多点集合：管理器快照 → 响应式 state
+│   │   └── useRouteResult.js    # 规划结果卡：请求态/状态文案/单多路线显隐/卡片列表，200ms 滑动显隐
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
@@ -123,7 +124,7 @@ npm run dev        # 默认 3000 端口，scripts/dev-chrome.cjs 会拉起 Chrom
 回归（需先起 dev server，默认打到 `http://localhost:3010/maplibre-gl`）：
 
 ```bash
-node scripts/maplibre_jq_regress.cjs   # headless Chrome + CDP，52 项：面板/拾取/定位/图层/量算/照片/路线面板
+node scripts/maplibre_jq_regress.cjs   # headless Chrome + CDP，58 项：面板/拾取/定位/图层/量算/照片/路线面板/规划结果卡
 ```
 
 常用变量（`.env.development` / `.env.production`）：`VITE_PROXY_TARGET`（PG 后端）、`TOOMAP_FONTS_DIR`（本地字体目录，dev 由 Vite 中间件映射 `/toomap_fonts/*`）。

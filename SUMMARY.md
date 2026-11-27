@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（3,017 行 / 217 处 `$()`）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
+- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（3,055 行 / 173 处 `$()`）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合、3.2-P 已摘掉规划请求与结果卡；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -396,6 +396,25 @@
 
 提交：`c39adbc`
 
+**3.2-P `pgrb_route_manager.js` 去 jQuery 第二刀：规划请求与结果卡 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useRouteResult.js` | 132 | 请求态、状态文案、单/多路线显隐与多路线卡片列表；结果区 200ms 滑动显隐 |
+| `public/Public/js/pgrb_route_manager.js` | 3,055 | 新增 `routeResult` 镜像 + `setRouteResult` / `setPlanning` / `subscribeUi`；`$()` 217 → 173 处 |
+| `views/MapLibre_GL.vue` | 1,635 | 规划/重置改 `@click`，结果区 `ref`、卡片字段插值与多路线 `v-for`（选中态由 `selectedIdx` 派生） |
+| `scripts/maplibre_jq_regress.cjs` | 1,084 | 新增 F 组 6 项（桩 fetch 的请求中/失败态 + 1:1 结果 + 多路线列表 + 卡片选中 + 重置） |
+
+- 单订阅改成订阅者集合：`onUiChange` 换成 `subscribeUi(fn)` 返回解绑函数，路线面板与结果卡各订一份，`_emitUi()` 逐个通知并捕异常；否则后 attach 的模块会把先 attach 的顶掉。
+- 规划请求的四类 DOM 写（展开区、状态文案与颜色、按钮 disabled/文案、单多路线分组显隐）全部收进 `routeResult`；`planRoute` 里 13 处 `$('#btnPlanRoute').prop('disabled', false).text('开始规划路径')` 统一变 `setPlanning(false)`。
+- 结果区不能 `v-show`：`.route-result-section` 的基线是 `display:flex`，空串恢复会被样式表压回；改成模板 `ref` + Web Animations 复刻 `slideDown/slideUp(200)`（量 `scrollHeight` → 高度/透明度动画 → 收尾清内联样式），首次对齐不播动画。
+- 多路线卡片从 `$('#multiRouteList').html(...)` + 事件重绑改成纯数据推送 + `v-for`：管理器只给 `{ idx, label, color, distText }`，选中态由 `selectedIdx` 派生，`focusRoute()` 只改状态与地图图斑。
+- 顺带修两个既有缺陷：① `renderMultiRoutesResult` 里 `geometry: geojson24` 是未定义变量，批处理算路必抛 `ReferenceError`（已改回 `geojson`）；② 按钮文案用 `.text()` 直写会把 `<svg>` 一起抹掉，改成模板插值后图标常驻。
+- 回归里明确边界与状态机的分工：F 组临时清掉后端下发的 `currentNetworkBoundary`，只用桩 `fetch` 验证「计算中 → 失败文案 → 按钮复位」，坐标取成都演示区，不依赖真实后端。
+- 验证：构建 5.00s；CDP 58/58 PASS——A/B/C/D/E 52 项全保持，F 组 6 项覆盖结果区初始隐藏、请求中态（`disabled` + 「计算中...」）、桩失败文案与红色状态、1:1 里程/节点/导航按钮/路径图层、多路线 2 条卡片的标签/里程/选中态、点第二张卡后图斑 `selected` 同步、重置收起并清空列表。
+
+提交：`af7383e`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -428,16 +447,18 @@
 | 图层记录不存 geojson | 整份要素集合进 `ref` 会被 Vue 深代理，大文件上传时响应式开销全落在几何坐标上；geojson 只交给 `addSource`，记录只留列表渲染需要的字段 |
 | MapLibre 图层与量算的地图事件成对绑定 | 相机飞行、橡皮筋预览、双击收尾都依赖地图实例的回调，而在模板上监不到；`bind()` 在 mount 后调一次、`dispose()` 里逐个 `off`，`raw` 标记与 marker 不进 `ref`，路由往返不留指向旧地图的句柄 |
 | 路线面板用「快照桥」而不是 `v-model` 双向绑定 | 坐标、范式、选点态的真实来源在地图侧（图钉、吸附引线、边界校验都要用），若模板改成 `v-model` 就会形成两个写入口；管理器推只读快照、模板事件只调方法，单向流下 Vue 重渲染不会反向覆盖管理器状态 |
+| 快照桥用订阅者集合而不是单个回调 | 面板与结果卡是两个 composable，单个 `onUiChange` 会被后 attach 的顶掉；`subscribeUi(fn)` 返回解绑函数，页面在卸载时逐个 `detach`，以后再加导航/动画模块只多一个订阅者 |
+| 结果区滑动用 Web Animations 复刻而不是 `v-show` | 该区块的基线是 `display:flex`，`v-show` 恢复时写空串会被样式表压回隐藏（同照片浮层的坑）；直接用 `animate()` 量高动画，结束后清掉内联 `height/overflow`，与旧版 `slideDown/slideUp(200)` 视觉一致且不留后遗症 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,612 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,017 行 / 217 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉其中路线面板的模式 / 选点 / 坐标 / 多点集合，剩余为规划请求与结果卡、导航抽屉、动画控制条、路网下拉与管理 / 行政区 / 上传三个弹窗；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
+2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,635 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,055 行 / 173 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，剩余为导航抽屉与动画控制条、路网下拉与图层图例、管理 / 行政区 / 上传三个弹窗及底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
-   - 状态：`resetRoute()` 不复位 `resMultiCount` 文案（停留「N 条有效路径」），`clearMultiRoutes()` 只清列表不清计数；
+   - 状态：`clearMultiRoutes()` 只清列表不清计数（已由 3.2-P 解掉：计数改由 `multiRoutes.length` 派生，`resetRoute()` 一并清空；`clearMultiRoutes()` 仍只清地图与数据，不动结果卡）；
    - 逻辑：`getNetworkLevel()` 对非 `xzq_` 前缀且无 `shp_`/`upload` 的 id 直接返回 `shp`，level 枚举与名称语义两级兜底不可达；
    - 文案：1:1 分支越界提示为「起点坐标超出边界范围」，多点分支与选点处为「…超出路网边界范围」。
 5. 空间索引页 `#controlBar`（top 20px）与 TabShell 悬浮胶囊（top 10px、z-index 2100）重叠，真实鼠标点「上一步/下一步」上半部落到胶囊上（3.1 起既有，需下移控制栏或抬层级）。
