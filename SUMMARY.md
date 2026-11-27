@@ -133,7 +133,7 @@
 - 跨引擎限制：天地图 `T.Map` 与 Leaflet `L.map` 无法互换，「同一实例」只在同引擎内成立。
 - 验证：构建 8.47s 通过；浏览器回归 PASS（`.map-adapter-host` 恒为 1、可见 `#mapDiv` 唯一、换挂后 host 为同一节点、SBN/GiST 叠加 path 归零、切回 QIX 恢复 5 条、日志保留、零 error 零 Vue warning）；本地 8085 后端未启动导致要素几何请求被拒，与本次改动无关。
 
-提交：（待提交）
+提交：`efb2015`
 
 **3.2-B routing 页接入 🔲 未开始**
 
