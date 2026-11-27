@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（3.2-L 后 738 行）内部各有 315 / 47 处 jQuery 调用，页面本身已零 `$()`。
+- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（3.2-M 后 331 行）内部各有 315 / 20 处 jQuery 调用，页面本身已零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -341,6 +341,24 @@
 
 提交：`4af9009`
 
+**3.2-M `fungis_maplibre_tools.js` 去 jQuery 第三刀：SHP + JSON 矢量图层 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useVectorLayers.js` | 176 | 图层记录（纯数据）+ source/layer id 按 id 挂摘，增删 / 显隐 / 聚焦 / 属性标注 / 清空 |
+| `composables/maplibre/useLayerUpload.js` | 129 | `FileList → GeoJSON`：`.zip` / `.shp+.dbf+.prj` / `.json|.geojson|.topojson`，选文件 / 选文件夹 / 拖拽三入口 |
+| `components/maplibre/VectorLayerList.vue` | 86 | SHP 与 JSON 面板共用图层卡片：色点、名称、显隐复选、聚焦 / 删除、属性标注下拉、空态 |
+| `views/MapLibre_GL.vue` | 1,559 | 两个面板接线：拖拽态 `:class`、隐藏 file input 走 `ref` + `@change`、清空按 `kind` 调用、卸载 `dispose` |
+| `public/Public/js/fungis_maplibre_tools.js` | 331 | 删掉 10 个方法与 4 个状态字段，模块重排为 1-2 |
+
+- 图层记录不存 geojson：geometry 只喂给 `addSource`，`ref` 里只留 `id/kind/name/color/visible/propFields/labelField/bbox`，避免整份要素集合被 Vue 深代理（大文件上传时这部分是主要响应式开销）。
+- 卡片抽成子组件而不是两个面板各写一遍：SHP 与 JSON 的卡片结构（色点 / 名称 / 显隐 / 聚焦 / 删除 / 标注下拉 / 空态）完全等价，`VectorLayerList.vue` 只 emit 意图（`toggle/focus/remove/label`），增删与显隐仍归 composable，两个面板合计只剩 8 行模板。
+- 隐藏 file input 不再 `document.getElementById`：由模板 `ref` 承接后交给 `useLayerUpload`，`triggerFile/triggerFolder` 直接 `.click()`；选完立即 `value = ''` 保留「同一文件可重复选」的旧行为。
+- 拖拽态从 `$(this).addClass('dragging')` 改为 `:class="{ dragging: shpDragging }"` + `@dragover.prevent/@dragleave.prevent/@drop.prevent`，`preventDefault` 交给修饰符，不再手动调。
+- 验证：构建 4.65s；CDP 37/37 PASS——A 组 15 项（面板 / 拾取）与 B 组 12 项（定位 / 台账 / 当前定位）全部保持不变，C 组 10 项覆盖 SHP 空态与拖拽态类名往返、注入非 shp 文件的提示、geojson 注入后的卡片与 source/fill/line/circle 注册、`fitBounds` 飞行、显隐三层同步、标注字段建/删 label 图层、聚焦、单条删除、双文件上传后清空全部。
+
+提交：`39feab0`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -369,11 +387,13 @@
 | 巨石拆解分「先 UI、后脚本」两刀各自回归 | 模板搬迁与状态搬家混在一次提交里，回归失败时无法定位是插槽/样式丢失还是响应式断裂；分刀后第一刀 13 项、第二刀 15 项各有基线，且 UI 刀可以先提交再用同样的用例验脚本刀 |
 | MapLibre 面板显隐用内联 `display`，不碰 `.fungis-popup-panel` 的基础样式 | 该 CSS 位于 `public/Public/lib/`，被 `.gitignore` 的 `Lib/` 规则整目录忽略，改了不会进版本库、别的环境更新后是坏的；把显隐交给 `:style` 后共享 CSS 保持原样，布局与进入动画零回归 |
 | 定位台账的记录与 marker 分开存 | maplibre 的 Marker 被 Vue 深代理后，`remove()` / `addTo()` 的时序会被响应式 patch 干扰；记录只把纯数据放进 `ref`，marker 放 `Map<id, Marker>` 按 id 挂摘，删除时两边各清一次，台账仍能靠 `v-for` 增量更新 |
+| 矢量图层卡片抽成子组件复用 | SHP 与 JSON 的卡片结构（色点 / 名称 / 显隐 / 聚焦 / 删除 / 标注下拉 / 空态）完全等价，各写一遍等于维护两份 DOM 契约；抽成 `VectorLayerList.vue` 后两个面板只保留 emit 接线，类名沿用 `.layer-item-card` 等既有规则，视觉零改动 |
+| 图层记录不存 geojson | 整份要素集合进 `ref` 会被 Vue 深代理，大文件上传时响应式开销全落在几何坐标上；geojson 只交给 `addSource`，记录只留列表渲染需要的字段 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. `MapLibre_GL.vue`（1,494 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；`public/Public/js/` 下 `fungis_maplibre_tools.js` 已迁出面板互斥、点击查询、坐标定位、定位台账与当前定位（3.2-K / 3.2-L，738 行 / 47 处 `$()`），只剩 SHP 面板、JSON 面板、空间量算、照片 EXIF 四个模块，`pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）则完全未动；彻底移除 jQuery 需把这两套原生脚本全部 Vue 化。
+2. `MapLibre_GL.vue`（1,559 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；`public/Public/js/` 下 `fungis_maplibre_tools.js` 已迁出面板互斥、点击查询、坐标定位、定位台账、当前定位与 SHP/JSON 图层（3.2-K / 3.2-L / 3.2-M，331 行 / 20 处 `$()`），只剩空间量算、照片 EXIF 两个模块，`pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）则完全未动；彻底移除 jQuery 需把这两套原生脚本全部 Vue 化。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
