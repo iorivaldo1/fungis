@@ -6,7 +6,8 @@
 <script setup>
 import TabShell from '../../components/TabShell.vue'
 
-// 三页共用 composables/spatial/useSpatialKnnMap 的地图底座与叠置物，索引展开逻辑各自独立；
+// 三个 tab 只传 engine-key，页面模板/样式/步进状态机由 spatialKnn/SpatialKnnPage 共用；
+// 索引差异（数据加载、节点结构、日志文案）分别写在 spatialKnn/qix|sbn|gistEngine
 // keep-alive 保留各自的步进队列与日志状态，便于来回对比
 const tabs = [
   {

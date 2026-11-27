@@ -47,7 +47,7 @@
 
 提交：`88ca752`、`c9608b4`
 
-### 第三阶段：拆巨石组件，再做组件级合并 🚧 第一步已完成，第二步未开始
+### 第三阶段：拆巨石组件，再做组件级合并 🚧 第二步已完成（空间索引三页），routing 页待做
 
 **1. `AStar3DRoute.vue` UI 拆分（只包壳 / 只搬不改）✅ 已完成**
 
@@ -92,9 +92,31 @@
 
 提交：`c887dcd`、`b8f7e7b`、`fe8bc60`
 
-**3. 组件级真合并 🔲 未开始**
+**3. 组件级真合并 🚧 空间索引三页已合并，routing 页未做**
 
-- 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/useMapAdapter`、`useSpatialKnnStep`），实现同一坐标下 QIX / SBN / GiST 对比。
+**3.1 QIX / SBN / GiST 三页合一 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `views/Algorithm/spatialKnn/SpatialKnnPage.vue` | 430 | 唯一页面：模板 + 样式 + 地图/步进装配，按 `engine-key` 选引擎 |
+| `views/Algorithm/spatialKnn/qixEngine.js` | 393 | QIX：`.qix` 解析、四象限编号、SHP 二进制精确距离 |
+| `views/Algorithm/spatialKnn/sbnEngine.js` | 384 | SBN：`.sbn` 解析、256×256 Bin 映射、Null Node 短路 |
+| `views/Algorithm/spatialKnn/gistEngine.js` | 397 | GiST：后端 8KB 页流解析、CTID 回表、叶子/内部页展开 |
+| `views/Algorithm/QuadTree.vue` | 9 | 路由兼容壳（`engine-key="qix"`） |
+| `views/Algorithm/EsriSbnKDTree.vue` | 9 | 路由兼容壳（`engine-key="sbn"`） |
+| `views/Algorithm/PostGisRTree.vue` | 9 | 路由兼容壳（`engine-key="gist"`） |
+
+- 合并前：三页 958 / 956 / 962 行，模块级声明 116 / 111 / 102（共有 78），`initMap`、`handleStart`、`handlePrev` 等大量逐字重复；合并后页面只剩一份模板与样式，索引差异全部收敛到 3 个 engine 的 `dispatch()` / `describe()` / `itemClass()`。
+- 差异只分三层：`meta`（队列标题、日志标题、变体 class、空队列文案）、`mapConfig`（只有 QIX 需要 zoom 6 与高精度 bounds）、`createEngine({ map, step, state, ui })` 注入。
+- 步进公共骨架收进 `useSpatialKnnStep.runStep()`：空队列收尾 → 快照 → 清叠置 → `stepCount++` → 出队交 `dispatch()`；`state`（`stepCount` / `bestDist` / `bestItem` / `px` / `py`）由页面持有，engine 只读写。
+- 视觉等价靠变体 class 兜住：`--sbn` 只调日志面板宽 340px、`--gist` 调 360px + 13px 字号 + 更紧凑的 `.log-action` 与底栏，`.queue-item.shape`（QIX/SBN）与 `.queue-item.tuple`（GiST）共存。
+- 验证：构建 5.55s 通过；浏览器 22 项全 PASS（三页 class/标题/4 项 computed style、QIX Step→Prev 的 5 条 SVG path `d` 逐字相同、SBN 27 条逐字相同、回退到步骤 0、日志折叠、队列项点击、GiST 失败文案仍为「加载物理索引失败」）；零 Vue warning。
+
+提交：（待提交）
+
+**3.2 routing 页与空间索引共享地图 / 状态机 🔲 未开始**
+
+- 目标：`/algo/routing` 与 `/algo/spatial-index` 共享地图实例与步进状态机（`composables/useMapAdapter`），实现同一坐标下跨模块对比。
 
 ## 三、关键技术决定
 
@@ -108,12 +130,13 @@
 | 验证构建走 `--outDir dist` | `build.outDir: fungis` 有 6000+ 文件，Windows 上清空/写入会长时间卡死 |
 | composable 不持有业务状态，只封装逻辑 | 业务状态留在父页可保持数据流单一来源；图层句柄与非响应式 `let` 内移到 composable 并只暴露 `getXxx()`，模板与既有函数零改写 |
 | 跨声明顺序的引用一律惰性化 | `const` 返回值在 setup 同步执行期不可前向引用（已踩过 `fetchRoadNetworks` 的 TDZ 白屏），`getRouteCoords` / `loadXzqList` 统一用箭头包一层 |
+| 同构页面用「单页 + 引擎」而非三份副本 | 模板/样式/步进状态机只有一份，索引差异收敛到 engine 的 `dispatch()`；`state` 由页面持有并注入，engine 无自己的生命周期，避免三份状态机各自演化 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
 2. `MapLibre_GL.vue`（1463 行）仍动态加载 jQuery 与 `public/Public/js/` 原生脚本，尚未替换为 Vue 公共组件（第三阶段最后一步）。
-3. 其它巨石未拆：`ThreeTianDiTu/terrainData.vue` 1453、`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137；三个空间索引页（QuadTree 958 / EsriSbnKDTree 956 / PostGisRTree 962）仍是同构副本，待组件级真合并时统一。
+3. 其它巨石未拆：`ThreeTianDiTu/terrainData.vue` 1453、`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine，不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；

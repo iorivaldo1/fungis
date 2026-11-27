@@ -97,6 +97,31 @@ export function useSpatialKnnStep({ knnMap }) {
     }
   }
 
+  /**
+   * 一步公共骨架：空队列收尾 → 快照 → 清叠置 → 步数自增 → 出队交给各索引的 dispatch。
+   * state 由调用方持有（stepCount / bestDist / bestItem / px / py），本函数只做前后置。
+   */
+  const runStep = async ({ dispatch, state, emptyTitle = '队列已空', emptyAction = '未找到更多要素' }) => {
+    if (pq.value.length === 0) {
+      logMsg('结束', emptyTitle, [emptyAction])
+      canStep.value = false
+      canPrev.value = getHistoryLen() > 0
+      return
+    }
+
+    canStep.value = false
+    canPrev.value = false
+
+    clearHighlight()
+
+    pushStepSnapshot({ stepCount: state.stepCount, bestDist: state.bestDist, bestItem: state.bestItem })
+
+    clearCurrentBBoxes()
+
+    state.stepCount++
+    await dispatch(pq.value.shift())
+  }
+
   return {
     pq,
     logs,
@@ -108,6 +133,7 @@ export function useSpatialKnnStep({ knnMap }) {
     resetHistory,
     getHistoryLen,
     pushStepSnapshot,
-    restoreStep
+    restoreStep,
+    runStep
   }
 }

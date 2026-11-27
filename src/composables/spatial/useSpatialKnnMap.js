@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { initBBoxLayer } from '@/utils/spatialRender.mjs'
 
 /**
- * 空间索引步进三页（QuadTree / EsriSbnKDTree / PostGisRTree）共用的天地图底座与叠置物层。
+ * 空间索引步进页（views/Algorithm/spatialKnn/SpatialKnnPage.vue，QIX / SBN / GiST 三个 engine 共用）的天地图底座与叠置物层。
  *
  * 只负责「地图实例 + 河流 WMTS 瓦片 + bbox 图层 + 当前步包围盒 + 永久折线 + 高亮 + 查询点标记」，
  * 优先队列、日志、历史栈与具体索引的节点展开仍留在各页面，通过下面的读写函数操作叠置物。
