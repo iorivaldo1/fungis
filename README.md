@@ -54,10 +54,11 @@ fungis/
 │   ├── views/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
-│   │   ├── lab-3d/              # /lab3d/terrain 的 Tab 壳 + CesiumRiverPage（水系 3 合 1 单页）
+│   │   ├── lab-3d/              # TerrainSandboxPage（地形 3 合 1 单页）+ CesiumRiverPage（水系 3 合 1 单页）
+│   │   ├── lab-3d/terrain/      # 地形工具模块：utilsTianditu / utilsThree / dragResize / rectTool
 │   │   ├── lab-3d/cesiumRiver/  # 水系三数据源：shared / wmtsSource / shpSource / pgSource
 │   │   ├── tools/               # /tools/baidu-crs 的 Tab 壳
-│   │   ├── Cesium/ TianDiTu/ Baidu/ Leaflet/ ThreeTianDiTu/ ThreeJS/ Algorithm/
+│   │   ├── Cesium/ TianDiTu/ Baidu/ Leaflet/ ThreeJS/ Algorithm/
 │   │   ├── Algorithm/spatialKnn/ # 空间索引 KNN 单页 + 三套引擎（QIX / SBN / GiST）
 │   │   ├── Mobile/ Hhgl/ ServerAdmin/
 │   │   └── ...
@@ -80,13 +81,13 @@ fungis/
 | `/` | 平台门户首页 | 分类 Tab + 模块卡片 |
 | `/algo/routing?tab=astar\|pgrouting\|river` | 路网与水系路径规划 | AStar3DRoute / Leaflet 道路算路 / 天地图水系溯源 |
 | `/algo/spatial-index?tab=qix\|sbn\|gist` | 空间索引 KNN 步进对比 | 四叉树 / SBN KD 树 / GiST R 树 |
-| `/lab3d/terrain?tab=sandbox\|live\|grid` | 现切三维地形沙盘 | terrainData / LiveSlicedTerrain / DatabaseRiver |
+| `/lab3d/terrain` | 现切三维地形沙盘 | 单页（原 terrainData / LiveSlicedTerrain / DatabaseRiver 三页合一） |
 | `/lab3d/cesium-river?tab=wmts\|shp\|db` | Cesium 水系数据源对比 | WMTS 瓦片 / GeoJSON + Shader / PostGIS |
 | `/tools/baidu-crs?tab=coord\|slice` | 百度坐标系转换与切片实验 | 坐标偏差对比 / BD09MC 切片网格 |
 
 地图工作台与三维实验室：`/cesium/location`、`/cesium/shader`、`/tianditu/location`、`/baidu/location`、`/leaflet/location`、`/maplibre-gl`、`/three/*`。
 
-旧路径（`/algorithm/*`、`/three-tdt/*`、`/tianditu/*-river`、`/baidu/topic-map|tile-slice`、`/leaflet/road-route-calc`、`/tianditu/river-route-calc`）全部保留 `redirect`，自动跳到对应 Tab。
+旧路径（`/algorithm/*`、`/three-tdt/*`、`/tianditu/database`、`/tianditu/*-river`、`/baidu/topic-map|tile-slice`、`/leaflet/road-route-calc`、`/tianditu/river-route-calc`）全部保留 `redirect`，自动跳到对应聚合页。
 
 其它入口：`/mobile`（别名 `/m`，UA 命中自动跳转，`?desktop=1` 可逃生）、`/hhgl`、`/server-admin`、`/blog`。
 
@@ -121,7 +122,7 @@ npx vite build --outDir dist --emptyOutDir
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
 - **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），jQuery 仅由 `public/Public/js/` 下的 legacy 脚本内部使用。
-- **三维与模拟**：现切三维地形（含网格扩散查询）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、粒子流场 / 浅水方程 / 河流拟真。
+- **三维与模拟**：现切三维地形（`views/lab-3d/TerrainSandboxPage.vue` 单页 + `terrain/` 四模块，含网格线框切换与扩散查询，原三页 3311 行 → 2806 行）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、粒子流场 / 浅水方程 / 河流拟真。
 - **GIS 工具箱**：在线瓦片框选下载、百度 BD09 坐标偏差对比、BD09MC 自定义切片网格。
 
 ## 浏览器支持

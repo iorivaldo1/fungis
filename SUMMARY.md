@@ -200,6 +200,26 @@
 
 提交：`3eb9667`
 
+**3.2-F 三维地形三页合一（单页 + 网格/扩散开关）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `views/lab-3d/TerrainSandboxPage.vue` | 1422 | 天地图底图、框选交互、WCS DEM + z18 DOM 贴图拼装、3D 浮动窗口与 5 个功能开关 |
+| `views/lab-3d/terrain/utilsTianditu.js` | 516 | 瓦片编号 / 多 Key 轮询 / 并发下载、WCS `GetCoverage`、数据覆盖范围虚线框、河流与框选求交 |
+| `views/lab-3d/terrain/utilsThree.js` | 557 | DEM 网格 + 贴图、河流流动 Shader 折线、桥梁标注、相机 / 控制器 / 渲染器装配 |
+| `views/lab-3d/terrain/dragResize.js` | 134 | 3D 窗口拖拽与四向缩放（尺寸变化经 `onResize` 回调交给页面同步相机） |
+| `views/lab-3d/terrain/rectTool.js` | 177 | 矩形框选的最小实现（`open` / `clear` / `draw` 事件），替代本地 API 缺失的 `T.RectangleTool` |
+
+- 三页定位：terrainData（1453，超集）作底座；LiveSlicedTerrain（1333）是它去掉河流 / 桥梁 / 点击查询的子集，只吸收其 WCS/DEM `!ok` 校验与 `setDEMUrl` 兜底；DatabaseRiver（525）是未接线的 stub（6 个开关全无事件绑定、DEM 加载是 TODO），其中「网格」「扩散查询」在本页真正落地。
+- 网格开关：DEM 网格同时挂 `userData.texMaterial`（DOM 贴图）与 `userData.gridMaterial`（`MeshBasicMaterial({ wireframe: true })`），开关只换 `mesh.material`，不重新下载地形。
+- 扩散查询拆成独立开关：原 `toggleClickQuery` 把坐标标签与 ring_wave 圆环绑在一起，现拆为 `toggleClickQuery` / `toggleRing`，可分别开。
+- 两个既有缺陷一并修掉：① 本地定制版 `public/tianditu.api.js` 不含 `T.RectangleTool`（官方把它放在远端 components 包按需加载），原 `onMounted` 里 `new window.T.RectangleTool(...)` 同步抛错 → `recTool` 恒为 null，T 按钮完全无反应；改用 `terrain/rectTool.js`（地图 `mousedown/mousemove/mouseup` + `T.Polygon` 预览，画完 emit `{ currentBounds }`），与 `getBbox(recTool)` 的契约一致。② 页面自建 `loadTianditu()` 从不设 authkey，`T.tk` 恒为 `tk=&`、天地图瓦片全部被浏览器拦截；改走 `utils/tiandituToken.js` 的 `loadTiandituScript()`（先取后端 Key 再 `setAuthKey`）。
+- 顺带：canvas 尺寸改按 `#threeCon1` 实测同步（原先用窗口尺寸，底部被 `overflow:hidden` 裁掉且宽高比偏）；`utilsThree` 的 `scene.add(riverGroup)` 移到循环外，框选区域内没有河流时「河流」开关不再静默失效；框选矩形描边由默认 `#0000FF` 改为绿色（天地图 Polygon 的描边键是 `color`）。
+- 旧三页删除：1453 + 1333 + 525 = 3311 行 → 1422 + 516 + 557 + 134 + 177 = 2806 行（含原先内联在 LiveSlicedTerrain 里的整套 utils 副本与内联拖拽实现）。
+- 验证：构建 4.07s 通过；浏览器回归 PASS——底图 665 张瓦片全部 `naturalWidth>0` 且 `tk=` 非空、点 T 光标变十字、拖拽出绿框、WCS `GetCoverage` 200、`#threeCon1 canvas` 608×558 出现地形、网格线框可开可关、点击查询出经纬度/高程标签、扩散查询出独立圆环、河流/桥梁开关可翻转、显示坐标有值、拖拽缩放后 canvas 728×678 与容器完全一致、console 0 error 0 warning。
+
+提交：`29b2b78`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -220,12 +240,13 @@
 | 天地图实例改用 `persist` 驻留 | 跨路由复用要求实例在「路由卸载 → 下一个路由挂载」之间仍活着，`idleMs` 只能抢时间窗口；单个栅格实例常驻成本可控，叠置物与事件在 `dispose()` 时已清干净 |
 | MapLibre 面板交互改为管理器独占 | 页面与 `PgrbRouteManager` 原本各绑一遍同名事件、互相 `off('click')` 抢所有权，首展开时序靠 `stopImmediatePropagation` 维持；改成页面只负责懒初始化 + 首展，后续状态机只有管理器一份，去 jQuery 的同时消掉双绑 |
 | Cesium 水系改「单页 + source 模块」而非 Tab 壳 | 三页 90% 相同（Viewer 参数、底图注册、相机/点击面板），Tab 壳只省菜单仍各建 Viewer；单页切换只换 imagery layer / primitives / entities，Viewer 与瓦片缓存保留，差异全部写在 source 的 `meta` + `setup()` 里 |
+| 三维地形用「单页 + 工具模块 + 自绘框选」而非继续 Tab 壳 | terrainData 是超集、LiveSlicedTerrain 只是它的子集、DatabaseRiver 只有开关壳，三页不存在真正等价的「数据源」，合并价值在去重与把开关做实；框选不能依赖远端 components 包（本地 `tianditu.api.js` 无 `T.RectangleTool`），用 `T.Polygon` + 地图鼠标事件复刻契约更可控 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`ThreeTianDiTu/terrainData.vue` 1453、`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine，不再计入）。
+3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine，地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
