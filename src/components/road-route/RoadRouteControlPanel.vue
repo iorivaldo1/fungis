@@ -1,0 +1,474 @@
+<template>
+  <!-- 路径规划控制面板：从 RoadRouteCalc.vue 原样迁出，逻辑仍在父页 -->
+  <div class="route-panel">
+    <div class="panel-header">
+      <span class="panel-title">🛣️ pgRouting 高速路径规划</span>
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">
+        <span>🌐 选择路网数据集</span>
+        <button
+          type="button"
+          class="pick-btn btn-manage-badge"
+          @click="emit('manage')"
+        >
+          ⚙️ 路网管理
+        </button>
+      </div>
+      <select
+        v-model="selectedNetworkId"
+        class="coord-input full-width-select"
+        @change="emit('network-change')"
+      >
+        <option v-if="networksLoading" value="">加载路网配置中...</option>
+        <option v-else-if="networksList.length === 0" value="">暂无可用路网配置</option>
+        <option
+          v-for="net in networksList"
+          :key="net.id"
+          :value="net.id"
+        >
+          {{ net.name }}
+        </option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">
+        <span>📍 起点 (经度, 纬度)</span>
+        <button
+          type="button"
+          class="pick-btn btn-manage-badge"
+          :class="{ active: pickingMode === 'start' }"
+          @click="emit('pick', 'start')"
+        >
+          {{ pickingMode === 'start' ? '📍 正在选点...' : '🎯 地图选点' }}
+        </button>
+      </div>
+      <div class="coord-row">
+        <div class="coord-field">
+          <span class="coord-tag">经度</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            v-model.number="startLng"
+            class="coord-input"
+            placeholder="例: 104.114"
+            @change="emit('update-markers')"
+          />
+        </div>
+        <div class="coord-field">
+          <span class="coord-tag">纬度</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            v-model.number="startLat"
+            class="coord-input"
+            placeholder="例: 30.632"
+            @change="emit('update-markers')"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <div class="form-label">
+        <span>🏁 终点 (经度, 纬度)</span>
+        <button
+          type="button"
+          class="pick-btn btn-manage-badge"
+          :class="{ active: pickingMode === 'end' }"
+          @click="emit('pick', 'end')"
+        >
+          {{ pickingMode === 'end' ? '🏁 正在选点...' : '🎯 地图选点' }}
+        </button>
+      </div>
+      <div class="coord-row">
+        <div class="coord-field">
+          <span class="coord-tag">经度</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            v-model.number="endLng"
+            class="coord-input"
+            placeholder="例: 104.120"
+            @change="emit('update-markers')"
+          />
+        </div>
+        <div class="coord-field">
+          <span class="coord-tag">纬度</span>
+          <input
+            type="text"
+            inputmode="decimal"
+            v-model.number="endLat"
+            class="coord-input"
+            placeholder="例: 30.638"
+            @change="emit('update-markers')"
+          />
+        </div>
+      </div>
+    </div>
+
+    <label class="option-row">
+      <input type="checkbox" v-model="chkShowBaseMap" @change="emit('toggle-basemap')" />
+      <span>🗺️ 显示天地图底图</span>
+    </label>
+
+    <label class="option-row">
+      <input type="checkbox" v-model="chkShowRoads" @change="emit('toggle-roads')" />
+      <span>👁️ 显示数据源</span>
+    </label>
+
+    <label class="option-row">
+      <input type="checkbox" v-model="chkDirected" />
+      <span>🧭 有向路径规划 (考虑单行道)</span>
+    </label>
+
+    <div class="action-row">
+      <button
+        type="button"
+        class="btn-submit"
+        :disabled="isPlanning"
+        @click="emit('plan')"
+      >
+        {{ isPlanning ? '⏳ 计算中...' : '🚀 开始规划路径' }}
+      </button>
+      <button type="button" class="btn-reset" @click="emit('reset')">
+        🔄 重置
+      </button>
+    </div>
+
+    <!-- 结果反馈区域 -->
+    <div class="result-card" :class="{ show: showResultCard }">
+      <div class="result-item">
+        <span class="result-key">计算状态:</span>
+        <span class="result-val" :style="{ color: resStatusColor }">{{ resStatus }}</span>
+      </div>
+      <div class="result-item">
+        <span class="result-key">全线总里程:</span>
+        <span class="result-val">{{ resDistance }}</span>
+      </div>
+      <div class="result-item">
+        <span class="result-key">拓扑匹配节点:</span>
+        <span class="result-val">{{ resNodes }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+/**
+ * 路径规划控制面板（第三阶段拆分：RoadRouteCalc 第一刀）。
+ *
+ * 只搬模板与样式，状态与动作全部留在父页：
+ * - 双向绑定字段走 defineModel（startLng/Lat、endLng/Lat 在子组件模板里用 .number 承接原生输入）；
+ * - 纯展示字段走 props；按钮一律 emit 外抛，父页决定怎么做。
+ */
+const emit = defineEmits([
+  'manage',
+  'network-change',
+  'pick',
+  'update-markers',
+  'toggle-basemap',
+  'toggle-roads',
+  'plan',
+  'reset'
+])
+
+const selectedNetworkId = defineModel('selectedNetworkId', { type: [String, Number], default: '' })
+const startLng = defineModel('startLng', { type: [String, Number], default: '' })
+const startLat = defineModel('startLat', { type: [String, Number], default: '' })
+const endLng = defineModel('endLng', { type: [String, Number], default: '' })
+const endLat = defineModel('endLat', { type: [String, Number], default: '' })
+const chkShowBaseMap = defineModel('chkShowBaseMap', { type: Boolean, default: false })
+const chkShowRoads = defineModel('chkShowRoads', { type: Boolean, default: true })
+const chkDirected = defineModel('chkDirected', { type: Boolean, default: true })
+
+defineProps({
+  networksLoading: { type: Boolean, default: false },
+  networksList: { type: Array, default: () => [] },
+  pickingMode: { type: String, default: null },
+  isPlanning: { type: Boolean, default: false },
+  showResultCard: { type: Boolean, default: false },
+  resStatus: { type: String, default: '未运行' },
+  resStatusColor: { type: String, default: '#38bdf8' },
+  resDistance: { type: String, default: '-- km' },
+  resNodes: { type: String, default: '-- -> --' }
+})
+</script>
+
+<style scoped>
+/* 路径规划浮动控制面板 */
+.route-panel {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 1000;
+  width: 340px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 18px;
+  color: #f8fafc;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.panel-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #38bdf8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-group {
+  margin-bottom: 12px;
+}
+
+.form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  margin-bottom: 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.coord-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.coord-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  overflow: hidden;
+  transition: all 0.2s ease;
+}
+
+.coord-field:focus-within {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.coord-tag {
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.6);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.coord-field .coord-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 6px 8px;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-family: 'Courier New', Courier, monospace;
+  outline: none;
+  min-width: 0;
+  width: 100%;
+  box-shadow: none;
+}
+
+/* 隐藏 number/text 输入框原生的加减微调按钮 */
+.coord-input::-webkit-outer-spin-button,
+.coord-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.coord-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-family: 'Courier New', Courier, monospace;
+  outline: none;
+  transition: all 0.2s ease;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.coord-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.full-width-select,
+.full-width-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+select.coord-input option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+.pick-btn {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pick-btn:hover {
+  background: rgba(56, 189, 248, 0.3);
+}
+
+.pick-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #38bdf8;
+  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
+}
+
+.btn-manage-badge {
+  padding: 2px 10px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.option-row input {
+  cursor: pointer;
+  accent-color: #0284c7;
+}
+
+.action-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.btn-submit {
+  flex: 2;
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  border: none;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
+  transition: all 0.2s ease;
+}
+
+.btn-submit:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+}
+
+.btn-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-reset {
+  flex: 1;
+  background: rgba(51, 65, 85, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  border-radius: 8px;
+  padding: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-reset:hover {
+  background: rgba(71, 85, 105, 0.8);
+  color: #ffffff;
+}
+
+/* 结果展示卡片 */
+.result-card {
+  margin-top: 14px;
+  background: rgba(30, 41, 59, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  display: none;
+}
+
+.result-card.show {
+  display: block;
+}
+
+.result-item {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.result-item:last-child {
+  margin-bottom: 0;
+}
+
+.result-key {
+  color: #94a3b8;
+}
+
+.result-val {
+  color: #38bdf8;
+  font-weight: 700;
+  font-family: 'Courier New', Courier, monospace;
+}
+</style>
