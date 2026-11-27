@@ -312,7 +312,8 @@ const xzqBuildSteps = [
 
 let map = null
 // 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
-const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L } })
+// persist：租约归零也不销毁，离开 /algo/routing 再回来复用同一份实例（与天地图 / Cesium 水系口径一致）
+const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L }, persist: true })
 const mapScope = mapAdapter.createScope()
 let rawMap = null
 let vecLayer = null

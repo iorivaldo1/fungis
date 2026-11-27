@@ -351,7 +351,8 @@ const uploadMsg = reactive({
 
 let map = null
 // 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
-const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L } })
+// persist：与 A* 页同口径，租约归零不销毁，跨路由往返复用同一份实例
+const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L }, persist: true })
 const mapScope = mapAdapter.createScope()
 let rawMap = null
 let vecLayer = null
