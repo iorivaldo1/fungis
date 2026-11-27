@@ -220,6 +220,27 @@
 
 提交：`29b2b78`
 
+**3.2-G 三维模拟三场景合一（单页 + 场景切换器）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `views/lab-3d/SimulationStagePage.vue` | 368 | 外壳：画布宿主、Loading 遮罩、说明面板、底部场景胶囊、相机读数 HUD、ResizeObserver 尺寸同步、销毁 |
+| `views/lab-3d/simulation/scenes.js` | 53 | 场景注册表（key / label / loadingText / info + 动态 `load()`），未知 scene 回落默认 |
+| `views/lab-3d/simulation/terrainLoader.js` | 114 | 共享 DEM 取数与归一化、DOM 影像 RGBA 拼装、高程贴图参数化（Red/RGBA、线性/最近邻、ClampToEdge） |
+| `views/lab-3d/simulation/particleScene.js` | 398 | GPGPU 粒子：位置/速度双缓冲、痕迹 RT 淡出、DOM 贴图与线框切换、lil-gui 参数面板 |
+| `views/lab-3d/simulation/fluidScene.js` | 431 | 浅水方程：通量/水深/污染三 pass、坡向查表、注入交互 |
+| `views/lab-3d/simulation/riverScene.js` | 368 | 河流：河道折线打表成有符号距离场、法线/泡沫/高光、相机读数写入 hud |
+
+- 三页定位：ParticleSim1 / FluidSimulation / RiverSimulation 的模板、样式、Loading、说明面板、resize、销毁是同一套（约 600 行重复），而物理管线互不相干；因此合并只收敛壳，管线逐行保留为独立模块并动态 import（首屏只下当前场景分包：particle 46.2kB / fluid 25.5kB / river 单独一包）。
+- 契约：`create({ host, setLoading, hud }) → { resize(w, h), dispose() }`；切换 = 先 `dispose`（`cancelAnimationFrame` + `dispose` + `forceContextLoss`）再删掉整个 wrapper 建新的，DOM 里 canvas 恒为 1。
+- URL 为唯一状态源：`?scene=particle|fluid|river`，胶囊点击只 `router.replace` 改 query，由 watcher 触发销毁重建，书签与前进后退同源。
+- 三处既有缺陷一并修掉：① 三页都用 `window.innerWidth/Height` 设渲染器（粒子页初建用 window、resize 用 container，口径还不一致），容器变化必错位 → 统一由外壳 ResizeObserver 按容器实测下发；② 粒子页改粒子数量会重复启动 RAF（`initSimulation` 末尾直接 `animate()`），越点越快且无法回收 → 先 cancel 旧循环再起；③ 粒子页 `mousedown` 挂在 window 上，点任何 UI 都会发射粒子 → 改挂 canvas。
+- 布局：胶囊置底部居中（顶部左侧是说明面板、右侧是粒子场景的 lil-gui），三个场景下与 `.page-info` / `.camera-info` / `.lil-gui` 的交叠面积均为 0。
+- 旧三页删除：622 + 682 + 477 = 1781 行 → 368 + 53 + 114 + 398 + 431 + 368 = 1732 行（净减 49 行；收益主要在三个场景不再各带一套模板/样式/生命周期，以及重复的 DEM/DOM 加载收敛为一份）。
+- 验证：构建 4.16s 通过；浏览器回归 10/10 PASS——首屏出图非黑像素比 0.73、三场景往返切换 canvas 恒为 1、说明面板随场景换、河流相机 HUD 与粒子 lil-gui 各按场景出现、旧路径 `/three`、`/three/fluid`、`/three/river` 三条重定向正确、容器 900×700 时 canvas 与宿主差 0、console 0 error 0 warning。
+
+提交：`3631125`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -241,12 +262,13 @@
 | MapLibre 面板交互改为管理器独占 | 页面与 `PgrbRouteManager` 原本各绑一遍同名事件、互相 `off('click')` 抢所有权，首展开时序靠 `stopImmediatePropagation` 维持；改成页面只负责懒初始化 + 首展，后续状态机只有管理器一份，去 jQuery 的同时消掉双绑 |
 | Cesium 水系改「单页 + source 模块」而非 Tab 壳 | 三页 90% 相同（Viewer 参数、底图注册、相机/点击面板），Tab 壳只省菜单仍各建 Viewer；单页切换只换 imagery layer / primitives / entities，Viewer 与瓦片缓存保留，差异全部写在 source 的 `meta` + `setup()` 里 |
 | 三维地形用「单页 + 工具模块 + 自绘框选」而非继续 Tab 壳 | terrainData 是超集、LiveSlicedTerrain 只是它的子集、DatabaseRiver 只有开关壳，三页不存在真正等价的「数据源」，合并价值在去重与把开关做实；框选不能依赖远端 components 包（本地 `tianditu.api.js` 无 `T.RectangleTool`），用 `T.Polygon` + 地图鼠标事件复刻契约更可控 |
+| 三维模拟用「外壳 + 三场景模块 + 销毁重建」而非共享一个 renderer | 三个管线的相机、渲染目标、每帧步进方式各不相同（GPGPU 双缓冲 / 三个 pass 的 SWE / 纯 shader 河流），塞进同一个 renderer 只会互相牵制；可共享的只有模板/样式/Loading/resize/销毁这套壳，收敛到外壳即可。切换时必须 `forceContextLoss` 释放上下文，否则多份 WebGL 上下文叠加占显存 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?tab=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine，地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块，均不再计入）。
+3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
