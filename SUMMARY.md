@@ -415,6 +415,25 @@
 
 提交：`af7383e`
 
+**3.2-Q `pgrb_route_manager.js` 去 jQuery 第三刀：导航抽屉与动画控制条 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useRouteNav.js` | 147 | 抽屉展开态/副标题/步骤计数/三张步骤卡；动画控制条显隐、播放态、徽章、进度与速度；路线显隐 |
+| `public/Public/js/pgrb_route_manager.js` | 3,095 | 新增 `navDrawer` / `animBar` / `routeVisible` 镜像与 `setNav` / `setAnim` / `setRouteVisible`；`$()` 173 → 131 处 |
+| `views/MapLibre_GL.vue` | 1,689 | 抽屉 `:class="{ open }"`、步骤卡 `v-for`、动画条 `:style`、播放/步进/速度/显隐全部模板事件 |
+| `scripts/maplibre_jq_regress.cjs` | 1,248 | 新增 G 组 8 项（抽屉三卡 / 步进 / 点卡跳步 / 键盘 / 收起 / 自动播放 / 暂停与速度 / 清除） |
+
+- 抽屉显隐不能写 `display`：`.nav-drawer-panel` 靠 `transform: translateX(-115%)` 藏在屏外、`.open` 归零，所以只绑 class 就够，过渡仍由 CSS 的 0.35s cubic-bezier 承担；动画控制条相反，基线是 `display:flex`，只能用内联 `:style`。
+- 三张相邻步骤卡（前一步/当前步/后一步）从 `html()` 拼接 + `data-step-idx` 取值改成纯数据：`buildStepNodeCard()` 返回 `{ key, empty, emptyText, badgeText, badgeCls, roleTagText, roleCls, instruction, distText, targetIdx }`，模板 `v-for` 渲染、点击回调 `goToNavStep(targetIdx, true)`。
+- 抽屉内所有动作收敛成管理器方法：`openNavDrawer` / `fitNavRoute` / `navPrevStep` / `navNextStep` / `navCurrStep`，键盘左右方向键仍走原 `keydown.navSteps` 监听，只是前置判断从 `hasClass('open')` 改成 `navDrawer.visible`。
+- 动画控制条同理收敛：`setAnimSpeed` 负责夹到 0–150ms 并在播放中重启定时器，`replayAnim` 合并“回第一步 + 播放”，`stopAndClearAnimation` 一并把 `stepCur / progress` 归零。
+- 路线显隐勾选不再读 `#chkShowRoute`：`updateRouteVisibility()` 改读 `routeVisible`，勾选变化经 `setRouteVisible` 推快照后统一重刷图层与两个信标图层。
+- 顺带修一个旧缺陷：`resetRoute()` 原来只清路线与抽屉，动画控制条会留着上一轮的演进结果，现在一并 `stopAndClearAnimation()`。
+- 验证：构建 4.43s；CDP 66/66 PASS——A/B/C/D/E/F 58 项全保持，G 组 8 项覆盖抽屉 `open` 类与位移归零、副标题与“步骤 1 / 3”、前一步禁用与空卡文案、后一步与点卡跳末步、抽屉展开时的键盘回退、收起后分段图层清空、桩 fetch 的自动播放（暂停/播放中/进度 25%）、暂停与步进、速度 25ms、清除后控制条收起。
+
+提交：`94c239c`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -449,11 +468,12 @@
 | 路线面板用「快照桥」而不是 `v-model` 双向绑定 | 坐标、范式、选点态的真实来源在地图侧（图钉、吸附引线、边界校验都要用），若模板改成 `v-model` 就会形成两个写入口；管理器推只读快照、模板事件只调方法，单向流下 Vue 重渲染不会反向覆盖管理器状态 |
 | 快照桥用订阅者集合而不是单个回调 | 面板与结果卡是两个 composable，单个 `onUiChange` 会被后 attach 的顶掉；`subscribeUi(fn)` 返回解绑函数，页面在卸载时逐个 `detach`，以后再加导航/动画模块只多一个订阅者 |
 | 结果区滑动用 Web Animations 复刻而不是 `v-show` | 该区块的基线是 `display:flex`，`v-show` 恢复时写空串会被样式表压回隐藏（同照片浮层的坑）；直接用 `animate()` 量高动画，结束后清掉内联 `height/overflow`，与旧版 `slideDown/slideUp(200)` 视觉一致且不留后遗症 |
+| 抽屉显隐绑 class、控制条显隐写内联 style | `.nav-drawer-panel` 的藏/现是 `transform` 位移（`.open` 归零），绑 class 能原样保留 0.35s CSS 过渡；`.animate-ctrl-bar` 的基线是 `display:flex`，只能内联 `:style` 切 `flex/none` |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,635 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,055 行 / 173 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，剩余为导航抽屉与动画控制条、路网下拉与图层图例、管理 / 行政区 / 上传三个弹窗及底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
+2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,689 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（3,095 行 / 131 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，3.2-Q 已摘掉导航抽屉与动画控制条，剩余为路网下拉与图层图例、管理 / 行政区 / 上传三个弹窗及底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
