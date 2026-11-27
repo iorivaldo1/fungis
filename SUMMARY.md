@@ -112,7 +112,7 @@
 - 视觉等价靠变体 class 兜住：`--sbn` 只调日志面板宽 340px、`--gist` 调 360px + 13px 字号 + 更紧凑的 `.log-action` 与底栏，`.queue-item.shape`（QIX/SBN）与 `.queue-item.tuple`（GiST）共存。
 - 验证：构建 5.55s 通过；浏览器 22 项全 PASS（三页 class/标题/4 项 computed style、QIX Step→Prev 的 5 条 SVG path `d` 逐字相同、SBN 27 条逐字相同、回退到步骤 0、日志折叠、队列项点击、GiST 失败文案仍为「加载物理索引失败」）；零 Vue warning。
 
-提交：（待提交）
+提交：`ffc6612`
 
 **3.2 routing 页与空间索引共享地图 / 状态机 🔲 未开始**
 
