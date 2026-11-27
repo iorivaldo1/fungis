@@ -336,7 +336,7 @@
 
     <!-- ==================== fungis 浮动弹出控制面板集合 (统一网格与暗黑玻璃态) ==================== -->
     <!-- 1. 点击查询面板 -->
-    <div id="panelClickInfo" class="fungis-popup-panel" style="display: none;">
+    <div id="panelClickInfo" :style="panelStyle('#panelClickInfo')" class="fungis-popup-panel">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -349,51 +349,51 @@
           </svg>
           坐标点击查询
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div class="click-toggle-bar">
           <span>开启地图点击拾取</span>
           <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
-            <input type="checkbox" id="chkClickInfoActive">
+            <input type="checkbox" id="chkClickInfoActive" v-model="clickInfoEnabled">
             <span style="color:#38bdf8; font-weight:600;">启用拾取</span>
           </label>
         </div>
         <div class="click-info-grid">
           <div class="click-info-item">
             <div class="click-info-label">WGS84 经度</div>
-            <div id="valWgsLng" class="click-info-val">--</div>
+            <div id="valWgsLng" class="click-info-val">{{ clickInfo.wgsLng }}</div>
           </div>
           <div class="click-info-item">
             <div class="click-info-label">WGS84 纬度</div>
-            <div id="valWgsLat" class="click-info-val">--</div>
+            <div id="valWgsLat" class="click-info-val">{{ clickInfo.wgsLat }}</div>
           </div>
           <div class="click-info-item">
             <div class="click-info-label">BD09 经度</div>
-            <div id="valBdLng" class="click-info-val">--</div>
+            <div id="valBdLng" class="click-info-val">{{ clickInfo.bdLng }}</div>
           </div>
           <div class="click-info-item">
             <div class="click-info-label">BD09 纬度</div>
-            <div id="valBdLat" class="click-info-val">--</div>
+            <div id="valBdLat" class="click-info-val">{{ clickInfo.bdLat }}</div>
           </div>
           <div class="click-info-item full-width">
             <div class="click-info-label">CGCS2000 分带</div>
-            <div id="valProjZone" class="click-info-val">--</div>
+            <div id="valProjZone" class="click-info-val">{{ clickInfo.projZone }}</div>
           </div>
           <div class="click-info-item">
             <div class="click-info-label">高斯投影 X (东向)</div>
-            <div id="valProjX" class="click-info-val">--</div>
+            <div id="valProjX" class="click-info-val">{{ clickInfo.projX }}</div>
           </div>
           <div class="click-info-item">
             <div class="click-info-label">高斯投影 Y (北向)</div>
-            <div id="valProjY" class="click-info-val">--</div>
+            <div id="valProjY" class="click-info-val">{{ clickInfo.projY }}</div>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 2. 坐标定位面板 -->
-    <div id="panelLocate" class="fungis-popup-panel" style="display: none;">
+    <div id="panelLocate" :style="panelStyle('#panelLocate')" class="fungis-popup-panel">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -403,7 +403,7 @@
           </svg>
           多系坐标定位
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div class="fungis-form-row">
@@ -481,7 +481,7 @@
     </div>
 
     <!-- 3. 定位结果表格面板 -->
-    <div id="panelLocationTable" class="fungis-popup-panel panel-wide" style="display: none;">
+    <div id="panelLocationTable" :style="panelStyle('#panelLocationTable')" class="fungis-popup-panel panel-wide">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -492,7 +492,7 @@
           </svg>
           定位结果列表
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div class="location-table-container">
@@ -518,7 +518,7 @@
     </div>
 
     <!-- 4. SHP 矢量数据面板 -->
-    <div id="panelShpPanel" class="fungis-popup-panel panel-wide" style="display: none;">
+    <div id="panelShpPanel" :style="panelStyle('#panelShpPanel')" class="fungis-popup-panel panel-wide">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -528,7 +528,7 @@
           </svg>
           SHP 矢量图层管理
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div id="shpDropBox" class="fungis-upload-box">
@@ -548,7 +548,7 @@
     </div>
 
     <!-- 5. JSON / GeoJSON 数据面板 -->
-    <div id="panelJsonPanel" class="fungis-popup-panel panel-wide" style="display: none;">
+    <div id="panelJsonPanel" :style="panelStyle('#panelJsonPanel')" class="fungis-popup-panel panel-wide">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -558,7 +558,7 @@
           </svg>
           JSON / GeoJSON 图层管理
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div id="jsonDropBox" class="fungis-upload-box">
@@ -578,7 +578,7 @@
     </div>
 
     <!-- 6. 空间几何量算面板 -->
-    <div id="panelMeasurePanel" class="fungis-popup-panel" style="display: none;">
+    <div id="panelMeasurePanel" :style="panelStyle('#panelMeasurePanel')" class="fungis-popup-panel">
       <div class="fungis-panel-header">
         <span class="fungis-panel-title">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -587,7 +587,7 @@
           </svg>
           地图空间几何量算
         </span>
-        <span class="fungis-panel-close" title="收起">&times;</span>
+        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
       </div>
       <div class="fungis-panel-body">
         <div class="measure-actions-grid">
@@ -641,7 +641,9 @@
       <!-- 1. 新增功能圆形按钮组 -->
       <div class="fungis-btn-group">
         <!-- 点击拾取查询 -->
-        <button type="button" id="btnClickInfo" class="btn-circle-tool" title="坐标点击查询">
+        <button type="button" id="btnClickInfo" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelClickInfo' }" title="坐标点击查询"
+          @click.stop="togglePanel('#panelClickInfo')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"></circle>
@@ -653,7 +655,9 @@
         </button>
 
         <!-- 坐标精准定位 -->
-        <button type="button" id="btnLocate" class="btn-circle-tool" title="多系坐标定位">
+        <button type="button" id="btnLocate" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelLocate' }" title="多系坐标定位"
+          @click.stop="togglePanel('#panelLocate')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
@@ -662,7 +666,9 @@
         </button>
 
         <!-- 定位结果表格 -->
-        <button type="button" id="btnLocationTable" class="btn-circle-tool" title="定位结果列表">
+        <button type="button" id="btnLocationTable" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelLocationTable' }" title="定位结果列表"
+          @click.stop="togglePanel('#panelLocationTable')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path
@@ -673,7 +679,9 @@
         </button>
 
         <!-- SHP 矢量导入 -->
-        <button type="button" id="btnShpPanel" class="btn-circle-tool" title="SHP 矢量图层管理">
+        <button type="button" id="btnShpPanel" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelShpPanel' }" title="SHP 矢量图层管理"
+          @click.stop="togglePanel('#panelShpPanel')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
@@ -682,7 +690,9 @@
         </button>
 
         <!-- JSON 矢量导入 -->
-        <button type="button" id="btnJsonPanel" class="btn-circle-tool" title="JSON/GeoJSON 图层管理">
+        <button type="button" id="btnJsonPanel" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelJsonPanel' }" title="JSON/GeoJSON 图层管理"
+          @click.stop="togglePanel('#panelJsonPanel')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <polyline points="16 18 22 12 16 6"></polyline>
@@ -691,7 +701,9 @@
         </button>
 
         <!-- 空间测量 -->
-        <button type="button" id="btnMeasurePanel" class="btn-circle-tool" title="空间几何量算">
+        <button type="button" id="btnMeasurePanel" class="btn-circle-tool"
+          :class="{ active: activePanelId === '#panelMeasurePanel' }" title="空间几何量算"
+          @click.stop="togglePanel('#panelMeasurePanel')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M2 12h20M6 12v-3M10 12v-4M14 12v-3M18 12v-4"></path>
@@ -943,6 +955,8 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getLocalMaxZoom, getLocalMaxZoomSync } from '@/utils/mapConfig.js'
+import { useFungisPanels } from '@/composables/maplibre/useFungisPanels.js'
+import { useClickInfo } from '@/composables/maplibre/useClickInfo.js'
 
 const mapContainerRef = ref(null)
 let mapInstance = null
@@ -956,6 +970,28 @@ let mouseUpHandler = null
 // 开始规划与重置均由管理器内部绑定，页面不再用 jQuery 抓 DOM）
 let routeManagerInited = false
 let legacyBaseApiUrl = ''
+
+// 底部工具面板：互斥显隐与点击拾取已从 jQuery 单例搬到 Vue 状态（见 composables/maplibre）
+const { activePanelId, togglePanel, closePanel, openPanel, panelStyle } = useFungisPanels()
+const {
+  enabled: clickInfoEnabled,
+  info: clickInfo,
+  bind: bindClickInfo
+} = useClickInfo({
+  getMap: () => mapInstance,
+  onPicked: () => openPanel('#panelClickInfo')
+})
+
+// 量算进行中优先退出量算，否则收起当前面板（原为脚本内部 document keydown 处理）
+function onGlobalKeydown(e) {
+  if (e.key !== 'Escape') return
+  const tools = window.FungisMapLibreTools
+  if (tools && tools.measure && tools.measure.activeTool) {
+    tools.stopMeasure()
+    return
+  }
+  closePanel()
+}
 
 function onToggleRoutePanel() {
   if (routeManagerInited) return
@@ -1349,6 +1385,10 @@ onMounted(async () => {
       if (window.FungisMapLibreTools) {
         window.FungisMapLibreTools.init(map)
       }
+
+      // 4. 地图实例就绪后挂接收拾取事件与全局 Esc（面板互斥已归 Vue）
+      bindClickInfo()
+      window.addEventListener('keydown', onGlobalKeydown)
     })
   } catch (error) {
     console.error('MapLibre_GL 初始化失败:', error)
@@ -1356,6 +1396,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
   if (resizeRaf) {
     cancelAnimationFrame(resizeRaf)
     resizeRaf = null

@@ -1,7 +1,8 @@
 /**
  * fungis_maplibre_tools.js
  * fungis 核心功能移植套件 (针对 MapLibre GL JS 引擎)
- * 包含：点击查询、多系定位、定位结果管理、SHP图层、JSON图层、空间量算、照片EXIF定位、设备当前定位
+ * 包含：多系定位、定位结果管理、SHP图层、JSON图层、空间量算、照片EXIF定位、设备当前定位
+ * 注：底部面板互斥与「点击查询」已迁至 src/composables/maplibre/（Vue 状态驱动）
  */
 
 (function () {
@@ -9,27 +10,20 @@
 
     window.FungisMapLibreTools = {
         map: null,
-        activePanelId: null,
-        
-        // 1. 点击查询状态
-        clickInfo: {
-            active: false,
-            marker: null
-        },
 
-        // 2. 定位点集合
+        // 1. 定位点集合
         locationList: [],
         locationIdCounter: 1,
 
-        // 3. SHP 图层集合
+        // 2. SHP 图层集合
         shpLayers: {},
         shpIdCounter: 1,
 
-        // 4. JSON 图层集合
+        // 3. JSON 图层集合
         jsonLayers: {},
         jsonIdCounter: 1,
 
-        // 5. 空间量算状态
+        // 4. 空间量算状态
         measure: {
             activeTool: null, // 'distance' | 'area' | null
             points: [],
@@ -37,18 +31,16 @@
             activeRubberPoint: null
         },
 
-        // 6. 照片点集合
+        // 5. 照片点集合
         photoList: [],
         photoMarkers: [],
 
-        // 7. 当前设备定位 Marker
+        // 6. 当前设备定位 Marker
         userLocationMarker: null,
 
         // 初始化入口
         init: function (mapInstance) {
             this.map = mapInstance;
-            this.bindPanelToggles();
-            this.initClickInfo();
             this.initLocate();
             this.initLocationTable();
             this.initShpPanel();
@@ -58,137 +50,8 @@
             this.initCurrentLoc();
         },
 
-        // 绑定底部圆形按钮与浮动面板互斥联动
-        bindPanelToggles: function () {
-            const self = this;
-            const buttons = [
-                { btn: '#btnClickInfo', panel: '#panelClickInfo' },
-                { btn: '#btnLocate', panel: '#panelLocate' },
-                { btn: '#btnLocationTable', panel: '#panelLocationTable' },
-                { btn: '#btnShpPanel', panel: '#panelShpPanel' },
-                { btn: '#btnJsonPanel', panel: '#panelJsonPanel' },
-                { btn: '#btnMeasurePanel', panel: '#panelMeasurePanel' }
-            ];
-
-            buttons.forEach(function (item) {
-                $(item.btn).on('click', function (e) {
-                    e.stopPropagation();
-                    self.togglePanel(item.panel, item.btn);
-                });
-            });
-
-            // 面板内部的关闭按钮
-            $('.fungis-panel-close').on('click', function (e) {
-                e.stopPropagation();
-                const panel = $(this).closest('.fungis-popup-panel');
-                panel.fadeOut(150);
-                $('.btn-circle-tool').removeClass('active');
-                self.activePanelId = null;
-            });
-
-            // 监听全局 Esc 键退出量算或关闭面板
-            $(document).on('keydown', function (e) {
-                if (e.key === 'Escape') {
-                    if (self.measure.activeTool) {
-                        self.stopMeasure();
-                    } else if (self.activePanelId) {
-                        $(self.activePanelId).fadeOut(150);
-                        $('.btn-circle-tool').removeClass('active');
-                        self.activePanelId = null;
-                    }
-                }
-            });
-        },
-
-        // 互斥展开/收起面板
-        togglePanel: function (panelId, btnId) {
-            const $panel = $(panelId);
-            const $btn = $(btnId);
-
-            if (this.activePanelId === panelId) {
-                // 点击已激活的，关闭之
-                $panel.fadeOut(150);
-                $btn.removeClass('active');
-                this.activePanelId = null;
-            } else {
-                // 关闭其他
-                $('.fungis-popup-panel').fadeOut(100);
-                $('.btn-circle-tool').removeClass('active');
-                $panel.fadeIn(180);
-                $btn.addClass('active');
-                this.activePanelId = panelId;
-            }
-        },
-
         // =========================================================================
-        // 1. 点击查询模块
-        // =========================================================================
-        initClickInfo: function () {
-            const self = this;
-            const $chkActive = $('#chkClickInfoActive');
-
-            $chkActive.on('change', function () {
-                self.clickInfo.active = this.checked;
-                if (!this.checked && self.clickInfo.marker) {
-                    self.clickInfo.marker.remove();
-                    self.clickInfo.marker = null;
-                }
-            });
-
-            self.map.on('click', function (e) {
-                if (!self.clickInfo.active) return;
-                const lng = e.lngLat.lng;
-                const lat = e.lngLat.lat;
-
-                // 更新红点 Marker
-                if (self.clickInfo.marker) {
-                    self.clickInfo.marker.remove();
-                }
-                const el = document.createElement('div');
-                el.className = 'mlgl-click-marker';
-                self.clickInfo.marker = new maplibregl.Marker({ element: el })
-                    .setLngLat([lng, lat])
-                    .addTo(self.map);
-
-                // 坐标换算 (WGS84, BD09, CGCS2000)
-                let bdLng = '--', bdLat = '--';
-                if (typeof window.wgs84togcj02 === 'function' && typeof window.gcj02tobd09 === 'function') {
-                    const gcj = window.wgs84togcj02(lng, lat);
-                    const bd = window.gcj02tobd09(gcj[0], gcj[1]);
-                    bdLng = bd[0].toFixed(6);
-                    bdLat = bd[1].toFixed(6);
-                }
-
-                let zoneStr = '--', projXStr = '--', projYStr = '--';
-                try {
-                    const zone = Math.floor((lng + 1.5) / 3);
-                    const centralMeridian = zone * 3;
-                    const cgcs2000Str = '+proj=tmerc +lat_0=0 +lon_0=' + centralMeridian + ' +k=1 +x_0=500000 +y_0=0 +ellps=GRS80 +units=m +no_defs';
-                    const [x, y] = proj4('EPSG:4326', cgcs2000Str, [lng, lat]);
-                    projXStr = x.toFixed(2);
-                    projYStr = y.toFixed(2);
-                    zoneStr = zone + '带 (中央经线 ' + centralMeridian + '°)';
-                } catch (err) {
-                    console.error('CGCS2000 计算失败:', err);
-                }
-
-                $('#valWgsLng').text(lng.toFixed(6));
-                $('#valWgsLat').text(lat.toFixed(6));
-                $('#valBdLng').text(bdLng);
-                $('#valBdLat').text(bdLat);
-                $('#valProjZone').text(zoneStr);
-                $('#valProjX').text(projXStr);
-                $('#valProjY').text(projYStr);
-
-                // 自动展开点击查询面板供用户查看
-                if (self.activePanelId !== '#panelClickInfo') {
-                    self.togglePanel('#panelClickInfo', '#btnClickInfo');
-                }
-            });
-        },
-
-        // =========================================================================
-        // 2. 坐标精准定位模块
+        // 1. 坐标精准定位模块
         // =========================================================================
         initLocate: function () {
             const self = this;
@@ -330,7 +193,7 @@
         },
 
         // =========================================================================
-        // 3. 定位结果管理列表模块
+        // 2. 定位结果管理列表模块
         // =========================================================================
         initLocationTable: function () {
             const self = this;
@@ -403,7 +266,7 @@
         },
 
         // =========================================================================
-        // 4. SHP 矢量图层模块
+        // 3. SHP 矢量图层模块
         // =========================================================================
         initShpPanel: function () {
             const self = this;
@@ -515,7 +378,7 @@
         },
 
         // =========================================================================
-        // 5. JSON / GeoJSON 矢量图层模块
+        // 4. JSON / GeoJSON 矢量图层模块
         // =========================================================================
         initJsonPanel: function () {
             const self = this;
@@ -801,7 +664,7 @@
         },
 
         // =========================================================================
-        // 6. 空间几何量算模块 (测距 / 测面)
+        // 5. 空间几何量算模块 (测距 / 测面)
         // =========================================================================
         initMeasure: function () {
             const self = this;
@@ -1012,7 +875,7 @@
         },
 
         // =========================================================================
-        // 7. 照片 GPS 上传与空间定位模块
+        // 6. 照片 GPS 上传与空间定位模块
         // =========================================================================
         initPhotoUpload: function () {
             const self = this;
@@ -1097,7 +960,7 @@
         },
 
         // =========================================================================
-        // 8. 浏览器实时设备定位模块
+        // 7. 浏览器实时设备定位模块
         // =========================================================================
         initCurrentLoc: function () {
             const self = this;
