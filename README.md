@@ -54,6 +54,9 @@ fungis/
 │   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
 │   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
 │   │   └── api.js               # 两域共用接口前缀
+│   ├── composables/maplibre/    # MapLibre 旗舰页面板状态去 jQuery（2 个，共 134 行）
+│   │   ├── useFungisPanels.js   # 底部 8 个面板互斥：activePanelId 同时派生按钮 active 与面板显隐
+│   │   └── useClickInfo.js      # 地图点击拾取：WGS84/BD09/CGCS2000 → 红点与面板数值
 │   ├── composables/spatial/     # 空间索引 KNN 三页共用（2 个，共 467 行）
 │   │   ├── useSpatialKnnMap.js  # 天地图底座（实例来自 useMapAdapter）、河流瓦片、包围盒/折线/高亮叠置物
 │   │   └── useSpatialKnnStep.js # 优先队列、步进日志、历史快照回放、runStep 骨架
@@ -131,7 +134,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），jQuery 仅由 `public/Public/js/` 下的 legacy 脚本内部使用。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），底部 8 个工具面板的互斥与「点击查询」也改由 `composables/maplibre/`（`useFungisPanels` 单一 `activePanelId` + `useClickInfo` 三系坐标）状态驱动；jQuery 仅剩 `public/Public/js/` 下 legacy 脚本内部使用（`fungis_maplibre_tools.js` 79 处 / `pgrb_route_manager.js` 315 处）。
 - **三维与模拟**：现切三维地形（`views/lab-3d/TerrainSandboxPage.vue` 单页 + `terrain/` 四模块，含网格线框切换与扩散查询，原三页 3311 行 → 2806 行）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、WebGL 物理场模拟（`views/lab-3d/SimulationStagePage.vue` 外壳 + `simulation/` 三场景与共享地形加载，切场景先销毁 WebGL 上下文再重建，原三页 1781 行 → 1732 行）。
 - **GIS 工具箱**：在线瓦片框选下载、百度坐标系两模式（`views/tools/BaiduCrsPage.vue` 单页 + `baiduCrs/` 坐标偏差与切片模块，共用一份 BMap 实例，原两页 678 行 → 856 行；行数不降是因为两个面板/样式并进同一文件，省下的是实例、事件与生命周期各一份）。
 

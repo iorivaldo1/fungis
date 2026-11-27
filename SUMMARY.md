@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部各有 315 / 101 处 jQuery 调用，页面本身已零 `$()`。
+- jQuery 仍保留加载：`pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（3.2-K 后 1,007 行）内部各有 315 / 79 处 jQuery 调用，页面本身已零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -307,6 +307,22 @@
 
 提交：`e5f09ab`
 
+**3.2-K `fungis_maplibre_tools.js` 去 jQuery 第一刀：面板骨架 + 点击查询 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useFungisPanels.js` | 35 | `activePanelId` 单一状态源，同时派生按钮 `active` 类与面板显隐；`panelStyle()` 返回内联 `display` |
+| `composables/maplibre/useClickInfo.js` | 99 | 地图点击 → WGS84 / BD09 / CGCS2000 换算 → 红点 marker 与面板 7 个数值 |
+| `views/MapLibre_GL.vue` | 1,452 | 6 个面板根节点改 `:style`、6 个圆形按钮 `@click.stop` + `:class`、7 个坐标值改插值、启用拾取改 `v-model`；Esc 收口到页面 `onGlobalKeydown` |
+| `public/Public/js/fungis_maplibre_tools.js` | 1,007 | 删掉 `bindPanelToggles` / `togglePanel` / `initClickInfo` 与面板状态，`init()` 剩 7 项，模块编号重排 |
+
+- 切法：8 个面板的 DOM 本来就在 `MapLibre_GL.vue` 模板（339-630）里由 Vue 渲染，双写的只是「事件 + 状态」，所以正确路径是分模块把状态搬进 composable，而不是把 98 处 `$()` 逐行换成原生等价物。
+- 面板显隐不改共享 CSS：`.fungis-popup-panel` 的基础 `display: none` 在 `public/Public/lib/maplibre/fungis_maplibre_tools.css`，而 `.gitignore:36` 的 `Lib/` 规则忽略整个 `public/Public/lib/`（git 只跟踪 public 下 61 个文件），改 CSS 不入库、其他环境按 git 更新后面板会不可见。改用 `panelStyle()` 返回内联 `display`，CSS 一字未动，进入动画仍由原 `animation: fungisPanelSlideIn 0.2s` 触发。
+- Esc 语义分层：量算进行中优先 `stopMeasure()` 并 return，否则 `closePanel()`；监听从 legacy 脚本内部移到页面 `window.addEventListener`，`onUnmounted` 统一解绑。
+- 验证：构建 9.28s 通过；无头 Chrome + CDP 真实事件 15/15 PASS——面板互斥、再点收起、面板内关闭按钮、Esc 两级（先退量算再关面板）、三系坐标（102.554235,35.103656 / 34带 102° / projX 550531.46）与红点、关闭拾取后点图不再弹面板、坐标定位表单联动不受影响、零 JS 异常。
+
+提交：`673fa0b`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -333,11 +349,12 @@
 | 共享的小工具按使用方收口到 `utils/`，不让同级 views 互相 import | `rectTool.js` 原本随 3.2-F 落在 `views/lab-3d/terrain/`，WMTS 下载页复用时若跨目录引用，会让 `TianDiTu/` 反向依赖 `lab-3d/`；上移到 `utils/rectTool.js` 后两页同源，也顺带补齐了「不传回调 = 清空全部监听」的语义 |
 | Leaflet 实例也改 persist 驻留 | A* / pgRouting 原本租约归零即 `destroyHost()`，离开 `/algo/routing` 再回来要重建实例、重下瓦片、相机回 initialView；改 `persist: true` 后与天地图 / Cesium 水系同口径，实测 `_leaflet_id` 在跨路由往返与跨 tab 切换后恒为同一个，宿主停在 park 不销毁 |
 | 巨石拆解分「先 UI、后脚本」两刀各自回归 | 模板搬迁与状态搬家混在一次提交里，回归失败时无法定位是插槽/样式丢失还是响应式断裂；分刀后第一刀 13 项、第二刀 15 项各有基线，且 UI 刀可以先提交再用同样的用例验脚本刀 |
+| MapLibre 面板显隐用内联 `display`，不碰 `.fungis-popup-panel` 的基础样式 | 该 CSS 位于 `public/Public/lib/`，被 `.gitignore` 的 `Lib/` 规则整目录忽略，改了不会进版本库、别的环境更新后是坏的；把显隐交给 `:style` 后共享 CSS 保持原样，布局与进入动画零回归 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
+2. `MapLibre_GL.vue`（1,452 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；`public/Public/js/` 下 `fungis_maplibre_tools.js` 的面板互斥骨架与「点击查询」也已迁进 Vue（3.2-K，1,007 行 / 79 处 `$()`），但脚本里还剩定位表单、定位台账、SHP/JSON 列表、量算、照片、当前定位 6 个模块，`pgrb_route_manager.js`（3,122 行 / 315 处 `$()`）则完全未动；彻底移除 jQuery 需把这两套原生脚本全部 Vue 化。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
