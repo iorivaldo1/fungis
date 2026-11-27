@@ -279,7 +279,22 @@
 
             // 路线面板 UI 镜像：起终点坐标与模式状态由管理器持有，DOM 输入框不再充当状态存储
             this.routeCoords = { startLng: '', startLat: '', endLng: '', endLat: '' };
-            this.onUiChange = null;
+            this.uiListeners = new Set();
+
+            // 结果卡镜像：状态文案、单/多路线显隐与多路线列表都由 Vue 从快照派生
+            this.routeResult = {
+                visible: false,
+                statusText: '未运行',
+                statusColor: '#94a3b8',
+                singleVisible: true,
+                navActionVisible: false,
+                multiVisible: false,
+                multiRoutes: [],
+                selectedIdx: 0,
+                distanceText: '-- km',
+                nodesText: '-- → --'
+            };
+            this.isPlanning = false;
 
             // 动画状态
             this.currentAnimateData = null;
@@ -896,9 +911,7 @@
                 self.loadRoadNetworkRange(self.selectedNetworkId);
             });
 
-            // 规划与重置
-            $('#btnPlanRoute').on('click', () => this.planRoute());
-            $('#btnResetRoute').on('click', () => this.resetRoute());
+            // 规划与重置已迁到 Vue 模板事件（@click="planRoute" / @click="resetRoute"）
 
             // 动画分析与控制
             $('#btnAnimateRoute').on('click', () => this.startRouteAnimation());
@@ -1420,7 +1433,6 @@
             this._emitUi();
 
             this.resetRoute();
-            $('#routeResultSection').slideUp(200);
         }
 
         togglePickMode(mode) {
@@ -1480,6 +1492,17 @@
             if (render) this.updateMarkers();
         }
 
+        // 结果卡状态：状态文案 / 单多路线显隐 / 多路线列表统一走这里，不再逐处写 DOM
+        setRouteResult(patch) {
+            Object.assign(this.routeResult, patch);
+            this._emitUi();
+        }
+
+        setPlanning(planning) {
+            this.isPlanning = !!planning;
+            this._emitUi();
+        }
+
         getUiSnapshot() {
             return {
                 paradigm: this.currentParadigm,
@@ -1487,14 +1510,31 @@
                 continuousPicking: this.isContinuousPicking,
                 coord: Object.assign({}, this.routeCoords),
                 dests: this.multiDestPoints.map((pt) => ({ id: pt.id, lng: pt.lng, lat: pt.lat, color: pt.color })),
-                origs: this.multiOrigPoints.map((pt) => ({ id: pt.id, lng: pt.lng, lat: pt.lat, color: pt.color }))
+                origs: this.multiOrigPoints.map((pt) => ({ id: pt.id, lng: pt.lng, lat: pt.lat, color: pt.color })),
+                planning: this.isPlanning,
+                result: Object.assign({}, this.routeResult, {
+                    multiRoutes: this.routeResult.multiRoutes.map((r) => Object.assign({}, r))
+                })
             };
         }
 
+        // 面板与结果卡各自订阅同一份快照，任一订阅者解绑不影响其他模块
+        subscribeUi(listener) {
+            if (typeof listener !== 'function') return () => {};
+            this.uiListeners.add(listener);
+            return () => this.uiListeners.delete(listener);
+        }
+
         _emitUi() {
-            if (typeof this.onUiChange === 'function') {
-                this.onUiChange(this.getUiSnapshot());
-            }
+            if (this.uiListeners.size === 0) return;
+            const snapshot = this.getUiSnapshot();
+            this.uiListeners.forEach((listener) => {
+                try {
+                    listener(snapshot);
+                } catch (err) {
+                    console.error('[PgrbRouteManager] UI 快照回调异常', err);
+                }
+            });
         }
 
         updatePinsGeojson() {
@@ -1635,7 +1675,18 @@
                 this.rollingDashLayer.clear();
             }
             this.routeCoords = { startLng: '', startLat: '', endLng: '', endLat: '' };
-            $('#routeResultSection').slideUp(200);
+            // 结果卡回到空态：显隐、文案与多路线列表全部由快照驱动
+            this.setPlanning(false);
+            this.setRouteResult({
+                visible: false,
+                statusText: '已重置',
+                statusColor: '#38bdf8',
+                singleVisible: true,
+                navActionVisible: false,
+                multiVisible: false,
+                multiRoutes: [],
+                selectedIdx: 0
+            });
             this.clearSingleRouteLayers();
             this.clearMultiRoutes();
             this.updateMarkers();
@@ -1647,9 +1698,6 @@
                 this.currentWarningPopup.remove();
                 this.currentWarningPopup = null;
             }
-            $('#rowNavAction').hide();
-            $('#resultCard').removeClass('show');
-            $('#resStatus').text('已重置').css('color', '#38bdf8');
         }
 
         clearSingleRouteLayers() {
@@ -1702,29 +1750,27 @@
                 return;
             }
 
-            $('#routeResultSection').slideDown(200);
-            $('#resultCard').addClass('show');
-            $('#resStatus').text('计算中...').css('color', '#38bdf8');
-            $('#btnPlanRoute').prop('disabled', true).text('计算中...');
+            this.setRouteResult({ visible: true, statusText: '计算中...', statusColor: '#38bdf8' });
+            this.setPlanning(true);
 
             if (this.currentParadigm === '1_to_1') {
                 const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
                 if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
                     alert('请先在地图选点或输入有效起点终点坐标！');
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+                    this.setPlanning(false);
                     return;
                 }
 
                 if (!this.isPointInCurrentBoundary(sLng, sLat)) {
                     this.showBoundaryWarningPopup([sLng, sLat], '起点坐标超出路网边界');
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+                    this.setPlanning(false);
                     return;
                 }
 
                 if (!this.isPointInCurrentBoundary(eLng, eLat)) {
                     this.showBoundaryWarningPopup([eLng, eLat], '终点坐标超出路网边界');
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+                    this.setPlanning(false);
                     return;
                 }
 
@@ -1772,12 +1818,12 @@
                     if (planRes && (planRes.code === 200 || planRes.coordinates) && planRes.data) {
                         this.renderRouteResult(planRes, `${planRes.data.costTimeMs || calcCostMs} ms PGRP二进制算路`);
                     } else {
-                        $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
-                        $('#resStatus').text((planRes && (planRes.msg || planRes.message)) || '规划失败').css('color', '#ef4444');
+                        this.setPlanning(false);
+                        this.setRouteResult({ statusText: (planRes && (planRes.msg || planRes.message)) || '规划失败', statusColor: '#ef4444' });
                     }
                 } catch (e) {
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
-                    $('#resStatus').text(`请求异常: ${e.message}`).css('color', '#ef4444');
+                    this.setPlanning(false);
+                    this.setRouteResult({ statusText: `请求异常: ${e.message}`, statusColor: '#ef4444' });
                 }
             } else {
                 // 1:N 或 N:1 批处理
@@ -1789,13 +1835,13 @@
 
                 if (isNaN(centerLng) || isNaN(centerLat)) {
                     alert(`请先在地图选定中心${is1toN ? '起点' : '终点'}！`);
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+                    this.setPlanning(false);
                     return;
                 }
 
                 if (targetPoints.length === 0) {
                     alert(`请至少添加一个目标${is1toN ? '终点' : '起点'}！`);
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+                    this.setPlanning(false);
                     return;
                 }
 
@@ -1817,29 +1863,32 @@
                     if (planRes && planRes.code === 200 && planRes.data && planRes.data.routes) {
                         this.renderMultiRoutesResult(planRes.data.routes, `${(t1 - t0).toFixed(1)} ms`, this.currentParadigm);
                     } else {
-                        $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
-                        $('#resStatus').text((planRes && planRes.message) || '规划失败').css('color', '#ef4444');
+                        this.setPlanning(false);
+                        this.setRouteResult({ statusText: (planRes && planRes.message) || '规划失败', statusColor: '#ef4444' });
                     }
                 } catch (e) {
-                    $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
-                    $('#resStatus').text(`请求异常: ${e.message}`).css('color', '#ef4444');
+                    this.setPlanning(false);
+                    this.setRouteResult({ statusText: `请求异常: ${e.message}`, statusColor: '#ef4444' });
                 }
             }
         }
 
         renderRouteResult(res, costStr) {
-            $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+            this.setPlanning(false);
             this.clearMultiRoutes();
             this.clearNavHighlight();
             this.closeNavDrawer();
-            $('#rowDistance, #rowNodes').show();
-            $('#multiRouteStats').hide();
+            // 1:1 结果卡：显示“全线里程 + 节点”行，隐藏多路线汇总
+            this.setRouteResult({ singleVisible: true, multiVisible: false });
 
             if (res && (res.code === 200 || res.coordinates) && this.map) {
                 const resData = res.data || res;
-                $('#resStatus').text(`规划成功 (${costStr})`).css('color', '#10b981');
-                $('#resDistance').text(`${(resData.totalDistance / 1000).toFixed(2)} km`);
-                $('#resNodes').text(`${resData.startNode || '-'} -> ${resData.endNode || '-'}`);
+                this.setRouteResult({
+                    statusText: `规划成功 (${costStr})`,
+                    statusColor: '#10b981',
+                    distanceText: `${(resData.totalDistance / 1000).toFixed(2)} km`,
+                    nodesText: `${resData.startNode || '-'} -> ${resData.endNode || '-'}`
+                });
 
                 this.clearSingleRouteLayers();
 
@@ -1881,7 +1930,7 @@
                     this.map.getSource('route-single-source').setData(geojson);
                 }
 
-                $('#rowNavAction').show();
+                this.setRouteResult({ navActionVisible: true });
 
                 // 渲染起终点吸附引线并自动居中
                 this.updateDashlineEndpoints();
@@ -1894,25 +1943,35 @@
                 }
                 this.updateRouteVisibility();
             } else {
-                $('#resStatus').text((res && res.msg) || '路径未找到').css('color', '#ef4444');
+                this.setRouteResult({ statusText: (res && res.msg) || '路径未找到', statusColor: '#ef4444' });
             }
         }
 
         renderMultiRoutesResult(routes, costStr, paradigm) {
-            $('#btnPlanRoute').prop('disabled', false).text('开始规划路径');
+            this.setPlanning(false);
             this.clearSingleRouteLayers();
             this.clearMultiRoutes();
             const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
             if (!Array.isArray(routes) || routes.length === 0) {
-                $('#resStatus').text('未找到有效路线').css('color', '#ef4444');
+                this.setRouteResult({ statusText: '未找到有效路线', statusColor: '#ef4444' });
                 return;
             }
 
-            $('#resStatus').text(`规划成功 (${costStr})`).css('color', '#10b981');
-            $('#rowDistance, #rowNodes').hide();
-            $('#multiRouteStats').show();
-            $('#resMultiCount').text(`${routes.length} 条有效路径`);
+            // 多路线结果：单路线行隐藏，汇总行显示，卡片列表只推纯数据由 Vue v-for 渲染
+            this.setRouteResult({
+                statusText: `规划成功 (${costStr})`,
+                statusColor: '#10b981',
+                singleVisible: false,
+                multiVisible: true,
+                selectedIdx: 0,
+                multiRoutes: routes.map((rt, idx) => ({
+                    idx,
+                    label: paradigm === '1_to_n' ? `D${idx + 1}` : `S${idx + 1}`,
+                    color: ROUTE_PALETTE[idx % ROUTE_PALETTE.length],
+                    distText: (rt.totalDistance / 1000).toFixed(2)
+                }))
+            });
 
             const multiFeatures = [];
             const rollingLines = [];
@@ -1959,7 +2018,7 @@
                     id: idx,
                     coords: coords,
                     totalDistance: rt.totalDistance,
-                    geometry: geojson24,
+                    geometry: geojson,
                     name: `路线 ${idx + 1}`
                 });
             });
@@ -1974,28 +2033,8 @@
 
             if (routes.length > 0) {
                 this.currentRouteData = this.currentMultiRoutesData[0];
-                $('#rowNavAction').show();
+                this.setRouteResult({ navActionVisible: true });
             }
-
-            $('#multiRouteList').html(routes.map((rt, idx) => {
-                const color = ROUTE_PALETTE[idx % ROUTE_PALETTE.length];
-                const distKm = (rt.totalDistance / 1000).toFixed(2);
-                const label = paradigm === '1_to_n' ? `D${idx + 1}` : `S${idx + 1}`;
-                return `
-                    <div class="multi-route-card-item ${idx === 0 ? 'selected' : ''}" data-route-idx="${idx}">
-                        <div style="display:flex;align-items:center;gap:6px;">
-                            <span class="point-tag-badge" style="background:${color};">${label}</span>
-                            <span style="color:#e2e8f0;font-weight:600;">路线 ${idx + 1}</span>
-                        </div>
-                        <span style="color:#38bdf8;font-weight:700;font-family:monospace;">${distKm} km</span>
-                    </div>
-                `;
-            }).join(''));
-
-            $('#multiRouteList .multi-route-card-item').on('click', (e) => {
-                const idx = parseInt($(e.currentTarget).data('route-idx'), 10);
-                this.focusRoute(idx);
-            });
 
             if (allCoords.length > 0) {
                 this.fitBoundsFromCoords(allCoords, 50);
@@ -2005,7 +2044,8 @@
 
         focusRoute(idx) {
             this.currentFocusedMultiIdx = idx;
-            $('#multiRouteList .multi-route-card-item').removeClass('selected').filter(`[data-route-idx="${idx}"]`).addClass('selected');
+            // 卡片选中态由 selectedIdx 派生
+            this.setRouteResult({ selectedIdx: idx });
 
             if (this.currentMultiGeojson && this.currentMultiGeojson.features) {
                 this.currentMultiGeojson.features.forEach(f => {
@@ -2020,7 +2060,7 @@
             if (targetData && targetData.coords) {
                 this.fitBoundsFromCoords(targetData.coords, 60);
                 this.currentRouteData = targetData;
-                $('#rowNavAction').show();
+                this.setRouteResult({ navActionVisible: true });
             }
         }
 

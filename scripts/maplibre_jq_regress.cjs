@@ -1,7 +1,8 @@
 /**
  * MapLibre 旗舰页去 jQuery 回归（headless Chrome + CDP）
  * 覆盖：A 底部面板互斥/点击拾取、B 坐标定位表单/台账/当前定位、C 矢量图层、
- *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）
+ *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）、
+ *       F 规划请求与结果卡（请求态/结果文案/单多路线/卡片选中）
  * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
@@ -791,7 +792,7 @@ async function main() {
       end: getComputedStyle(document.getElementById('groupSingleEnd')).display,
       multiOrig: getComputedStyle(document.getElementById('groupMultiOrigins')).display,
       multiDest: getComputedStyle(document.getElementById('groupMultiDestinations')).display,
-      bridge: typeof window.PgrbRouteManager.onUiChange === 'function'
+      bridge: typeof window.PgrbRouteManager.subscribeUi === 'function'
     })`)
     record('E1', e1.active === true && e1.start === 'flex' && e1.end === 'flex'
       && e1.multiOrig === 'none' && e1.multiDest === 'none' && e1.bridge === true, JSON.stringify(e1))
@@ -913,6 +914,139 @@ async function main() {
     const fileRoute = await shot(client, 'maplibre-route-panel.png')
     record('E8', e8.inputs === true && e8.store.startLng === '' && e8.store.endLng === ''
       && e8.hasCoord === false && e8.dests === 0 && e8.origs === 0, JSON.stringify(e8) + ' shot=' + fileRoute)
+
+    // ============ F 组：规划请求与结果卡（请求态 / 结果文案 / 单多路线 / 卡片选中）============
+    // 后端不可达，规划请求用桩 fetch 代替：先断言进行中态，再断言失败文案与按钮复位
+    const f1 = await evalJs(client, `({
+      section: getComputedStyle(document.getElementById('routeResultSection')).display,
+      status: document.getElementById('resStatus').textContent.trim(),
+      color: getComputedStyle(document.getElementById('resStatus')).color,
+      navAction: getComputedStyle(document.getElementById('rowNavAction')).display
+    })`)
+    record('F1', f1.section === 'none' && f1.status === '已重置' && f1.color === 'rgb(56, 189, 248)'
+      && f1.navAction === 'none', JSON.stringify(f1))
+
+    await evalJs(client, `document.getElementById('paradigm1to1').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('groupSingleEnd')).display === 'flex'`)
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      mgr.selectedNetworkId = 'regress-net'
+      // 本组只验证结果卡状态机，不验证边界：清掉后端下发的边界，避免坐标落在范围外提前返回
+      mgr.currentNetworkBoundary = null
+      mgr.currentNetworkMeta = null
+      mgr.setRouteCoords({ startLng: '104.03', startLat: '30.32', endLng: '104.03', endLat: '30.44' })
+      if (!window.__origFetch) window.__origFetch = window.fetch
+      window.fetch = () => new Promise((resolve) => setTimeout(() => resolve(new Response(
+        JSON.stringify({ code: 500, message: '模拟规划失败' }),
+        { status: 500, headers: { 'Content-Type': 'application/json' } }
+      )), 600))
+      return true
+    })()`)
+    await evalJs(client, `document.getElementById('btnPlanRoute').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('routeResultSection')).display !== 'none'
+      && document.getElementById('btnPlanRoute').disabled === true
+      && document.getElementById('btnPlanRoute').textContent.trim() === '计算中...'`, 3000)
+    const f2a = await evalJs(client, `({
+      section: getComputedStyle(document.getElementById('routeResultSection')).display,
+      status: document.getElementById('resStatus').textContent.trim()
+    })`)
+    await waitFor(client, `document.getElementById('resStatus').textContent.trim() === '模拟规划失败'
+      && document.getElementById('btnPlanRoute').disabled === false`, 8000)
+    const f2b = await evalJs(client, `({
+      status: document.getElementById('resStatus').textContent.trim(),
+      color: getComputedStyle(document.getElementById('resStatus')).color,
+      label: document.getElementById('btnPlanRoute').textContent.trim(),
+      iconKept: !!document.querySelector('#btnPlanRoute svg'),
+      planning: window.PgrbRouteManager.isPlanning,
+      visible: window.PgrbRouteManager.routeResult.visible
+    })`)
+    record('F2', f2a.section === 'flex' && f2a.status === '计算中...'
+      && f2b.status === '模拟规划失败' && f2b.color === 'rgb(239, 68, 68)'
+      && f2b.label === '开始规划路径' && f2b.iconKept === true && f2b.planning === false && f2b.visible === true,
+      JSON.stringify({ f2a, f2b }))
+    await evalJs(client, `window.fetch = window.__origFetch`)
+
+    // F3 1:1 成功结果：里程/节点/导航按钮/路径图层全部由快照驱动
+    await evalJs(client, `window.PgrbRouteManager.renderRouteResult({
+      code: 200,
+      data: {
+        totalDistance: 12345,
+        startNode: 11,
+        endNode: 99,
+        geometry: { type: 'LineString', coordinates: [[102.55, 35.1], [102.8, 35.3], [103.5, 35.9]] }
+      }
+    }, '12.3 ms')`)
+    await waitFor(client, `document.getElementById('resStatus').textContent.trim() === '规划成功 (12.3 ms)'`)
+    const f3 = await evalJs(client, `({
+      status: document.getElementById('resStatus').textContent.trim(),
+      color: getComputedStyle(document.getElementById('resStatus')).color,
+      distance: document.getElementById('resDistance').textContent.trim(),
+      nodes: document.getElementById('resNodes').textContent.trim(),
+      rowDistance: getComputedStyle(document.getElementById('rowDistance')).display,
+      rowNodes: getComputedStyle(document.getElementById('rowNodes')).display,
+      multiStats: getComputedStyle(document.getElementById('multiRouteStats')).display,
+      navAction: getComputedStyle(document.getElementById('rowNavAction')).display,
+      routeFeatures: window.WmtsRoadManager.map.getSource('route-single-source')._data.features.length
+    })`)
+    const fileResult = await shot(client, 'maplibre-route-result.png')
+    record('F3', f3.status === '规划成功 (12.3 ms)' && f3.color === 'rgb(16, 185, 129)'
+      && f3.distance === '12.35 km' && f3.nodes === '11 -> 99'
+      && f3.rowDistance === 'flex' && f3.rowNodes === 'block' && f3.multiStats === 'none'
+      && f3.navAction === 'block' && f3.routeFeatures === 1,
+      JSON.stringify(f3) + ' shot=' + fileResult)
+
+    // F4 多路线结果：单路线行隐藏、汇总与卡片列表出现
+    await evalJs(client, `window.PgrbRouteManager.renderMultiRoutesResult([
+      { totalDistance: 5000, geometry: { coordinates: [[102.55, 35.1], [102.7, 35.2]] } },
+      { totalDistance: 6100, geometry: { coordinates: [[102.55, 35.1], [102.9, 35.6]] } }
+    ], '8.0 ms', '1_to_n')`)
+    await waitFor(client, `document.querySelectorAll('#multiRouteList .multi-route-card-item').length === 2`)
+    const f4 = await evalJs(client, `({
+      status: document.getElementById('resStatus').textContent.trim(),
+      rowDistance: getComputedStyle(document.getElementById('rowDistance')).display,
+      rowNodes: getComputedStyle(document.getElementById('rowNodes')).display,
+      multiStats: getComputedStyle(document.getElementById('multiRouteStats')).display,
+      count: document.getElementById('resMultiCount').textContent.trim(),
+      tags: Array.from(document.querySelectorAll('#multiRouteList .point-tag-badge')).map((e) => e.textContent.trim()),
+      dists: Array.from(document.querySelectorAll('#multiRouteList .multi-route-card-item > span')).map((e) => e.textContent.trim()),
+      selected: Array.from(document.querySelectorAll('#multiRouteList .multi-route-card-item')).map((e) => e.classList.contains('selected')),
+      navAction: getComputedStyle(document.getElementById('rowNavAction')).display
+    })`)
+    const fileMulti = await shot(client, 'maplibre-route-multi-result.png')
+    record('F4', f4.status === '规划成功 (8.0 ms)' && f4.rowDistance === 'none' && f4.rowNodes === 'none'
+      && f4.multiStats === 'block' && f4.count === '2' && f4.tags.join(',') === 'D1,D2'
+      && f4.dists.join(',') === '5.00 km,6.10 km' && f4.selected.join(',') === 'true,false'
+      && f4.navAction === 'block', JSON.stringify(f4) + ' shot=' + fileMulti)
+
+    // F5 点第二张卡片：选中态与地图高亮同步
+    await evalJs(client, `document.querySelectorAll('#multiRouteList .multi-route-card-item')[1].click()`)
+    await waitFor(client, `document.querySelectorAll('#multiRouteList .multi-route-card-item')[1].classList.contains('selected')`)
+    const f5 = await evalJs(client, `(() => {
+      const data = window.WmtsRoadManager.map.getSource('route-multi-source')._data
+      return {
+        selected: Array.from(document.querySelectorAll('#multiRouteList .multi-route-card-item')).map((e) => e.classList.contains('selected')),
+        flags: data.features.map((f) => f.properties.selected),
+        focused: window.PgrbRouteManager.currentFocusedMultiIdx
+      }
+    })()`)
+    record('F5', f5.selected.join(',') === 'false,true' && f5.flags.join(',') === 'false,true'
+      && f5.focused === 1, JSON.stringify(f5))
+
+    // F6 重置：结果区收起、状态回“已重置”、卡片列表清空
+    await evalJs(client, `document.getElementById('btnResetRoute').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('routeResultSection')).display === 'none'`)
+    const f6 = await evalJs(client, `({
+      section: getComputedStyle(document.getElementById('routeResultSection')).display,
+      status: document.getElementById('resStatus').textContent.trim(),
+      color: getComputedStyle(document.getElementById('resStatus')).color,
+      cards: document.querySelectorAll('#multiRouteList .multi-route-card-item').length,
+      multiStats: getComputedStyle(document.getElementById('multiRouteStats')).display,
+      navAction: getComputedStyle(document.getElementById('rowNavAction')).display,
+      rowDistance: getComputedStyle(document.getElementById('rowDistance')).display
+    })`)
+    record('F6', f6.section === 'none' && f6.status === '已重置' && f6.color === 'rgb(56, 189, 248)'
+      && f6.cards === 0 && f6.multiStats === 'none' && f6.navAction === 'none'
+      && f6.rowDistance === 'flex', JSON.stringify(f6))
     await evalJs(client, `document.getElementById('btnCloseRoutePanel').click()`)
     await sleep(400)
 

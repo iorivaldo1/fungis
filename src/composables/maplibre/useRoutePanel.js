@@ -33,6 +33,7 @@ export function useRoutePanel({ getManager = () => window.PgrbRouteManager } = {
     dests: [],
     origs: []
   })
+  let unsubscribe = null
 
   function apply(snapshot) {
     if (!snapshot) return
@@ -50,14 +51,17 @@ export function useRoutePanel({ getManager = () => window.PgrbRouteManager } = {
   // 管理器懒初始化：页面在首次 init 之后调用 attach 建桥
   function attach() {
     const mgr = getManager()
-    if (!mgr) return
-    mgr.onUiChange = apply
+    if (!mgr || typeof mgr.subscribeUi !== 'function') return
+    if (typeof unsubscribe === 'function') unsubscribe()
+    unsubscribe = mgr.subscribeUi(apply)
     apply(mgr.getUiSnapshot())
   }
 
   function detach() {
-    const mgr = getManager()
-    if (mgr) mgr.onUiChange = null
+    if (typeof unsubscribe === 'function') {
+      unsubscribe()
+      unsubscribe = null
+    }
   }
 
   const initialized = () => {

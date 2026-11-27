@@ -299,16 +299,16 @@
 
       <!-- 5. 底部操作按钮行：直接对齐并列 (规划路径 / 分析演进 / 重置) -->
       <div class="route-panel-actions">
-        <button type="button" id="btnPlanRoute" class="btn-primary-plan">
+        <button type="button" id="btnPlanRoute" class="btn-primary-plan" :disabled="routeResultUi.planning" @click="planRoute">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
           </svg>
-          <span>开始规划路径</span>
+          <span>{{ routePlanLabel }}</span>
         </button>
         <button type="button" id="btnAnimateRoute" class="btn-secondary-animate" title="单路径 A* 堆拓展演进分析">
           <span>分析演进</span>
         </button>
-        <button type="button" id="btnResetRoute" class="btn-tertiary-reset" title="重置清空">
+        <button type="button" id="btnResetRoute" class="btn-tertiary-reset" title="重置清空" @click="resetRoute">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
@@ -318,7 +318,7 @@
       </div>
 
       <!-- 6. 路线显隐与规划结果模块 (点击“开始规划路径”后才动态出现) -->
-      <div id="routeResultSection" class="route-result-section" style="display: none;">
+      <div id="routeResultSection" ref="routeResultSectionRef" class="route-result-section" style="display: none;">
         <!-- 路线显隐状态栏 -->
         <div class="route-status-bar">
           <label class="compact-toggle-item" title="显示或隐藏地图上的规划路径">
@@ -331,17 +331,17 @@
         <!-- HUD 仪表风格卡片 -->
         <div id="resultCard" class="result-card-compact">
           <div class="result-compact-header">
-            <span class="res-status-tag" id="resStatus">未运行</span>
-            <span class="res-nodes-text" id="rowNodes">
-              <span id="resNodes">-- → --</span>
+            <span class="res-status-tag" id="resStatus" :style="{ color: routeResultUi.statusColor }">{{ routeResultUi.statusText }}</span>
+            <span class="res-nodes-text" id="rowNodes" :style="{ display: routeResultUi.singleVisible ? 'inline' : 'none' }">
+              <span id="resNodes">{{ routeResultUi.nodesText }}</span>
             </span>
           </div>
-          <div class="result-compact-body" id="rowDistance">
+          <div class="result-compact-body" id="rowDistance" :style="{ display: routeResultUi.singleVisible ? 'flex' : 'none' }">
             <div class="res-metric-item">
               <span class="metric-label">全线里程:</span>
-              <span class="metric-val" id="resDistance">-- km</span>
+              <span class="metric-val" id="resDistance">{{ routeResultUi.distanceText }}</span>
             </div>
-            <div class="res-metric-action" id="rowNavAction" style="display: none;">
+            <div class="res-metric-action" id="rowNavAction" :style="{ display: routeResultUi.navActionVisible ? 'block' : 'none' }">
               <button type="button" id="btnOpenNavDrawer" class="btn-nav-compact">
                 <span>导航指引</span>
                 <span class="arrow-ico">➔</span>
@@ -350,11 +350,20 @@
           </div>
 
           <!-- 多路线汇总与列表 -->
-          <div id="multiRouteStats" style="display: none;">
+          <div id="multiRouteStats" :style="{ display: routeResultUi.multiVisible ? 'block' : 'none' }">
             <div class="multi-stat-summary">
-              <span>规划路线: <b id="resMultiCount" style="color: #38bdf8;">0</b> 条</span>
+              <span>规划路线: <b id="resMultiCount" style="color: #38bdf8;">{{ routeResultUi.multiRoutes.length }}</b> 条</span>
             </div>
-            <div id="multiRouteList" class="multi-route-card-list"></div>
+            <div id="multiRouteList" class="multi-route-card-list">
+              <div v-for="item in routeResultUi.multiRoutes" :key="item.idx" class="multi-route-card-item"
+                :class="{ selected: routeResultUi.selectedIdx === item.idx }" @click="focusRouteResult(item.idx)">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="point-tag-badge" :style="{ background: item.color }">{{ item.label }}</span>
+                  <span style="color:#e2e8f0;font-weight:600;">路线 {{ item.idx + 1 }}</span>
+                </div>
+                <span style="color:#38bdf8;font-weight:700;font-family:monospace;">{{ item.distText }} km</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1031,6 +1040,7 @@ import { useLayerUpload } from '@/composables/maplibre/useLayerUpload.js'
 import { useMeasure } from '@/composables/maplibre/useMeasure.js'
 import { usePhotoLocator } from '@/composables/maplibre/usePhotoLocator.js'
 import { useRoutePanel } from '@/composables/maplibre/useRoutePanel.js'
+import { useRouteResult } from '@/composables/maplibre/useRouteResult.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1182,6 +1192,18 @@ function onCoordInput(key, event) {
   setRouteCoord(key, event.target.value)
 }
 
+// 规划结果卡：请求态、状态文案、单/多路线显隐与多路线列表均由快照驱动
+const routeResultSectionRef = ref(null)
+const {
+  resultUi: routeResultUi,
+  attach: attachRouteResult,
+  detach: detachRouteResult,
+  plan: planRoute,
+  reset: resetRoute,
+  focus: focusRouteResult,
+  planLabel: routePlanLabel
+} = useRouteResult({ sectionRef: routeResultSectionRef })
+
 // 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
@@ -1202,6 +1224,7 @@ function onToggleRoutePanel() {
     })
     // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法
     attachRoutePanel()
+    attachRouteResult()
   }
   // 管理器的事件在本次点击派发之后才生效，首次展开由页面直接处理
   const panel = document.getElementById('routePanel')
@@ -1572,6 +1595,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   detachRoutePanel()
+  detachRouteResult()
   disposeCurrentLocation()
   disposeVectorLayers()
   disposeMeasure()
