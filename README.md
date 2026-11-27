@@ -55,7 +55,7 @@ fungis/
 │   │   ├── Home.vue             # 门户首页（分类 Tab + 卡片，数据来自路由 meta.card）
 │   │   ├── routing-algo/        # /algo/routing、/algo/spatial-index 的 Tab 壳
 │   │   ├── lab-3d/              # TerrainSandboxPage（地形 3 合 1）+ CesiumRiverPage（水系 3 合 1）+ SimulationStagePage（模拟 3 合 1）
-│   │   ├── lab-3d/terrain/      # 地形工具模块：utilsTianditu / utilsThree / dragResize / rectTool
+│   │   ├── lab-3d/terrain/      # 地形工具模块：utilsTianditu / utilsThree / dragResize
 │   │   ├── lab-3d/cesiumRiver/  # 水系三数据源：shared / wmtsSource / shpSource / pgSource
 │   │   ├── lab-3d/simulation/   # 模拟场景：scenes 注册表 / terrainLoader / particle|fluid|riverScene
 │   │   ├── tools/               # 百度坐标两模式：BaiduCrsPage + baiduCrs/coord|sliceMode
@@ -63,7 +63,7 @@ fungis/
 │   │   ├── Algorithm/spatialKnn/ # 空间索引 KNN 单页 + 三套引擎（QIX / SBN / GiST）
 │   │   ├── Mobile/ Hhgl/ ServerAdmin/
 │   │   └── ...
-│   ├── utils/                   # request、token、各引擎 GeoJSON 渲染器
+│   ├── utils/                   # request、token、rectTool 框选、各引擎 GeoJSON 渲染器
 │   ├── App.vue                  # 仅 <router-view> + 全局样式
 │   └── main.js
 ├── public/                      # 静态资源（瓦片、字体、第三方脚本副本）

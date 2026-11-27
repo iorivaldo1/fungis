@@ -208,7 +208,7 @@
 | `views/lab-3d/terrain/utilsTianditu.js` | 516 | 瓦片编号 / 多 Key 轮询 / 并发下载、WCS `GetCoverage`、数据覆盖范围虚线框、河流与框选求交 |
 | `views/lab-3d/terrain/utilsThree.js` | 557 | DEM 网格 + 贴图、河流流动 Shader 折线、桥梁标注、相机 / 控制器 / 渲染器装配 |
 | `views/lab-3d/terrain/dragResize.js` | 134 | 3D 窗口拖拽与四向缩放（尺寸变化经 `onResize` 回调交给页面同步相机） |
-| `views/lab-3d/terrain/rectTool.js` | 177 | 矩形框选的最小实现（`open` / `clear` / `draw` 事件），替代本地 API 缺失的 `T.RectangleTool` |
+| `views/lab-3d/terrain/rectTool.js` | 177 | 矩形框选的最小实现（`open` / `clear` / `draw` 事件），替代本地 API 缺失的 `T.RectangleTool`；后续因 WMTS 下载页复用已上移到 `utils/rectTool.js`（186） |
 
 - 三页定位：terrainData（1453，超集）作底座；LiveSlicedTerrain（1333）是它去掉河流 / 桥梁 / 点击查询的子集，只吸收其 WCS/DEM `!ok` 校验与 `setDEMUrl` 兜底；DatabaseRiver（525）是未接线的 stub（6 个开关全无事件绑定、DEM 加载是 TODO），其中「网格」「扩散查询」在本页真正落地。
 - 网格开关：DEM 网格同时挂 `userData.texMaterial`（DOM 贴图）与 `userData.gridMaterial`（`MeshBasicMaterial({ wireframe: true })`），开关只换 `mesh.material`，不重新下载地形。
@@ -259,6 +259,21 @@
 
 提交：`1c34137`
 
+**遗留缺陷修复：DownloadWMTS 框选下载（接 3.2-F）✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `utils/rectTool.js` | 186 | 从 `views/lab-3d/terrain/` 上移，供地形沙盘与 WMTS 下载页共用；`removeEventListener('draw')` 不传回调时清空全部监听 |
+| `TianDiTu/DownloadWMTS.vue` | 1194 | 改接 `createRectTool`，卸载时 `destroy()`，`startSelection` 加空值防护 |
+| `lab-3d/TerrainSandboxPage.vue` | 1423 | import 改 `@/utils/rectTool.js`，docblock 同步工具归属 |
+
+- `DownloadWMTS` 与 3.2-F 的地形页同一根因：本地定制版 `public/tianditu.api.js` 没有 `T.RectangleTool`，`initMap` 里 `new window.T.RectangleTool(...)` 同步抛错 → `recTool` 恒为 null，`startSelection` 里的 `recTool.clear()` 直接异常，框选下载整条链路（框选 → 瓦片编号估算 → 确认 → 并发下载/裁切）不可达。
+- 工具上移而非复制：两页要的是同一份契约（`open` / `clear` / `draw` → `{ currentBounds }`），留在 `lab-3d/terrain/` 会让 `TianDiTu/` 反向依赖 `lab-3d/`；同时补齐 `removeEventListener('draw')` 的「不传回调 = 清空全部」语义（原实现 `indexOf(undefined)` 静默不做事，`startSelection` 的清理会失效）。
+- 行数：`rectTool.js` 177 → 186（+9，注释与清理分支），「已知遗留」里 3.2-F 的 2806 口径随之变为 2815。
+- 验证：构建 4.83s 通过；无头 Chrome + CDP 真实鼠标事件——DownloadWMTS 9/9 PASS（拖拽出框 → 确认对话框 8 张 z18 → 取消 → 二次框选仍可用 → 光标复位 → 零未捕获异常），TerrainSandboxPage 6/6 PASS（地图就绪、T 按钮进入 crosshair、无模块解析异常）。
+
+提交：`ec62b52`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -282,12 +297,13 @@
 | 三维地形用「单页 + 工具模块 + 自绘框选」而非继续 Tab 壳 | terrainData 是超集、LiveSlicedTerrain 只是它的子集、DatabaseRiver 只有开关壳，三页不存在真正等价的「数据源」，合并价值在去重与把开关做实；框选不能依赖远端 components 包（本地 `tianditu.api.js` 无 `T.RectangleTool`），用 `T.Polygon` + 地图鼠标事件复刻契约更可控 |
 | 三维模拟用「外壳 + 三场景模块 + 销毁重建」而非共享一个 renderer | 三个管线的相机、渲染目标、每帧步进方式各不相同（GPGPU 双缓冲 / 三个 pass 的 SWE / 纯 shader 河流），塞进同一个 renderer 只会互相牵制；可共享的只有模板/样式/Loading/resize/销毁这套壳，收敛到外壳即可。切换时必须 `forceContextLoss` 释放上下文，否则多份 WebGL 上下文叠加占显存 |
 | 百度两个工具页共用一份 BMap 实例，接入 adapter 第三引擎 | 两页都是 2D 且各自 `new BMap.Map`，Tab 壳下天然是两份实例两套事件；把 baidu 作为 adapter 的第三种引擎后，页面只提供 slot、切换靠宿主 div 换挂，相机与瓦片缓存保留，叠置物/瓦片图层仍按模式各归各的。注意 BMap 的 overlay 被 `removeOverlay()` 后内部状态即废、同一对象不能再 `addOverlay`，所以记录点存纯数据、每次激活重建 |
+| 共享的小工具按使用方收口到 `utils/`，不让同级 views 互相 import | `rectTool.js` 原本随 3.2-F 落在 `views/lab-3d/terrain/`，WMTS 下载页复用时若跨目录引用，会让 `TianDiTu/` 反向依赖 `lab-3d/`；上移到 `utils/rectTool.js` 后两页同源，也顺带补齐了「不传回调 = 清空全部监听」的语义 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. `MapLibre_GL.vue`（1398 行）页面胶水已去 jQuery（3.2-D），面板交互由 `PgrbRouteManager` 独占；但 `public/Public/js/` 下 `pgrb_route_manager.js`（3,122 行）与 `fungis_maplibre_tools.js`（1,128 行）内部仍大量使用 jQuery，彻底移除 jQuery 需先把这两套原生脚本 Vue 化。
-3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1188、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
+3. 其它巨石未拆：`Leaflet/RoadRouteCalc.vue` 1518、`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
