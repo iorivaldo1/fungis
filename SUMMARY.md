@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（2,903 行 / 61 处 `$()` ）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合、3.2-P 已摘掉规划请求与结果卡、3.2-Q 已摘掉导航抽屉与动画控制条、3.2-R 已摘掉路网下拉与图层控制、3.2-S 已摘掉路网管理弹窗与底图控制条；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
+- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（2,903 行 / 62 处 `$()` ）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合、3.2-P 已摘掉规划请求与结果卡、3.2-Q 已摘掉导航抽屉与动画控制条、3.2-R 已摘掉路网下拉与图层控制、3.2-S 已摘掉路网管理弹窗与底图控制条；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -459,7 +459,7 @@
 | --- | --- | --- |
 | `composables/maplibre/useNetworkManage.js` | 115 | 管理弹窗显隐、级别过滤、表格行本地副本、保存 / 编译 / 删除转发 |
 | `composables/maplibre/useBaseMapControl.js` | 47 | 矢量底图显隐与主题切按钮态，转发 `WmtsRoadManager` 状态方法 |
-| `public/Public/js/pgrb_route_manager.js` | 2,903 | 新增 `manageUi` 镜像与 `setManage`；删除 `bindManageModalEvents`；底图白名单提升为 `CUSTOM_LAYER_IDS`；`$()` 93 → 61 处 |
+| `public/Public/js/pgrb_route_manager.js` | 2,903 | 新增 `manageUi` 镜像与 `setManage`；删除 `bindManageModalEvents`；底图白名单提升为 `CUSTOM_LAYER_IDS`；`$()` 93 → 62 处 |
 | `views/MapLibre_GL.vue` | 1,728 | 管理弹窗表格 `v-for` / 级别胶囊 / 三个入口、底图条 `v-for` 主题、路线面板开合与 Zoom 文本收归 `ref` |
 | `scripts/maplibre_jq_regress.cjs` | 1,547 | 新增 I 组 8 项（弹窗 / 级别过滤 / 改名 / 保护项 / 底图显隐 / 主题 / 面板开合 / 缩放文本） |
 
@@ -516,7 +516,7 @@
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,728 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（2,903 行 / 61 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，3.2-Q 已摘掉导航抽屉与动画控制条，3.2-R 已摘掉路网下拉与图层控制，3.2-S 已摘掉路网管理弹窗、底图控制条与面板开合 / Zoom 文本，剩余为行政区与 SHP 上传两个弹窗、底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
+2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,728 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（2,903 行 / 62 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，3.2-Q 已摘掉导航抽屉与动画控制条，3.2-R 已摘掉路网下拉与图层控制，3.2-S 已摘掉路网管理弹窗、底图控制条与面板开合 / Zoom 文本，剩余为行政区与 SHP 上传两个弹窗、底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
