@@ -539,7 +539,7 @@
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 文件仍在 `public/Public/js/` 未删除，但已无页面引用。
+2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 已从 `public/Public/js/` 删除（全仓复核零引用后清理，构建与回归复验通过）。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
