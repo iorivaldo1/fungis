@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main # 往 main 分支 push 代码时自动触发流水线
+    # 纯文档改动不重新部署：否则改一句 README 也会走一遍 rsync 把站点替换一次
+    # 注意不要忽略 .github/**：改了流水线本身就最需要被验证一次
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch: # 支持在 Actions 页面手动重跑部署（不产生新提交）
 
 # 两次部署不并发：rsync 同一目录交叉执行会拼出混合产物
