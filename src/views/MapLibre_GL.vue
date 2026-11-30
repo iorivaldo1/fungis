@@ -51,66 +51,14 @@
       </div>
     </div>
 
-    <!-- 左侧浮动智能导航指引抽屉面板 -->
-    <div id="navDrawerPanel" class="nav-drawer-panel" :class="{ open: navUi.visible }">
-      <div class="nav-drawer-header">
-        <div class="nav-header-left">
-          <div>
-            <div class="nav-drawer-title">路径导航指引</div>
-            <div class="nav-drawer-subtitle" id="navTripSubtitle">{{ navUi.subtitle }}</div>
-          </div>
-        </div>
-        <button type="button" class="nav-close-btn" id="btnCloseNavDrawer" title="收起面板" @click="closeDrawer">&times;</button>
-      </div>
-
-      <div class="nav-drawer-body">
-        <div class="nav-steps-header">
-          <span>分步指引详情</span>
-          <span class="nav-step-counter" id="navStepProgressText">{{ navUi.progressText }}</span>
-        </div>
-
-        <div class="nav-step-ctrl-bar">
-          <button type="button" class="nav-ctrl-btn" id="btnNavPrevStep" :disabled="navUi.prevDisabled" @click="prevStep">前一步</button>
-          <button type="button" class="nav-ctrl-btn btn-curr" id="btnNavCurrStep" @click="currStep">当前步</button>
-          <button type="button" class="nav-ctrl-btn" id="btnNavNextStep" :disabled="navUi.nextDisabled" @click="nextStep">后一步</button>
-        </div>
-
-        <div class="nav-three-steps-list" id="navThreeStepsList">
-          <template v-if="navUi.cards.length">
-            <div v-for="card in navUi.cards" :key="card.key" class="nav-three-node-item"
-              :class="[card.roleCls, { 'empty-node': card.empty }]" @click="goStep(card.targetIdx)">
-              <template v-if="card.empty">
-                <div class="empty-hint">{{ card.emptyText }}</div>
-              </template>
-              <template v-else>
-                <div class="node-header">
-                  <span class="step-role-tag" :class="card.roleTagCls">{{ card.roleTagText }}</span>
-                  <span class="node-click-hint">点击定位</span>
-                </div>
-                <div class="node-body">
-                  <div class="maneuver-badge" :class="card.badgeCls">{{ card.badgeText }}</div>
-                  <div class="nav-step-content">
-                    <div class="nav-step-main">{{ card.instruction }}</div>
-                    <div class="nav-step-sub">
-                      <span class="nav-step-dist">{{ card.distText }}</span>
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </div>
-          </template>
-          <div v-else class="nav-loading-placeholder">
-            <div class="nav-spinner"></div>
-            <div>正在解析沿途路名与转向节点...</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="nav-drawer-footer">
-        <button type="button" class="nav-footer-btn btn-fit-route" id="btnNavFitRoute" @click="fitRoute">全览路线</button>
-        <button type="button" class="nav-footer-btn btn-close-nav" id="btnNavClose" @click="closeDrawer">收起指引</button>
-      </div>
-    </div>
+    <!-- 左侧浮动智能导航指引抽屉面板：步骤卡与按钮态由组件渲染 -->
+    <NavDrawer :ui="navUi"
+      @close="closeDrawer"
+      @prev="prevStep"
+      @curr="currStep"
+      @next="nextStep"
+      @go-step="goStep"
+      @fit="fitRoute" />
 
     <!-- 路径规划控制面板：模式/选点/坐标/多点集合与结果卡由组件渲染，事件逐层回抛 -->
     <RoutePlanPanel
@@ -155,331 +103,46 @@
 
     <!-- ==================== fungis 浮动弹出控制面板集合 (统一网格与暗黑玻璃态) ==================== -->
     <!-- 1. 点击查询面板 -->
-    <div id="panelClickInfo" :style="panelStyle('#panelClickInfo')" class="fungis-popup-panel">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="22" y1="12" x2="18" y2="12"></line>
-            <line x1="6" y1="12" x2="2" y2="12"></line>
-            <line x1="12" y1="6" x2="12" y2="2"></line>
-            <line x1="12" y1="22" x2="12" y2="18"></line>
-          </svg>
-          坐标点击查询
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div class="click-toggle-bar">
-          <span>开启地图点击拾取</span>
-          <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
-            <input type="checkbox" id="chkClickInfoActive" v-model="clickInfoEnabled">
-            <span style="color:#38bdf8; font-weight:600;">启用拾取</span>
-          </label>
-        </div>
-        <div class="click-info-grid">
-          <div class="click-info-item">
-            <div class="click-info-label">WGS84 经度</div>
-            <div id="valWgsLng" class="click-info-val">{{ clickInfo.wgsLng }}</div>
-          </div>
-          <div class="click-info-item">
-            <div class="click-info-label">WGS84 纬度</div>
-            <div id="valWgsLat" class="click-info-val">{{ clickInfo.wgsLat }}</div>
-          </div>
-          <div class="click-info-item">
-            <div class="click-info-label">BD09 经度</div>
-            <div id="valBdLng" class="click-info-val">{{ clickInfo.bdLng }}</div>
-          </div>
-          <div class="click-info-item">
-            <div class="click-info-label">BD09 纬度</div>
-            <div id="valBdLat" class="click-info-val">{{ clickInfo.bdLat }}</div>
-          </div>
-          <div class="click-info-item full-width">
-            <div class="click-info-label">CGCS2000 分带</div>
-            <div id="valProjZone" class="click-info-val">{{ clickInfo.projZone }}</div>
-          </div>
-          <div class="click-info-item">
-            <div class="click-info-label">高斯投影 X (东向)</div>
-            <div id="valProjX" class="click-info-val">{{ clickInfo.projX }}</div>
-          </div>
-          <div class="click-info-item">
-            <div class="click-info-label">高斯投影 Y (北向)</div>
-            <div id="valProjY" class="click-info-val">{{ clickInfo.projY }}</div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ClickInfoPanel :panel-style="panelStyle" v-model:enabled="clickInfoEnabled"
+      :info="clickInfo" @close="closePanel" />
 
     <!-- 2. 坐标定位面板 -->
-    <div id="panelLocate" :style="panelStyle('#panelLocate')" class="fungis-popup-panel">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-            <circle cx="12" cy="10" r="3"></circle>
-          </svg>
-          多系坐标定位
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div class="fungis-form-row">
-          <span class="fungis-form-label">坐标系:</span>
-          <select id="locateCrsSelect" v-model="locateForm.crs" class="fungis-select">
-            <option value="WGS84" selected>WGS84 (经纬度)</option>
-            <option value="BD09">BD09 (百度坐标)</option>
-            <option value="CGCS2000">CGCS2000 投影</option>
-          </select>
-        </div>
-        <div class="fungis-form-row" id="rowLocateFormat" v-show="locateView.showFormat">
-          <span class="fungis-form-label">格 式:</span>
-          <select id="locateFormatSelect" v-model="locateForm.format" class="fungis-select">
-            <option value="degree" selected>度 (DD)</option>
-            <option value="dms">度分秒 (DMS)</option>
-          </select>
-        </div>
-        <div class="fungis-form-row" id="rowLocateZone" v-show="locateView.showZone">
-          <span class="fungis-form-label">分带号:</span>
-          <select id="locateZoneSelect" v-model="locateForm.zone" class="fungis-select">
-            <option value="25">25带 (中央经线 75°)</option>
-            <option value="26">26带 (中央经线 78°)</option>
-            <option value="27">27带 (中央经线 81°)</option>
-            <option value="28">28带 (中央经线 84°)</option>
-            <option value="29">29带 (中央经线 87°)</option>
-            <option value="30">30带 (中央经线 90°)</option>
-            <option value="31">31带 (中央经线 93°)</option>
-            <option value="32">32带 (中央经线 96°)</option>
-            <option value="33">33带 (中央经线 99°)</option>
-            <option value="34" selected>34带 (中央经线 102°)</option>
-            <option value="35">35带 (中央经线 105°)</option>
-            <option value="36">36带 (中央经线 108°)</option>
-            <option value="37">37带 (中央经线 111°)</option>
-            <option value="38">38带 (中央经线 114°)</option>
-            <option value="39">39带 (中央经线 117°)</option>
-            <option value="40">40带 (中央经线 120°)</option>
-            <option value="41">41带 (中央经线 123°)</option>
-            <option value="42">42带 (中央经线 126°)</option>
-            <option value="43">43带 (中央经线 129°)</option>
-            <option value="44">44带 (中央经线 132°)</option>
-            <option value="45">45带 (中央经线 135°)</option>
-          </select>
-        </div>
-        <div id="rowLocateDecimal" v-show="locateView.showDecimal" style="display: flex; flex-direction: column; gap: 8px;">
-          <div class="fungis-form-row">
-            <span class="fungis-form-label" id="lblCoordX">{{ locateView.labelX }}</span>
-            <input type="number" step="any" id="locateCoordX" v-model="locateForm.x" class="fungis-input" placeholder="输入经度或 X 坐标">
-          </div>
-          <div class="fungis-form-row">
-            <span class="fungis-form-label" id="lblCoordY">{{ locateView.labelY }}</span>
-            <input type="number" step="any" id="locateCoordY" v-model="locateForm.y" class="fungis-input" placeholder="输入纬度或 Y 坐标">
-          </div>
-        </div>
-        <div id="rowLocateDmsX" class="fungis-form-row" v-show="locateView.showDms">
-          <span class="fungis-form-label">经度:</span>
-          <div class="fungis-dms-row">
-            <input type="number" id="dmsXdeg" v-model="locateForm.dmsXdeg" class="fungis-dms-input" placeholder="度">°
-            <input type="number" id="dmsXmin" v-model="locateForm.dmsXmin" class="fungis-dms-input" placeholder="分">'
-            <input type="number" step="0.01" id="dmsXsec" v-model="locateForm.dmsXsec" class="fungis-dms-input" placeholder="秒">"
-          </div>
-        </div>
-        <div id="rowLocateDmsY" class="fungis-form-row" v-show="locateView.showDms">
-          <span class="fungis-form-label">纬度:</span>
-          <div class="fungis-dms-row">
-            <input type="number" id="dmsYdeg" v-model="locateForm.dmsYdeg" class="fungis-dms-input" placeholder="度">°
-            <input type="number" id="dmsYmin" v-model="locateForm.dmsYmin" class="fungis-dms-input" placeholder="分">'
-            <input type="number" step="0.01" id="dmsYsec" v-model="locateForm.dmsYsec" class="fungis-dms-input" placeholder="秒">"
-          </div>
-        </div>
-      </div>
-      <div class="fungis-panel-footer">
-        <button type="button" id="btnClearLocateForm" class="fungis-btn-secondary" @click="clearLocateForm">清空</button>
-        <button type="button" id="btnDoLocate" class="fungis-btn-primary" @click="doLocate">开始定位</button>
-      </div>
-    </div>
+    <LocatePanel :panel-style="panelStyle" :form="locateForm" :view="locateView"
+      @close="closePanel" @clear="clearLocateForm" @do-locate="doLocate" />
 
     <!-- 3. 定位结果表格面板 -->
-    <div id="panelLocationTable" :style="panelStyle('#panelLocationTable')" class="fungis-popup-panel panel-wide">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path
-              d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18">
-            </path>
-          </svg>
-          定位结果列表
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div class="location-table-container">
-          <table class="location-table">
-            <thead>
-              <tr>
-                <th style="width: 50px;">ID</th>
-                <th>坐标 (经度, 纬度)</th>
-                <th class="col-actions" style="width: 80px;">操作</th>
-              </tr>
-            </thead>
-            <tbody id="locationTableBody">
-              <tr v-if="locationList.length === 0">
-                <td colspan="3" style="text-align:center;color:#64748b;padding:16px;">暂无定位点数据</td>
-              </tr>
-              <tr v-for="item in locationList" :key="item.id">
-                <td><span style="color:#38bdf8;font-weight:600;">#{{ item.id }}</span></td>
-                <td><div style="font-family:monospace;font-size:11px;">{{ item.lng.toFixed(5) }}, {{ item.lat.toFixed(5) }}</div></td>
-                <td class="col-actions">
-                  <button type="button" class="table-action-icon-btn" :title="item.visible ? '隐藏' : '显示'"
-                    @click.stop="toggleLocationVisible(item)">
-                    <svg v-if="item.visible" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                    <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
-                  </button>
-                  <button type="button" class="table-action-icon-btn" title="居中定位" @click.stop="focusLocation(item)">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                  </button>
-                  <button type="button" class="table-action-icon-btn btn-del" title="删除" @click.stop="removeLocation(item)">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllLocations" class="fungis-btn-danger" @click="clearAllLocations">清空所有标记</button>
-      </div>
-    </div>
+    <LocationTablePanel :panel-style="panelStyle" :records="locationList" @close="closePanel"
+      @toggle="toggleLocationVisible" @focus="focusLocation" @remove="removeLocation"
+      @clear-all="clearAllLocations" />
 
     <!-- 4. SHP 矢量数据面板 -->
-    <div id="panelShpPanel" :style="panelStyle('#panelShpPanel')" class="fungis-popup-panel panel-wide">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-            <polyline points="2 17 12 22 22 17"></polyline>
-          </svg>
-          SHP 矢量图层管理
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div id="shpDropBox" class="fungis-upload-box" :class="{ dragging: shpDragging }"
-          @dragover.prevent="onShpDragOver" @dragleave.prevent="onShpDragLeave" @drop.prevent="onShpDrop">
-          <div class="upload-box-actions">
-            <button type="button" id="btnTriggerShpFile" class="fungis-btn-secondary"
-              @click.stop="triggerShpFile">选择 .shp / .zip</button>
-            <button type="button" id="btnTriggerShpFolder" class="fungis-btn-secondary"
-              @click.stop="triggerShpFolder">选择文件夹</button>
-          </div>
-          <div class="upload-box-hint">或将 .shp / .dbf / .zip 文件或文件夹拖拽至此处</div>
-        </div>
-        <VectorLayerList id="shpLayerList" :layers="shpLayers"
-          @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
-          @label="setVectorLayerLabel" />
-      </div>
-      <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllShp" class="fungis-btn-danger"
-          @click="clearVectorLayers('shp')">清空全部图层</button>
-      </div>
-    </div>
+    <VectorUploadPanel :panel-style="panelStyle" panel-id="panelShpPanel" icon="shp"
+      title="SHP 矢量图层管理" drop-box-id="shpDropBox" list-id="shpLayerList"
+      file-btn-id="btnTriggerShpFile" folder-btn-id="btnTriggerShpFolder" clear-btn-id="btnClearAllShp"
+      file-btn-text="选择 .shp / .zip" hint-text="或将 .shp / .dbf / .zip 文件或文件夹拖拽至此处"
+      :layers="shpLayers" :dragging="shpDragging" @close="closePanel"
+      @trigger-file="triggerShpFile" @trigger-folder="triggerShpFolder"
+      @drag-over="onShpDragOver" @drag-leave="onShpDragLeave" @drop="onShpDrop"
+      @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
+      @label="setVectorLayerLabel" @clear="clearVectorLayers('shp')" />
 
     <!-- 5. JSON / GeoJSON 数据面板 -->
-    <div id="panelJsonPanel" :style="panelStyle('#panelJsonPanel')" class="fungis-popup-panel panel-wide">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="16 18 22 12 16 6"></polyline>
-            <polyline points="8 6 2 12 8 18"></polyline>
-          </svg>
-          JSON / GeoJSON 图层管理
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div id="jsonDropBox" class="fungis-upload-box" :class="{ dragging: jsonDragging }"
-          @dragover.prevent="onJsonDragOver" @dragleave.prevent="onJsonDragLeave" @drop.prevent="onJsonDrop">
-          <div class="upload-box-actions">
-            <button type="button" id="btnTriggerJsonFile" class="fungis-btn-secondary"
-              @click.stop="triggerJsonFile">选择 .json / .geojson</button>
-            <button type="button" id="btnTriggerJsonFolder" class="fungis-btn-secondary"
-              @click.stop="triggerJsonFolder">选择文件夹</button>
-          </div>
-          <div class="upload-box-hint">或将 GeoJSON/JSON 文件或文件夹拖拽至此处</div>
-        </div>
-        <VectorLayerList id="jsonLayerList" :layers="jsonLayers"
-          @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
-          @label="setVectorLayerLabel" />
-      </div>
-      <div class="fungis-panel-footer">
-        <button type="button" id="btnClearAllJson" class="fungis-btn-danger"
-          @click="clearVectorLayers('json')">清空全部图层</button>
-      </div>
-    </div>
+    <VectorUploadPanel :panel-style="panelStyle" panel-id="panelJsonPanel" icon="json"
+      title="JSON / GeoJSON 图层管理" drop-box-id="jsonDropBox" list-id="jsonLayerList"
+      file-btn-id="btnTriggerJsonFile" folder-btn-id="btnTriggerJsonFolder" clear-btn-id="btnClearAllJson"
+      file-btn-text="选择 .json / .geojson" hint-text="或将 GeoJSON/JSON 文件或文件夹拖拽至此处"
+      :layers="jsonLayers" :dragging="jsonDragging" @close="closePanel"
+      @trigger-file="triggerJsonFile" @trigger-folder="triggerJsonFolder"
+      @drag-over="onJsonDragOver" @drag-leave="onJsonDragLeave" @drop="onJsonDrop"
+      @toggle="setVectorLayerVisible" @focus="focusVectorLayer" @remove="removeVectorLayer"
+      @label="setVectorLayerLabel" @clear="clearVectorLayers('json')" />
 
     <!-- 6. 空间几何量算面板 -->
-    <div id="panelMeasurePanel" :style="panelStyle('#panelMeasurePanel')" class="fungis-popup-panel">
-      <div class="fungis-panel-header">
-        <span class="fungis-panel-title">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 12h20M6 12v-3M10 12v-4M14 12v-3M18 12v-4"></path>
-          </svg>
-          地图空间几何量算
-        </span>
-        <span class="fungis-panel-close" title="收起" @click.stop="closePanel">&times;</span>
-      </div>
-      <div class="fungis-panel-body">
-        <div class="measure-actions-grid">
-          <button type="button" id="btnMeasureDistance" class="measure-btn"
-            :class="{ active: measureActiveTool === 'distance' }" title="点击开始折线测距"
-            @click.stop="toggleMeasure('distance')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="4 20 10 8 16 16 22 4"></polyline>
-            </svg>
-            <span>测距</span>
-          </button>
-          <button type="button" id="btnMeasureArea" class="measure-btn"
-            :class="{ active: measureActiveTool === 'area' }" title="点击开始多边形测面"
-            @click.stop="toggleMeasure('area')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="12 3 4 9 7 21 17 21 20 9"></polygon>
-            </svg>
-            <span>测面</span>
-          </button>
-          <button type="button" id="btnMeasureClear" class="measure-btn" title="清除全部量算标注" style="color:#f87171;"
-            @click.stop="clearMeasure">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="3 6 5 6 21 6"></polyline>
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-            </svg>
-            <span>清除</span>
-          </button>
-        </div>
-        <div id="measureTipText" class="measure-tip-box">
-          {{ measureTip }}
-        </div>
-      </div>
-    </div>
+    <MeasurePanel :panel-style="panelStyle" :active-tool="measureActiveTool" :tip="measureTip"
+      @close="closePanel" @toggle="toggleMeasure" @clear="clearMeasure" />
 
-    <!-- 7. 照片预览全屏浮层与隐藏文件输入框 -->
-    <div id="modalPhotoPreview" class="photo-preview-modal"
-      :style="{ display: photoPreviewVisible ? 'flex' : 'none' }">
-      <div class="photo-preview-header">
-        <span id="photoPreviewTitle" style="font-weight:600; font-size:13px; color:#38bdf8;">{{ photoPreview.name || '照片信息预览' }}</span>
-        <span id="btnClosePhotoPreview" class="fungis-panel-close" @click.stop="closePhotoPreview">&times;</span>
-      </div>
-      <div class="photo-preview-img-wrap">
-        <img id="photoPreviewImg" :src="photoPreview.url" alt="照片预览">
-      </div>
-      <div id="photoPreviewMeta" class="photo-preview-meta">
-        <template v-if="photoPreview.name">拍摄时间: <b style="color:#f8fafc;">{{ photoPreview.date }}</b><br>空间坐标: <span style="color:#38bdf8;">{{ photoPreview.lng }}, {{ photoPreview.lat }}</span></template>
-      </div>
-    </div>
+    <!-- 7. 照片预览全屏浮层 -->
+    <PhotoPreview :visible="photoPreviewVisible" :preview="photoPreview" @close="closePhotoPreview" />
 
     <!-- 隐藏的文件选择器 -->
     <input ref="photoFileInputEl" type="file" id="photoFileInputGeneral" style="display: none;"
@@ -534,9 +197,15 @@ import { useNetworkManage } from '@/composables/maplibre/useNetworkManage.js'
 import { useXzqModal } from '@/composables/maplibre/useXzqModal.js'
 import { useShpUpload } from '@/composables/maplibre/useShpUpload.js'
 import { useBaseMapControl } from '@/composables/maplibre/useBaseMapControl.js'
-import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 import MapBottomDock from '@/components/maplibre/MapBottomDock.vue'
 import RoutePlanPanel from '@/components/maplibre/RoutePlanPanel.vue'
+import NavDrawer from '@/components/maplibre/NavDrawer.vue'
+import ClickInfoPanel from '@/components/maplibre/ClickInfoPanel.vue'
+import LocatePanel from '@/components/maplibre/LocatePanel.vue'
+import LocationTablePanel from '@/components/maplibre/LocationTablePanel.vue'
+import VectorUploadPanel from '@/components/maplibre/VectorUploadPanel.vue'
+import MeasurePanel from '@/components/maplibre/MeasurePanel.vue'
+import PhotoPreview from '@/components/maplibre/PhotoPreview.vue'
 import NetworkManageModal from '@/components/maplibre/NetworkManageModal.vue'
 import XzqBuildModal from '@/components/maplibre/XzqBuildModal.vue'
 import ShpUploadModal from '@/components/maplibre/ShpUploadModal.vue'
