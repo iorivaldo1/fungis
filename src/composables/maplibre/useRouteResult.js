@@ -5,8 +5,8 @@
  * 1. 把快照里的 result / planning 落到响应式 state，模板纯渲染；
  * 2. 把「开始规划 / 重置 / 选中某条路线」转成管理器方法调用。
  *
- * 结果区的展开/收起保留旧版 200ms 滑入滑出：显隐由模板 ref 上的 Web Animations 承担，
- * 不用 v-show —— .route-result-section 的基线是 display:flex，空串恢复会被样式表压回。
+ * 结果区展开/收起的 200ms 滑入滑出已下沉到 RouteResultPanel 组件（组件内 ref + Web Animations），
+ * 本模块只维护 ui.visible 这一个显隐状态，不再碰模板 ref。
  */
 import { computed, reactive } from 'vue'
 
@@ -33,33 +33,9 @@ function sameRoutes(a, b) {
   return true
 }
 
-// 等价于旧版 jQuery slideDown / slideUp(200)：先量高度再动画，结束后清掉临时内联样式
-function slide(el, show) {
-  if (!el || typeof el.animate !== 'function') {
-    if (el) el.style.display = show ? 'flex' : 'none'
-    return
-  }
-  if (typeof el.getAnimations === 'function') {
-    el.getAnimations().forEach((anim) => anim.cancel())
-  }
-  el.style.overflow = 'hidden'
-  const height = el.scrollHeight
-  const frames = show
-    ? [{ height: '0px', opacity: 0 }, { height: `${height}px`, opacity: 1 }]
-    : [{ height: `${height}px`, opacity: 1 }, { height: '0px', opacity: 0 }]
-  if (show) el.style.display = 'flex'
-  const anim = el.animate(frames, { duration: 200, easing: 'ease' })
-  anim.finished.then(() => {
-    el.style.height = ''
-    el.style.overflow = ''
-    if (!show) el.style.display = 'none'
-  }).catch(() => {})
-}
-
-export function useRouteResult({ getManager = () => window.PgrbRouteManager, sectionRef = null } = {}) {
+export function useRouteResult({ getManager = () => window.PgrbRouteManager } = {}) {
   const ui = reactive({ ...EMPTY_RESULT, planning: false })
   let unsubscribe = null
-  let lastVisible = null
 
   function apply(snapshot) {
     if (!snapshot) return
@@ -77,17 +53,6 @@ export function useRouteResult({ getManager = () => window.PgrbRouteManager, sec
     // 拖拽 / 逐字输入时快照按帧推送，列表内容未变就不换引用
     const routes = result.multiRoutes || []
     if (!sameRoutes(ui.multiRoutes, routes)) ui.multiRoutes = routes
-
-    const el = sectionRef && sectionRef.value
-    if (el && lastVisible !== ui.visible) {
-      if (lastVisible === null) {
-        // 首次对齐不播动画，避免面板一展开就滑一次
-        el.style.display = ui.visible ? 'flex' : 'none'
-      } else {
-        slide(el, ui.visible)
-      }
-      lastVisible = ui.visible
-    }
   }
 
   function attach() {
@@ -103,7 +68,6 @@ export function useRouteResult({ getManager = () => window.PgrbRouteManager, sec
       unsubscribe()
       unsubscribe = null
     }
-    lastVisible = null
   }
 
   const initialized = () => {
