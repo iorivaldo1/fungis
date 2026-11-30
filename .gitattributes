@@ -1,0 +1,3 @@
+# shell 脚本最终要在 Linux 服务器上直接执行：Windows 检出时也必须保持 LF，
+# 否则会出现 "$'\r': command not found" 这类与逻辑无关的失败。
+*.sh text eol=lf
