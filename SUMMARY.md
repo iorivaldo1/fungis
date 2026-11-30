@@ -511,6 +511,23 @@
 
 提交：`8fb4ca2`（弹窗）、`d94885e`（工具坞）
 
+**3.2-V `MapLibre_GL.vue` 再拆：路径面板 + 结果卡抽成组件 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `components/maplibre/RoutePlanPanel.vue` | 263 | 级别胶囊、路网下拉、规划范式、起终点选点、坐标浮层、多起点/多终点集合、底部三键 |
+| `components/maplibre/RouteResultPanel.vue` | 103 | 显隐状态栏 + HUD 结果卡（状态/节点/里程/导航入口）+ 多路线列表 |
+| `views/MapLibre_GL.vue` | 1,490 → 1,262 | 面板 266 行模板换成 40 行 props/emit 接线；脚本删掉 `routeResultSectionRef` 与 `coordModalOpen` |
+| `composables/maplibre/useRouteResult.js` | 132 → 95 | 删除 `sectionRef` / `slide()` / `lastVisible`，只维护 `ui.visible` |
+
+- 结果卡的滑入滑出随组件迁移：`RouteResultPanel` 自己持有 `sectionRef` 与 `lastVisible`，`watch(() => props.ui.visible)` 里播 `slideDown/slideUp(200)`，`onMounted` 首次对齐只写 `display` 不播动画；父页只下拉起/收起的状态，不再需要模板 ref。
+- 路网下拉仍写父页可写 computed：`defineModel('selectedNetworkId')` 让子组件 `v-model` 直接走 `useRouteNetwork` 的 setter，不把 `localStorage` 写入逻辑复制一份。
+- `pickLabel` / `continuousLabel` 以函数 prop 传入：文案依赖 `ui.pickingMode` / `ui.continuousPicking`，渲染期调用即随快照更新，不在组件里复刻分支。
+- 坐标浮层开关（`coordModalOpen`）是纯界面态，随模板下沉为组件内 `ref`；父页脚本删掉声明后无残留引用。
+- 验证：构建 4.47s；CDP 91/91 连续两次通过（A15 exceptions=0 consoleErrors=0）；`maplibre-route-result.png` / `maplibre-route-multi-result.png` 与拆分前一致。
+
+提交：`9396e0c`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -544,7 +561,7 @@
 | MapLibre 图层与量算的地图事件成对绑定 | 相机飞行、橡皮筋预览、双击收尾都依赖地图实例的回调，而在模板上监不到；`bind()` 在 mount 后调一次、`dispose()` 里逐个 `off`，`raw` 标记与 marker 不进 `ref`，路由往返不留指向旧地图的句柄 |
 | 路线面板用「快照桥」而不是 `v-model` 双向绑定 | 坐标、范式、选点态的真实来源在地图侧（图钉、吸附引线、边界校验都要用），若模板改成 `v-model` 就会形成两个写入口；管理器推只读快照、模板事件只调方法，单向流下 Vue 重渲染不会反向覆盖管理器状态 |
 | 快照桥用订阅者集合而不是单个回调 | 面板与结果卡是两个 composable，单个 `onUiChange` 会被后 attach 的顶掉；`subscribeUi(fn)` 返回解绑函数，页面在卸载时逐个 `detach`，以后再加导航/动画模块只多一个订阅者 |
-| 结果区滑动用 Web Animations 复刻而不是 `v-show` | 该区块的基线是 `display:flex`，`v-show` 恢复时写空串会被样式表压回隐藏（同照片浮层的坑）；直接用 `animate()` 量高动画，结束后清掉内联 `height/overflow`，与旧版 `slideDown/slideUp(200)` 视觉一致且不留后遗症 |
+| 结果区滑动用 Web Animations 复刻而不是 `v-show` | 该区块的基线是 `display:flex`，`v-show` 恢复时写空串会被样式表压回隐藏（同照片浮层的坑）；直接用 `animate()` 量高动画，结束后清掉内联 `height/overflow`，与旧版 `slideDown/slideUp(200)` 视觉一致且不留后遗症；3.2-V 后 `slide()` 与模板 ref 一起下沉到 `RouteResultPanel`，`useRouteResult` 只维护 `ui.visible` |
 | 抽屉显隐绑 class、控制条显隐写内联 style | `.nav-drawer-panel` 的藏/现是 `transform` 位移（`.open` 归零），绑 class 能原样保留 0.35s CSS 过渡；`.animate-ctrl-bar` 的基线是 `display:flex`，只能内联 `:style` 切 `flex/none` |
 | 下拉选项走「快照给数据 + 可写 computed 写回」而不是 `:value` 单向绑定 | `<select>` 的选项是异步到达的，`:value` 可能先于 children patch 被置空；可写 computed 让 Vue 在选项渲染后再对齐，同时保持「值只来自管理器」 |
 | 背景道路切片的真值归 WMTS 管理器，面板开关归 composable | 切片可见性是图层状态（换主题重建样式后要恢复），面板展开只是界面态；分开放后 `restoreActiveVisuals()` 不再依赖 DOM 复选框 |
@@ -559,7 +576,7 @@
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 已从 `public/Public/js/` 删除（全仓复核零引用后清理，构建与回归复验通过）。
-3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件；`views/MapLibre_GL.vue` 1,490 行——3.2-U 已把三个弹窗与底部工具坞抽出，路径面板/结果区/导航抽屉/工具面板集合仍在页内，均不再计入）。
+3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件；`views/MapLibre_GL.vue` 1,262 行——3.2-U/3.2-V 已把三个弹窗、底部工具坞、路径面板与结果卡抽出，导航抽屉/工具面板集合仍在页内，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
