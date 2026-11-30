@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue'
+import { reactive } from 'vue'
 
 const EMPTY_UPLOAD = {
   visible: false,
@@ -12,7 +12,7 @@ const EMPTY_UPLOAD = {
 
 /**
  * 上传 SHP 建网弹窗：模式切换、表单值、文件校验提示与进度文案都来自管理器快照
- * 原生 file input 只在打开弹窗时清空（浏览器不允许程序化写入 selected file）
+ * 原生 file input 的 ref 与清空时机归 ShpUploadModal（浏览器不允许程序化写入 selected file）
  */
 export function useShpUpload({ getManager = () => window.PgrbRouteManager } = {}) {
   const upload = reactive({
@@ -21,8 +21,6 @@ export function useShpUpload({ getManager = () => window.PgrbRouteManager } = {}
     msg: Object.assign({}, EMPTY_UPLOAD.msg),
     form: Object.assign({}, EMPTY_UPLOAD.form)
   })
-  const folderInput = ref(null)
-  const filesInput = ref(null)
   let unsubscribe = null
 
   function apply(snapshot) {
@@ -45,16 +43,10 @@ export function useShpUpload({ getManager = () => window.PgrbRouteManager } = {}
     return undefined
   }
 
-  function clearNativeInputs() {
-    if (folderInput.value) folderInput.value.value = ''
-    if (filesInput.value) filesInput.value.value = ''
-  }
-
-  // 顶部入口：先收起管理弹窗，再打开上传弹窗并清掉上一次选择的文件
+  // 顶部入口：先收起管理弹窗，再打开上传弹窗（原生 input 由组件在 visible 上升沿清空）
   function openShpUpload(mode = 'folder') {
     call('closeManageModal')
     call('openUploadModal', mode)
-    clearNativeInputs()
   }
 
   function closeShpUpload() {
@@ -65,8 +57,8 @@ export function useShpUpload({ getManager = () => window.PgrbRouteManager } = {}
     call('switchUploadMode', mode)
   }
 
-  function onShpFilesChange(event, mode) {
-    call('handleShpFilesChange', event && event.target ? event.target.files : null, mode)
+  function onShpFilesChange(files, mode) {
+    call('handleShpFilesChange', files || null, mode)
   }
 
   function setUploadForm(patch) {
@@ -94,8 +86,6 @@ export function useShpUpload({ getManager = () => window.PgrbRouteManager } = {}
 
   return {
     uploadUi: upload,
-    folderInput,
-    filesInput,
     attach,
     detach,
     openShpUpload,

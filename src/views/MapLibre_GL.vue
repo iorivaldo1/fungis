@@ -874,203 +874,15 @@
       </div>
     </div>
 
-    <!-- 路网管理 Modal 弹窗 -->
-    <div id="manageModal" class="modal-overlay" :style="{ display: manageUi.visible ? 'block' : 'none' }">
-      <div class="modal-content manage-modal-width">
-        <div class="modal-header">
-          <span class="modal-title">数据库路网数据集管理</span>
-          <span id="btnCloseManageModal" class="modal-close" @click="closeManage">&times;</span>
-        </div>
-        <div class="modal-body max-modal-body">
-          <div class="manage-sub-header">
-            <span class="sub-header-desc">路网编辑与维护：</span>
-            <div class="manage-header-actions">
-              <button type="button" id="btnOpenUploadFolder" class="pick-btn btn-sm btn-upload-shp-badge"
-                @click="openShpUpload('folder')">
-                + 上传 SHP 文件夹
-              </button>
-              <button type="button" id="btnOpenUploadFiles" class="pick-btn btn-sm btn-upload-shp-badge"
-                @click="openShpUpload('files')">
-                + 多选 4 项 SHP 文件
-              </button>
-              <button type="button" id="btnOpenXzqFromManage" class="pick-btn btn-sm" @click="openXzq">
-                + 相交新建路网
-              </button>
-            </div>
-          </div>
-          <div class="level-radio-group manage-level-radio">
-            <label v-for="lv in manageLevels" :key="lv.value" class="level-radio-item"
-              :class="{ active: manageUi.level === lv.value }">
-              <input type="radio" name="manageLevelFilter" :value="lv.value"
-                :checked="manageUi.level === lv.value" @change="selectManageLevel(lv.value)">
-              <span class="radio-dot"></span>
-              <span class="radio-text">{{ lv.label }}</span>
-            </label>
-          </div>
-          <table class="manage-table">
-            <thead>
-              <tr>
-                <th style="width: 26%;">路网 ID</th>
-                <th style="width: 32%;">显示名称 (可编辑)</th>
-                <th style="width: 18%;">文件规模</th>
-                <th style="width: 24%; text-align: center;">操作</th>
-              </tr>
-            </thead>
-            <tbody id="manageTableBody">
-              <tr v-if="!manageUi.rows.length">
-                <td colspan="4" class="empty-td text-center">当前暂无路网配置</td>
-              </tr>
-              <tr v-for="row in manageUi.rows" :key="row.id">
-                <td class="net-id-cell">
-                  <div>{{ row.id }}</div>
-                  <div v-if="row.buildTime" style="font-size: 11px; color: #64748b; margin-top: 2px;">{{ row.buildTime }}</div>
-                </td>
-                <td><input type="text" class="coord-input edit-name-input" :id="`editName_${row.id}`" v-model="row.name"></td>
-                <td>{{ row.fileSizeFmt }}</td>
-                <td class="action-cell">
-                  <button type="button" class="pick-btn btn-sm-action" @click="saveNetworkName(row)">保存</button>
-                  <button type="button" class="pick-btn btn-sm-action" :disabled="row.busy" @click="recompileNetwork(row)">
-                    {{ row.busy ? '编译中...' : '编译' }}
-                  </button>
-                  <span v-if="row.protected" class="protected-badge">系统保护</span>
-                  <button v-else type="button" class="pick-btn btn-del-net" @click="removeNetwork(row)">删除</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="modal-footer">
-          <button type="button" id="btnCloseManageModalBtn" class="btn-reset" @click="closeManage">关闭</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 行政区划相交新建路网 Modal -->
-    <div id="xzqModal" class="modal-overlay" :style="{ display: xzqUi.visible ? 'flex' : 'none' }">
-      <div class="modal-content manage-modal-width">
-        <div class="modal-header">
-          <span class="modal-title">行政区划相交新建路网</span>
-          <span id="btnCloseXzqModal" class="modal-close" @click="closeXzq">&times;</span>
-        </div>
-        <div class="modal-body max-modal-body">
-          <div class="form-group">
-            <label class="form-label">选择行政层级</label>
-            <div id="xzqLevelBtnContainer" class="xzq-level-container">
-              <div v-if="xzqUi.levelLoading" class="loading-state">正在检索数据库行政层级...</div>
-              <div v-else-if="xzqUi.levelError" style="font-size: 12px; color: #ef4444;">{{ xzqUi.levelError }}</div>
-              <button v-for="lvl in xzqUi.levels" :key="lvl.key" type="button" class="pick-btn xzq-lvl-btn"
-                :class="{ active: xzqUi.level === lvl.key }" @click="selectXzqLevel(lvl.key)">{{ lvl.name }}</button>
-            </div>
-            <div v-if="xzqUi.tip" id="existingFilterTip" class="existing-filter-tip">{{ xzqUi.tip }}</div>
-          </div>
-
-          <div class="form-group" style="margin-top: 12px;">
-            <label class="form-label">选择行政区划要素</label>
-            <input type="text" id="xzqSearchInput" class="coord-input full-width-input"
-              placeholder="输入关键字快速搜索匹配..." :value="xzqUi.keyword"
-              @input="setXzqKeyword($event.target.value)">
-            <div id="xzqListWrapper" class="xzq-list-wrapper" @scroll="onXzqScroll">
-              <div v-if="xzqUi.loading" class="loading-state">正在加载行政区划列表中...</div>
-              <template v-else>
-                <div v-if="!xzqUi.rows.length" class="empty-state"
-                  :style="xzqUi.emptyTipError ? { color: '#ef4444' } : null">{{ xzqUi.emptyTip }}</div>
-                <table v-else class="xzq-table">
-                  <thead>
-                    <tr><th v-for="field in xzqUi.fields" :key="field">{{ field }}</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in xzqUi.rows" :key="row.id"
-                      :class="{ selected: xzqUi.selected && xzqUi.selected.id === row.id }" @click="selectXzqItem(row)">
-                      <td v-for="(cell, idx) in row.cells" :key="idx">{{ cell }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <div v-if="xzqHint" class="scroll-more-hint" :class="{ 'end-hint': xzqHintEnd }">{{ xzqHint }}</div>
-              </template>
-            </div>
-            <div v-if="xzqUi.selected" id="selectedSummaryBar" class="selected-summary-bar">
-              <span class="summary-label">已选择：</span>
-              <span id="summaryValue" class="summary-value">{{ xzqUi.selected.label }}</span>
-            </div>
-          </div>
-
-          <div v-if="xzqUi.msg.visible" id="xzqMsg" class="upload-msg" :style="{ color: xzqUi.msg.color }">{{ xzqUi.msg.text }}</div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" id="btnCloseXzqModalBtn" class="btn-reset" style="margin-right: 10px;" @click="closeXzq">取消</button>
-          <button type="button" id="btnSubmitXzqBuild" class="btn-submit" :disabled="xzqUi.submitting"
-            @click="submitXzqBuild">{{ xzqUi.submitting ? '构建中...' : '开始相交构建路网' }}</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 上传 SHP 新建路网 Modal (支持文件夹与多选文件双模式) -->
-    <div id="uploadModal" class="modal-overlay" :style="{ display: uploadUi.visible ? 'flex' : 'none' }">
-      <div class="modal-content">
-        <div class="modal-header">
-          <span class="modal-title">上传 SHP 新建路网 (PGRB V3)</span>
-          <span id="btnCloseUploadModal" class="modal-close" @click="closeShpUpload">&times;</span>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label class="form-label">选择上传模式</label>
-            <div class="upload-mode-toggle">
-              <button type="button" id="btnModeFolder" class="upload-mode-btn"
-                :class="{ active: uploadUi.mode === 'folder' }" @click="switchUploadMode('folder')">方案 1：选择 SHP 文件夹</button>
-              <button type="button" id="btnModeFiles" class="upload-mode-btn"
-                :class="{ active: uploadUi.mode === 'files' }" @click="switchUploadMode('files')">方案 2：多选 4 项文件</button>
-            </div>
-          </div>
-
-          <div id="groupUploadFolder" class="form-group" style="margin-top: 12px;"
-            v-show="uploadUi.mode === 'folder'">
-            <label class="form-label">选择包含 Shapefile 的本地文件夹 (.shp, .dbf, .shx, .prj)</label>
-            <input type="file" id="shpFolderInput" ref="folderInput" class="coord-input full-width-input" webkitdirectory
-              directory multiple @change="onShpFilesChange($event, 'folder')">
-            <div class="input-sub-tip">提示：直接选中包含 Shapefile 的目录，系统自动匹配提取所有相关文件</div>
-          </div>
-
-          <div id="groupUploadFiles" class="form-group" style="margin-top: 12px; display: none;"
-            v-show="uploadUi.mode === 'files'">
-            <label class="form-label">多选 4 项核心文件 (按住 Ctrl 或 Shift 键)</label>
-            <input type="file" id="shpFilesInput" ref="filesInput" class="coord-input full-width-input" multiple
-              accept=".shp,.dbf,.shx,.prj,.cpg,.sbn,.sbx" @change="onShpFilesChange($event, 'files')">
-            <div class="input-sub-tip">必须同时包含 4 个基本格式：<strong>.shp</strong> (几何)、<strong>.dbf</strong>
-              (属性)、<strong>.shx</strong> (索引)、<strong>.prj</strong> (投影)</div>
-          </div>
-
-          <div v-if="uploadUi.summary.visible" id="shpFilesSummary" class="shp-files-summary"
-            style="font-size: 11.5px; margin-top: 8px;" :style="{ color: uploadUi.summary.color }">{{ uploadUi.summary.text }}</div>
-
-          <div class="form-group" style="margin-top: 12px;">
-            <label class="form-label">路网唯一标识 Code (英文字母、数字或下划线)</label>
-            <input type="text" id="netIdInput" class="coord-input full-width-input"
-              placeholder="例如: shp_cd_road 或 cd_road" :value="uploadUi.form.id"
-              @input="setUploadForm({ id: $event.target.value })">
-          </div>
-          <div class="form-group" style="margin-top: 12px;">
-            <label class="form-label">路网显示名称</label>
-            <input type="text" id="netNameInput" class="coord-input full-width-input"
-              placeholder="例如: 成都道路网 (SHP)" :value="uploadUi.form.name"
-              @input="setUploadForm({ name: $event.target.value })">
-          </div>
-          <div class="form-group" style="margin-top: 12px;">
-            <label class="form-label">属性表字符编码</label>
-            <select id="netEncodingInput" class="coord-input full-width-input" :value="uploadUi.form.encoding"
-              @change="setUploadForm({ encoding: $event.target.value })">
-              <option value="GBK">GBK (推荐，大多数国内国测标准矢量)</option>
-              <option value="UTF-8">UTF-8</option>
-            </select>
-          </div>
-          <div v-if="uploadUi.msg.visible" id="uploadMsg" class="upload-msg" :style="{ color: uploadUi.msg.color }">{{ uploadUi.msg.text }}</div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" id="btnCloseUploadModalBtn" class="btn-reset" style="margin-right: 10px;" @click="closeShpUpload">取消</button>
-          <button type="button" id="btnSubmitUpload" class="btn-submit" :disabled="uploadUi.submitting"
-            @click="submitUploadShp">{{ uploadUi.submitText }}</button>
-        </div>
-      </div>
-    </div>
+    <!-- 三个弹窗已抽为纯展示组件：状态来自 composables 快照，动作回抛页面处理 -->
+    <NetworkManageModal :ui="manageUi" :levels="manageLevels" @close="closeManage"
+      @select-level="selectManageLevel" @save="saveNetworkName" @recompile="recompileNetwork"
+      @remove="removeNetwork" @open-upload="openShpUpload" @open-xzq="openXzq" />
+    <XzqBuildModal :ui="xzqUi" :hint="xzqHint" :hint-end="xzqHintEnd" @close="closeXzq"
+      @select-level="selectXzqLevel" @search="setXzqKeyword" @select-item="selectXzqItem"
+      @scroll="onXzqScroll" @submit="submitXzqBuild" />
+    <ShpUploadModal :ui="uploadUi" @close="closeShpUpload" @switch-mode="switchUploadMode"
+      @files-change="onShpFilesChange" @form-change="setUploadForm" @submit="submitUploadShp" />
   </div>
 </template>
 
@@ -1095,6 +907,9 @@ import { useXzqModal } from '@/composables/maplibre/useXzqModal.js'
 import { useShpUpload } from '@/composables/maplibre/useShpUpload.js'
 import { useBaseMapControl } from '@/composables/maplibre/useBaseMapControl.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
+import NetworkManageModal from '@/components/maplibre/NetworkManageModal.vue'
+import XzqBuildModal from '@/components/maplibre/XzqBuildModal.vue'
+import ShpUploadModal from '@/components/maplibre/ShpUploadModal.vue'
 
 const mapContainerRef = ref(null)
 let mapInstance = null
@@ -1332,8 +1147,6 @@ const {
 // 上传 SHP 弹窗：模式、表单与校验提示来自快照，原生 file input 只负责选文件
 const {
   uploadUi,
-  folderInput,
-  filesInput,
   attach: attachShpUpload,
   detach: detachShpUpload,
   openShpUpload,
