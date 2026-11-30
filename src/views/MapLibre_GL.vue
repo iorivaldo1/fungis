@@ -6,7 +6,7 @@
     <!-- 左上角独立 Zoom 缩放状态显示 -->
     <div id="zoomIndicator" class="zoom-badge-topleft">
       <span class="zoom-label">ZOOM</span>
-      <span id="zoomValue" class="zoom-num">--</span>
+      <span id="zoomValue" class="zoom-num">{{ zoomText }}</span>
     </div>
 
     <!-- 悬浮动画演进控制栏 -->
@@ -113,7 +113,7 @@
     </div>
 
     <!-- 路径规划控制面板 (极致极简扁平化科技风重构) -->
-    <div class="route-panel" id="routePanel" style="display: none;">
+    <div class="route-panel" id="routePanel" :style="{ display: routePanelVisible ? 'block' : 'none' }">
       <!-- 1. 顶部操作栏：级别筛选微型胶囊 + 右侧极简收起按钮 -->
       <div class="panel-top-row">
         <div class="level-pill-group">
@@ -124,7 +124,7 @@
             <span class="pill-text">{{ lv.label }}</span>
           </label>
         </div>
-        <span id="btnCloseRoutePanel" class="panel-close-btn" title="收起面板">&times;</span>
+        <span id="btnCloseRoutePanel" class="panel-close-btn" title="收起面板" @click="closeRoutePanel">&times;</span>
       </div>
 
       <!-- 2. 路网选择行：下拉选择 + 路网管理快捷按钮 -->
@@ -133,7 +133,7 @@
           <option v-if="!networkUi.options.length" value="">{{ networkUi.loading ? '加载路网配置中...' : (networkUi.emptyTip || '暂无可选路网') }}</option>
           <option v-for="opt in networkUi.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
-        <button type="button" id="btnManageNetworks" class="btn-network-manage-icon" title="路网数据集管理">
+        <button type="button" id="btnManageNetworks" class="btn-network-manage-icon" title="路网数据集管理" @click="openManage">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
@@ -851,7 +851,8 @@
       </div>
 
       <!-- 3. 独立路径规划控制按钮 -->
-      <button type="button" id="btnToggleRoutePanel" class="btn-circle-tool" title="路径规划面板" @click="onToggleRoutePanel">
+      <button type="button" id="btnToggleRoutePanel" class="btn-circle-tool" title="路径规划面板"
+        :class="{ active: routePanelVisible }" @click="toggleRoutePanel">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
           <circle cx="6" cy="19" r="3"></circle>
@@ -863,68 +864,47 @@
       <!-- 4. 独立底图控制浮标 -->
       <div id="baseMapControlBar" class="basemap-control-bar">
         <label class="basemap-check-wrap" title="显示/隐藏矢量底图">
-          <input type="checkbox" id="chkShowBaseMap" checked>
+          <input type="checkbox" id="chkShowBaseMap" :checked="baseMapVisible" @change="onBaseMapChange">
         </label>
         <div id="pbfThemeGroup" class="pbf-theme-group">
-          <button type="button" class="pbf-style-btn" data-theme="dark">暗黑</button>
-          <button type="button" class="pbf-style-btn active" data-theme="standard">标准</button>
-          <button type="button" class="pbf-style-btn" data-theme="plain">素色</button>
+          <button v-for="t in pbfThemes" :key="t.value" type="button" class="pbf-style-btn"
+            :data-theme="t.value" :class="{ active: pbfTheme === t.value }"
+            @click="setPbfTheme(t.value)">{{ t.label }}</button>
         </div>
       </div>
     </div>
 
     <!-- 路网管理 Modal 弹窗 -->
-    <div id="manageModal" class="modal-overlay" style="display: none;">
+    <div id="manageModal" class="modal-overlay" :style="{ display: manageUi.visible ? 'block' : 'none' }">
       <div class="modal-content manage-modal-width">
         <div class="modal-header">
           <span class="modal-title">数据库路网数据集管理</span>
-          <span id="btnCloseManageModal" class="modal-close">&times;</span>
+          <span id="btnCloseManageModal" class="modal-close" @click="closeManage">&times;</span>
         </div>
         <div class="modal-body max-modal-body">
           <div class="manage-sub-header">
             <span class="sub-header-desc">路网编辑与维护：</span>
             <div class="manage-header-actions">
-              <button type="button" id="btnOpenUploadFolder" class="pick-btn btn-sm btn-upload-shp-badge">
+              <button type="button" id="btnOpenUploadFolder" class="pick-btn btn-sm btn-upload-shp-badge"
+                @click="openUploadModal('folder')">
                 + 上传 SHP 文件夹
               </button>
-              <button type="button" id="btnOpenUploadFiles" class="pick-btn btn-sm btn-upload-shp-badge">
+              <button type="button" id="btnOpenUploadFiles" class="pick-btn btn-sm btn-upload-shp-badge"
+                @click="openUploadModal('files')">
                 + 多选 4 项 SHP 文件
               </button>
-              <button type="button" id="btnOpenXzqFromManage" class="pick-btn btn-sm">
+              <button type="button" id="btnOpenXzqFromManage" class="pick-btn btn-sm" @click="openXzqModal">
                 + 相交新建路网
               </button>
             </div>
           </div>
           <div class="level-radio-group manage-level-radio">
-            <label class="level-radio-item">
-              <input type="radio" name="manageLevelFilter" value="city">
+            <label v-for="lv in manageLevels" :key="lv.value" class="level-radio-item"
+              :class="{ active: manageUi.level === lv.value }">
+              <input type="radio" name="manageLevelFilter" :value="lv.value"
+                :checked="manageUi.level === lv.value" @change="selectManageLevel(lv.value)">
               <span class="radio-dot"></span>
-              <span class="radio-text">市级</span>
-            </label>
-            <label class="level-radio-item active">
-              <input type="radio" name="manageLevelFilter" value="county" checked>
-              <span class="radio-dot"></span>
-              <span class="radio-text">区县</span>
-            </label>
-            <label class="level-radio-item">
-              <input type="radio" name="manageLevelFilter" value="town">
-              <span class="radio-dot"></span>
-              <span class="radio-text">乡镇</span>
-            </label>
-            <label class="level-radio-item">
-              <input type="radio" name="manageLevelFilter" value="village">
-              <span class="radio-dot"></span>
-              <span class="radio-text">街道</span>
-            </label>
-            <label class="level-radio-item">
-              <input type="radio" name="manageLevelFilter" value="shp">
-              <span class="radio-dot"></span>
-              <span class="radio-text">SHP</span>
-            </label>
-            <label class="level-radio-item">
-              <input type="radio" name="manageLevelFilter" value="all">
-              <span class="radio-dot"></span>
-              <span class="radio-text">全部</span>
+              <span class="radio-text">{{ lv.label }}</span>
             </label>
           </div>
           <table class="manage-table">
@@ -936,11 +916,31 @@
                 <th style="width: 24%; text-align: center;">操作</th>
               </tr>
             </thead>
-            <tbody id="manageTableBody"></tbody>
+            <tbody id="manageTableBody">
+              <tr v-if="!manageUi.rows.length">
+                <td colspan="4" class="empty-td text-center">当前暂无路网配置</td>
+              </tr>
+              <tr v-for="row in manageUi.rows" :key="row.id">
+                <td class="net-id-cell">
+                  <div>{{ row.id }}</div>
+                  <div v-if="row.buildTime" style="font-size: 11px; color: #64748b; margin-top: 2px;">{{ row.buildTime }}</div>
+                </td>
+                <td><input type="text" class="coord-input edit-name-input" :id="`editName_${row.id}`" v-model="row.name"></td>
+                <td>{{ row.fileSizeFmt }}</td>
+                <td class="action-cell">
+                  <button type="button" class="pick-btn btn-sm-action" @click="saveNetworkName(row)">保存</button>
+                  <button type="button" class="pick-btn btn-sm-action" :disabled="row.busy" @click="recompileNetwork(row)">
+                    {{ row.busy ? '编译中...' : '编译' }}
+                  </button>
+                  <span v-if="row.protected" class="protected-badge">系统保护</span>
+                  <button v-else type="button" class="pick-btn btn-del-net" @click="removeNetwork(row)">删除</button>
+                </td>
+              </tr>
+            </tbody>
           </table>
         </div>
         <div class="modal-footer">
-          <button type="button" id="btnCloseManageModalBtn" class="btn-reset">关闭</button>
+          <button type="button" id="btnCloseManageModalBtn" class="btn-reset" @click="closeManage">关闭</button>
         </div>
       </div>
     </div>
@@ -1055,6 +1055,8 @@ import { useRoutePanel } from '@/composables/maplibre/useRoutePanel.js'
 import { useRouteResult } from '@/composables/maplibre/useRouteResult.js'
 import { useRouteNav } from '@/composables/maplibre/useRouteNav.js'
 import { useRouteNetwork } from '@/composables/maplibre/useRouteNetwork.js'
+import { useNetworkManage } from '@/composables/maplibre/useNetworkManage.js'
+import { useBaseMapControl } from '@/composables/maplibre/useBaseMapControl.js'
 import VectorLayerList from '@/components/maplibre/VectorLayerList.vue'
 
 const mapContainerRef = ref(null)
@@ -1260,6 +1262,36 @@ const {
   onRoadsChange
 } = useRouteNetwork()
 
+// 路网管理弹窗：表格与级别过滤来自快照，保存/编译/删除转管理器方法
+const {
+  manageUi,
+  manageLevels,
+  attach: attachNetworkManage,
+  detach: detachNetworkManage,
+  openManage,
+  closeManage,
+  selectManageLevel,
+  saveNetworkName,
+  recompileNetwork,
+  removeNetwork,
+  openUploadModal,
+  openXzqModal
+} = useNetworkManage()
+
+// 底图控制条：显隐与主题真值归 WmtsRoadManager，这里只保留可渲染状态
+const {
+  baseMapVisible,
+  pbfTheme,
+  pbfThemes,
+  attach: attachBaseMap,
+  onBaseMapChange,
+  setTheme: setPbfTheme
+} = useBaseMapControl()
+
+// 路径规划面板开合与缩放层级文本（管理器不再直接写这两个 DOM）
+const routePanelVisible = ref(false)
+const zoomText = ref('--')
+
 // 量算进行中优先退出量算，否则收起当前面板
 function onGlobalKeydown(e) {
   if (e.key !== 'Escape') return
@@ -1270,24 +1302,28 @@ function onGlobalKeydown(e) {
   closePanel()
 }
 
-function onToggleRoutePanel() {
-  if (routeManagerInited) return
-  routeManagerInited = true
-  if (window.PgrbRouteManager && mapInstance) {
-    window.PgrbRouteManager.init(mapInstance, {
-      geoserverUrl: legacyBaseApiUrl,
-      apiBaseUrl: legacyBaseApiUrl
-    })
-    // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法
-    attachRoutePanel()
-    attachRouteResult()
-    attachRouteNav()
+// 路径规划面板首次展开时懒初始化管理器，之后开合只切面板状态
+function toggleRoutePanel() {
+  if (!routeManagerInited) {
+    routeManagerInited = true
+    if (window.PgrbRouteManager && mapInstance) {
+      window.PgrbRouteManager.init(mapInstance, {
+        geoserverUrl: legacyBaseApiUrl,
+        apiBaseUrl: legacyBaseApiUrl
+      })
+      // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法
+      attachRoutePanel()
+      attachRouteResult()
+      attachRouteNav()
+    }
+    routePanelVisible.value = true
+    return
   }
-  // 管理器的事件在本次点击派发之后才生效，首次展开由页面直接处理
-  const panel = document.getElementById('routePanel')
-  if (panel) panel.style.display = 'block'
-  const btn = document.getElementById('btnToggleRoutePanel')
-  if (btn) btn.classList.add('active')
+  routePanelVisible.value = !routePanelVisible.value
+}
+
+function closeRoutePanel() {
+  routePanelVisible.value = false
 }
 
 // 资源按需动态加载器
@@ -1619,12 +1655,9 @@ onMounted(async () => {
         }
       })
 
-      // 实时更新左上角 Zoom Level
-      const zoomValEl = document.getElementById('zoomValue')
+      // 实时更新左上角 Zoom Level（管理器不再重复监听）
       const updateZoomDisplay = () => {
-        if (zoomValEl) {
-          zoomValEl.textContent = map.getZoom().toFixed(1)
-        }
+        zoomText.value = map.getZoom().toFixed(1)
       }
       map.on('zoom', updateZoomDisplay)
       updateZoomDisplay()
@@ -1637,6 +1670,9 @@ onMounted(async () => {
       }
       // 路网下拉与图层控制面板在管理器就绪前即可工作（订阅快照 / 直连 WMTS 图层）
       attachRouteNetwork()
+      // 底图控制条与路网管理弹窗同样在 WMTS 初始化后接上
+      attachBaseMap()
+      attachNetworkManage()
 
       // 2. 路径规划面板的模式切换/选点行/坐标弹窗/多点集合已由 Vue 渲染并直接调用管理器方法，
       //    规划请求、结果卡与导航/HUD 仍在管理器内，本页只负责首次展开时懒初始化
@@ -1657,6 +1693,7 @@ onUnmounted(() => {
   detachRouteResult()
   detachRouteNav()
   detachRouteNetwork()
+  detachNetworkManage()
   disposeCurrentLocation()
   disposeVectorLayers()
   disposeMeasure()

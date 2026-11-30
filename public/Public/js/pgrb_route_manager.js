@@ -49,6 +49,20 @@
         '#8b5cf6', '#eab308'
     ];
 
+    // 业务图层白名单：底图显隐只切换底图与官方要素图层，业务图层由各自模块管理
+    const CUSTOM_LAYER_IDS = new Set([
+        'wmts-roads-layer',
+        'xzq-boundary-fill', 'xzq-boundary-outline',
+        'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
+        'route-dash-casing', 'route-dash-layer',
+        'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
+        'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
+        'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
+        'anim-edges-layer', 'anim-nodes-layer',
+        'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
+        'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'
+    ]);
+
     /**
      * WmtsRoadManager - 独立 WMTS 背景道路切片与图层控制管理器
      * 架构职责：脱离路径规划引擎独立运行，负责 WMTS 瓦片加载、图层控制面板联动以及底图切换监听
@@ -61,6 +75,8 @@
             this.currentPbfTheme = 'standard';
             // 背景道路切片开关（由 Vue 图层控制面板通过 setVisible 驱动）
             this.roadsVisible = false;
+            // 官方矢量底图显隐（由 Vue 底图控制条通过 setBaseMapVisible 驱动）
+            this.baseMapVisible = true;
         }
 
         init(mapInstance, options = {}) {
@@ -85,7 +101,6 @@
             this.ensureLayer();
 
             if (!this.isInitialized) {
-                this.bindEvents();
                 this.isInitialized = true;
                 console.log('[WmtsRoadManager] 独立 WMTS 背景道路图层与图层控制模块初始化完成');
             }
@@ -130,72 +145,61 @@
             }
         }
 
-        bindEvents() {
-            const self = this;
-
-            // 图层控制面板与背景道路开关已迁到 Vue（useRouteNetwork），此处只保留底图显隐与主题切换
-            $('#chkShowBaseMap').off('change.wmtsBase').on('change.wmtsBase', function () {
-                const visible = this.checked;
-                const customLayers = new Set([
-                    'wmts-roads-layer',
-                    'xzq-boundary-fill', 'xzq-boundary-outline',
-                    'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
-                    'route-dash-casing', 'route-dash-layer',
-                    'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
-                    'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
-                    'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
-                    'anim-edges-layer', 'anim-nodes-layer',
-                    'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
-                    'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'
-                ]);
-                const style = self.map ? self.map.getStyle() : null;
-                if (style && Array.isArray(style.layers)) {
-                    style.layers.forEach(l => {
-                        if (!customLayers.has(l.id) && l.type !== 'background') {
-                            self.map.setLayoutProperty(l.id, 'visibility', visible ? 'visible' : 'none');
-                        }
-                    });
+        /**
+         * 按当前 baseMapVisible 重设底图与官方要素图层显隐
+         * 业务图层（路网、路线、导航、动画、图钉）不在白名单内，不受影响
+         */
+        applyBaseMapVisibility() {
+            const map = this.map;
+            if (!map) return;
+            const style = map.getStyle();
+            if (!style || !Array.isArray(style.layers)) return;
+            style.layers.forEach(layer => {
+                if (!CUSTOM_LAYER_IDS.has(layer.id) && layer.type !== 'background') {
+                    map.setLayoutProperty(layer.id, 'visibility', this.baseMapVisible ? 'visible' : 'none');
                 }
             });
+        }
 
-            // 3. 矢量底图主题方案切换 (暗黑 / 标准 / 常规 / 素色)
-            document.querySelectorAll('.pbf-style-btn').forEach(btn => {
-                btn.addEventListener('click', function () {
-                    const theme = this.getAttribute('data-theme');
-                    if (!theme || self.currentPbfTheme === theme || !window.SMGI_STYLES || !window.SMGI_STYLES[theme]) return;
-                    self.currentPbfTheme = theme;
-                    document.querySelectorAll('.pbf-style-btn').forEach(b => b.classList.remove('active'));
-                    this.classList.add('active');
+        // 官方矢量底图显隐（由 Vue 底图控制条通过 change 事件调用）
+        setBaseMapVisible(visible) {
+            this.baseMapVisible = !!visible;
+            this.applyBaseMapVisibility();
+        }
 
-                    if (self.map) {
-                        self.map.setStyle(window.SMGI_STYLES[theme].style);
-                        self.map.once('styledata', () => {
-                            if (typeof window.addAllDecodedImagesToMap === 'function') {
-                                window.addAllDecodedImagesToMap(self.map);
-                            }
-                            if (self.map.getLayer('背景')) {
-                                self.map.setPaintProperty('背景', 'background-color', '#0b1120');
-                                self.map.setPaintProperty('背景', 'background-opacity', 1);
-                            }
-                            const styleLayers = (self.map.getStyle() && self.map.getStyle().layers) || [];
-                            styleLayers.forEach(lyr => {
-                                if (lyr.type === 'background') {
-                                    self.map.setPaintProperty(lyr.id, 'background-color', '#0b1120');
-                                    self.map.setPaintProperty(lyr.id, 'background-opacity', 1);
-                                }
-                            });
-                            // 恢复 WMTS 图层
-                            self.ensureLayer();
+        // 矢量底图主题方案切换 (暗黑 / 标准 / 素色)
+        setPbfTheme(theme) {
+            if (!theme || this.currentPbfTheme === theme) return;
+            if (!window.SMGI_STYLES || !window.SMGI_STYLES[theme]) return;
+            this.currentPbfTheme = theme;
+            const self = this;
+            if (!self.map) return;
 
-                            // 如果路线规划管理器已初始化，则恢复路线可视化
-                            if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
-                                window.PgrbRouteManager.registerArrowIcon();
-                                window.PgrbRouteManager.setupAppSourcesAndLayers();
-                                window.PgrbRouteManager.restoreActiveVisuals();
-                            }
-                        });
+            self.map.setStyle(window.SMGI_STYLES[theme].style);
+            self.map.once('styledata', () => {
+                if (typeof window.addAllDecodedImagesToMap === 'function') {
+                    window.addAllDecodedImagesToMap(self.map);
+                }
+                if (self.map.getLayer('背景')) {
+                    self.map.setPaintProperty('背景', 'background-color', '#0b1120');
+                    self.map.setPaintProperty('背景', 'background-opacity', 1);
+                }
+                const styleLayers = (self.map.getStyle() && self.map.getStyle().layers) || [];
+                styleLayers.forEach(lyr => {
+                    if (lyr.type === 'background') {
+                        self.map.setPaintProperty(lyr.id, 'background-color', '#0b1120');
+                        self.map.setPaintProperty(lyr.id, 'background-opacity', 1);
                     }
                 });
+                // 恢复 WMTS 图层
+                self.ensureLayer();
+
+                // 如果路线规划管理器已初始化，则恢复路线可视化
+                if (window.PgrbRouteManager && window.PgrbRouteManager.isInitialized) {
+                    window.PgrbRouteManager.registerArrowIcon();
+                    window.PgrbRouteManager.setupAppSourcesAndLayers();
+                    window.PgrbRouteManager.restoreActiveVisuals();
+                }
             });
         }
     }
@@ -301,6 +305,14 @@
                 selectedId: '',
                 emptyTip: '',
                 options: []
+            };
+
+            // 路网管理弹窗镜像：级别过滤与表格行由 Vue 渲染，revision 驱动本地重建
+            this.manageUi = {
+                visible: false,
+                level: 'county',
+                rows: [],
+                revision: 0
             };
 
             // 导航状态
@@ -783,29 +795,10 @@
             // 8. 恢复路线可见性
             this.updateRouteVisibility();
 
-            // 9. 同步官方矢量底图复选框状态 (使用与 0920 一致的 customLayers 白名单保护业务图层)
-            const chkBase = document.getElementById('chkShowBaseMap');
-            if (chkBase && !chkBase.checked) {
-                const customLayers = new Set([
-                    'wmts-roads-layer',
-                    'xzq-boundary-fill', 'xzq-boundary-outline',
-                    'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
-                    'route-dash-casing', 'route-dash-layer',
-                    'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
-                    'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
-                    'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
-                    'anim-edges-layer', 'anim-nodes-layer',
-                    'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
-                    'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'
-                ]);
-                const style = map.getStyle();
-                if (style && Array.isArray(style.layers)) {
-                    style.layers.forEach(layer => {
-                        if (!customLayers.has(layer.id) && layer.type !== 'background') {
-                            map.setLayoutProperty(layer.id, 'visibility', 'none');
-                        }
-                    });
-                }
+            // 9. 若官方矢量底图当前被关闭，则按白名单重新隐藏（真值归 WmtsRoadManager）
+            const wmts = window.WmtsRoadManager;
+            if (wmts && wmts.baseMapVisible === false) {
+                wmts.applyBaseMapVisibility();
             }
         }
 
@@ -877,12 +870,7 @@
         }
 
         bindDOMEvents() {
-            const self = this;
-
-            // 缩放层级与底图视口更新
-            this.map.on('zoom', () => this.updateZoomDisplay());
-            this.map.on('move', () => this.updateZoomDisplay());
-            this.updateZoomDisplay();
+            // 缩放层级文本由页面订阅 map 事件维护，此处不再重复监听
 
             // 规划模式切换、起终点选点、坐标输入弹窗与连续选点已迁到 Vue 模板事件，
             // 管理器只暴露 switchParadigm / togglePickMode / setRouteCoords / addDestPoint 等状态方法
@@ -894,92 +882,13 @@
             // 分析演进按钮、动画控制条、路线显隐与导航抽屉已迁到 Vue 模板事件，
             // 管理器只暴露 startRouteAnimation / toggleAnimPlayPause / navNextStep / setRouteVisible 等状态方法
 
-            // 图层控制面板与路网切片开关已迁到 Vue（useRouteNetwork），
-            // 若尚未独立初始化 WmtsRoadManager，则兜底绑定底图显隐与主题切换
-            if (!window.WmtsRoadManager || !window.WmtsRoadManager.isInitialized) {
-                // 矢量底图与路网瓦片切换 (严格对照 0920 白名单与 background 保护逻辑)
-                $('#chkShowBaseMap').off('change.wmtsBase').on('change.wmtsBase', function () {
-                    const visible = this.checked;
-                    const customLayers = new Set([
-                        'wmts-roads-layer',
-                        'xzq-boundary-fill', 'xzq-boundary-outline',
-                        'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
-                        'route-dash-casing', 'route-dash-layer',
-                        'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
-                        'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
-                        'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
-                        'anim-edges-layer', 'anim-nodes-layer',
-                        'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
-                        'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'
-                    ]);
-                    const style = self.map ? self.map.getStyle() : null;
-                    if (style && Array.isArray(style.layers)) {
-                        style.layers.forEach(l => {
-                            if (!customLayers.has(l.id) && l.type !== 'background') {
-                                self.map.setLayoutProperty(l.id, 'visibility', visible ? 'visible' : 'none');
-                            }
-                        });
-                    }
-                });
-
-                // 矢量底图主题方案切换 (暗黑 / 标准 / 常规 / 素色) - 严格参考 0920 标准实现
-                document.querySelectorAll('.pbf-style-btn').forEach(btn => {
-                    btn.addEventListener('click', function () {
-                        const theme = this.getAttribute('data-theme');
-                        if (!theme || self.currentPbfTheme === theme || !window.SMGI_STYLES || !window.SMGI_STYLES[theme]) return;
-                        self.currentPbfTheme = theme;
-                        document.querySelectorAll('.pbf-style-btn').forEach(b => b.classList.remove('active'));
-                        this.classList.add('active');
-
-                        if (self.map) {
-                            self.map.setStyle(window.SMGI_STYLES[theme].style);
-                            self.map.once('styledata', () => {
-                                if (typeof window.addAllDecodedImagesToMap === 'function') {
-                                    window.addAllDecodedImagesToMap(self.map);
-                                }
-                                if (self.map.getLayer('背景')) {
-                                    self.map.setPaintProperty('背景', 'background-color', '#0b1120');
-                                    self.map.setPaintProperty('背景', 'background-opacity', 1);
-                                }
-                                const styleLayers = (self.map.getStyle() && self.map.getStyle().layers) || [];
-                                styleLayers.forEach(lyr => {
-                                    if (lyr.type === 'background') {
-                                        self.map.setPaintProperty(lyr.id, 'background-color', '#0b1120');
-                                        self.map.setPaintProperty(lyr.id, 'background-opacity', 1);
-                                    }
-                                });
-                                self.registerArrowIcon();
-                                self.setupAppSourcesAndLayers();
-                                self.restoreActiveVisuals();
-                            });
-                        }
-                    });
-                });
-            }
-
-            // 路径规划面板展开/折叠 (点击左下角路径图标或面板右上角收起按钮)
-            $('#btnToggleRoutePanel').on('click', function (e) {
-                e.stopPropagation();
-                const $panel = $('#routePanel');
-                if ($panel.is(':visible')) {
-                    $panel.fadeOut(200);
-                    $(this).removeClass('active');
-                } else {
-                    $panel.fadeIn(200);
-                    $(this).addClass('active');
-                }
-            });
-
-            $('#btnCloseRoutePanel').on('click', function (e) {
-                e.stopPropagation();
-                $('#routePanel').fadeOut(200);
-                $('#btnToggleRoutePanel').removeClass('active');
-            });
+            // 图层控制面板、路网切片开关、底图显隐与主题切换均已迁到 Vue
+            // （useRouteNetwork / useBaseMapControl 直连 WmtsRoadManager）
 
             // 导航抽屉的开关、上一步/下一步/当前步、全览路线与键盘快捷键由 Vue 模板与下方 keydown 统一处理
 
             // 键盘快捷键监听 (左右方向键切换导航步骤)
-            $(document).off('keydown.navSteps').on('keydown.navSteps', (e) => {
+            document.addEventListener('keydown', (e) => {
                 if (!this.navDrawer.visible) return;
                 if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
@@ -995,8 +904,7 @@
                 }
             });
 
-            // 管理与新建路网弹窗绑定
-            this.bindManageModalEvents();
+            // 行政区划与 SHP 上传弹窗仍由管理器内绑定，路网管理弹窗已迁 Vue
             this.bindXzqModalEvents();
             this.bindUploadModalEvents();
         }
@@ -1082,12 +990,6 @@
             });
         }
 
-        updateZoomDisplay() {
-            if (!this.map) return;
-            const z = this.map.getZoom();
-            $('#zoomValue').text(z.toFixed(2));
-        }
-
         // ==========================================
         // 核心异步逻辑：拉取路网元数据与边界
         // ==========================================
@@ -1133,6 +1035,8 @@
                 this.editableNetworks = JSON.parse(JSON.stringify(this.networksList));
                 this.networksLoading = false;
                 this.updateNetworkDropdown(targetSelectId, true);
+                // 路网管理弹窗开着时跟随刷新表格
+                if (this.manageUi.visible) this.renderManageTable();
             } catch (err) {
                 console.error('[PgrbRouteManager] 加载路网列表异常:', err);
                 this.networksLoading = false;
@@ -1446,6 +1350,12 @@
             this._emitUi();
         }
 
+        // 路网管理弹窗状态
+        setManage(patch) {
+            Object.assign(this.manageUi, patch);
+            this._emitUi();
+        }
+
         getUiSnapshot() {
             return {
                 paradigm: this.currentParadigm,
@@ -1465,6 +1375,9 @@
                 anim: Object.assign({}, this.animBar),
                 network: Object.assign({}, this.networkUi, {
                     options: this.networkUi.options.map((opt) => Object.assign({}, opt))
+                }),
+                manage: Object.assign({}, this.manageUi, {
+                    rows: this.manageUi.rows.map((row) => Object.assign({}, row))
                 })
             };
         }
@@ -2392,146 +2305,111 @@
         // ==========================================
         // 路网管理与弹窗逻辑
         // ==========================================
-        bindManageModalEvents() {
-            const self = this;
-            $('#btnManageNetworks').on('click', () => {
-                $('#manageModal').show();
-                this.renderManageTable();
-            });
-            $('#btnCloseManageModal, #btnCloseManageModalBtn').on('click', () => $('#manageModal').hide());
-
-            // 顶部三个操作按钮联动打开新建路网子弹窗
-            $('#btnOpenUploadFolder').on('click', () => {
-                $('#manageModal').hide();
-                this.openUploadModal('folder');
-            });
-            $('#btnOpenUploadFiles').on('click', () => {
-                $('#manageModal').hide();
-                this.openUploadModal('files');
-            });
-            $('#btnOpenXzqFromManage').on('click', () => {
-                $('#manageModal').hide();
-                this.openXzqModal();
-            });
-
-            // 管理级别过滤
-            $('.manage-level-radio .level-radio-item').on('click', function () {
-                const val = $(this).find('input').val();
-                $('.manage-level-radio .level-radio-item').removeClass('active');
-                $(this).addClass('active');
-                self.renderManageTable(val);
-            });
+        // 路网管理弹窗：开关、级别过滤与表格行由 Vue 渲染，管理器只给纯数据与业务方法
+        openManageModal() {
+            this.manageUi.visible = true;
+            this.renderManageTable(this.manageUi.level);
         }
 
-        renderManageTable(lvlFilter = 'county') {
-            const $tbody = $('#manageTableBody');
-            $tbody.empty();
+        closeManageModal() {
+            if (!this.manageUi.visible) return;
+            this.manageUi.visible = false;
+            this._emitUi();
+        }
+
+        setManageLevel(level) {
+            if (!level) return;
+            this.renderManageTable(level);
+        }
+
+        renderManageTable(lvlFilter = this.manageUi.level || 'county') {
             let list = this.editableNetworks || [];
             if (lvlFilter !== 'all') {
                 list = list.filter(n => this.getNetworkLevel(n) === lvlFilter);
             }
+            const rows = list.map(net => ({
+                id: net.id,
+                name: net.name || net.id,
+                buildTime: net.buildTime || '',
+                fileSizeFmt: net.fileSizeFmt || '-',
+                protected: net.id === 'shjd_road'
+            }));
+            this.setManage({
+                level: lvlFilter,
+                rows,
+                revision: (this.manageUi.revision || 0) + 1
+            });
+        }
 
-            if (list.length === 0) {
-                $tbody.html('<tr><td colspan="4" class="empty-td text-center">当前暂无路网配置</td></tr>');
-                return;
+        async saveNetworkName(id, newName) {
+            const name = String(newName || '').trim();
+            if (!id || !name) return false;
+            try {
+                const formData = new URLSearchParams();
+                formData.append('networkId', id);
+                formData.append('networkName', name);
+                const res = await fetch(`${this.config.pgrbApiBase}/update-name`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                }).then(r => r.json());
+                if (res.code === 200) {
+                    alert('更新成功');
+                    this.fetchRoadNetworks(id);
+                    return true;
+                }
+            } catch (err) {
+                alert(`更新失败: ${err.message}`);
             }
+            return false;
+        }
 
-            list.forEach(net => {
-                const isProtected = net.id === 'shjd_road';
-                const delBtn = isProtected
-                    ? '<span class="protected-badge">系统保护</span>'
-                    : `<button type="button" class="pick-btn btn-del-net" data-del-net="${net.id}">删除</button>`;
-
-                $tbody.append(`
-                    <tr>
-                        <td class="net-id-cell">
-                            <div>${net.id}</div>
-                            ${net.buildTime ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">${net.buildTime}</div>` : ''}
-                        </td>
-                        <td><input type="text" class="coord-input edit-name-input" id="editName_${net.id}" value="${net.name || net.id}"></td>
-                        <td>${net.fileSizeFmt || '-'}</td>
-                        <td class="action-cell">
-                            <button type="button" class="pick-btn btn-sm-action" data-save-net="${net.id}">保存</button>
-                            <button type="button" class="pick-btn btn-sm-action" data-recompile-net="${net.id}">编译</button>
-                            ${delBtn}
-                        </td>
-                    </tr>
-                `);
-            });
-
-            $tbody.find('[data-save-net]').on('click', async (e) => {
-                const id = $(e.currentTarget).data('save-net');
-                const newName = $(`#editName_${id}`).val().trim();
-                if (!newName) return;
-                try {
-                    const formData = new URLSearchParams();
-                    formData.append('networkId', id);
-                    formData.append('networkName', newName);
-                    const res = await fetch(`${this.config.pgrbApiBase}/update-name`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body: formData
-                    }).then(r => r.json());
-                    if (res.code === 200) {
-                        alert('更新成功');
-                        this.fetchRoadNetworks(id);
-                    }
-                } catch (err) {
-                    alert(`更新失败: ${err.message}`);
+        async recompileNetwork(id) {
+            const net = (this.editableNetworks || []).find(n => n.id === id);
+            const name = net ? (net.name || id) : id;
+            if (!confirm(`确认要重新编译路网【${name}】并刷新服务器磁盘 .pgrb 文件吗？`)) return false;
+            try {
+                const lvl = net ? this.getNetworkLevel(net) : '';
+                const formData = new URLSearchParams();
+                formData.append('networkId', id);
+                if (lvl) formData.append('level', lvl);
+                const res = await fetch(`${this.config.pgrbApiBase}/recompile`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                }).then(r => r.json());
+                if (res.code === 200) {
+                    alert(`重新编译落盘成功！最新文件体积: ${res.data ? res.data.fileSizeFmt : '就绪'}`);
+                    await this.fetchRoadNetworks(id);
+                    this.renderManageTable();
+                    return true;
                 }
-            });
+                alert(`重新编译失败: ${res.msg}`);
+            } catch (err) {
+                alert(`重新编译异常: ${err.message}`);
+            }
+            return false;
+        }
 
-            $tbody.find('[data-recompile-net]').on('click', async (e) => {
-                const id = $(e.currentTarget).data('recompile-net');
-                const net = (this.editableNetworks || []).find(n => n.id === id);
-                const name = net ? (net.name || id) : id;
-                if (!confirm(`确认要重新编译路网【${name}】并刷新服务器磁盘 .pgrb 文件吗？`)) return;
-                const $btn = $(e.currentTarget);
-                const oldText = $btn.text();
-                $btn.prop('disabled', true).text('编译中...');
-                try {
-                    const lvl = net ? this.getNetworkLevel(net) : '';
-                    const formData = new URLSearchParams();
-                    formData.append('networkId', id);
-                    if (lvl) formData.append('level', lvl);
-                    const res = await fetch(`${this.config.pgrbApiBase}/recompile`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body: formData
-                    }).then(r => r.json());
-                    if (res.code === 200) {
-                        alert(`重新编译落盘成功！最新文件体积: ${res.data ? res.data.fileSizeFmt : '就绪'}`);
-                        await this.fetchRoadNetworks(id);
-                        this.renderManageTable();
-                    } else {
-                        alert(`重新编译失败: ${res.msg}`);
-                    }
-                } catch (err) {
-                    alert(`重新编译异常: ${err.message}`);
-                } finally {
-                    $btn.prop('disabled', false).text(oldText);
+        async deleteNetwork(id) {
+            if (!confirm(`确定删除路网 ${id} 吗？`)) return false;
+            try {
+                const formData = new URLSearchParams();
+                formData.append('networkId', id);
+                const res = await fetch(`${this.config.pgrbApiBase}/delete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: formData
+                }).then(r => r.json());
+                if (res.code === 200) {
+                    alert('删除成功');
+                    this.fetchRoadNetworks();
+                    return true;
                 }
-            });
-
-            $tbody.find('[data-del-net]').on('click', async (e) => {
-                const id = $(e.currentTarget).data('del-net');
-                if (!confirm(`确定删除路网 ${id} 吗？`)) return;
-                try {
-                    const formData = new URLSearchParams();
-                    formData.append('networkId', id);
-                    const res = await fetch(`${this.config.pgrbApiBase}/delete`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body: formData
-                    }).then(r => r.json());
-                    if (res.code === 200) {
-                        alert('删除成功');
-                        this.fetchRoadNetworks();
-                    }
-                } catch (err) {
-                    alert(`删除失败: ${err.message}`);
-                }
-            });
+            } catch (err) {
+                alert(`删除失败: ${err.message}`);
+            }
+            return false;
         }
 
         // ==========================================

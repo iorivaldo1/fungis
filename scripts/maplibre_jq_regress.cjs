@@ -4,7 +4,8 @@
  *       D 量算与照片 EXIF、E 路径规划面板（模式/选点/坐标/多点集合）、
  *       F 规划请求与结果卡（请求态/结果文案/单多路线/卡片选中）、
  *       G 导航抽屉与 A* 堆演进动画控制条（步骤卡/键盘/播放与步进/显隐）、
- *       H 路网级别胶囊与下拉 + 图层控制面板（过滤/空提示/选路网/展开收起/道路切片）
+ *       H 路网级别胶囊与下拉 + 图层控制面板（过滤/空提示/选路网/展开收起/道路切片）、
+ *       I 路网管理弹窗 + 底图控制条 + 路线面板开合与缩放文本（级别过滤/改名/保护项/显隐/主题）
  * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
@@ -659,6 +660,7 @@ async function main() {
 
     // D1 启动测距：按钮 active 派生 + 光标十字 + 提示文案
     await evalJs(client, `document.getElementById('btnMeasureDistance').click()`)
+    await waitFor(client, `document.querySelector('.maplibregl-canvas').style.cursor === 'crosshair'`)
     const d1 = await evalJs(client, `({
       dist: document.getElementById('btnMeasureDistance').classList.contains('active'),
       area: document.getElementById('btnMeasureArea').classList.contains('active'),
@@ -1354,6 +1356,161 @@ async function main() {
     })()`)
     record('H8', h8.display === 'none' && h8.roads === false && h8.checked === false
       && h8.visibility === 'none' && h8.level === 'county', JSON.stringify(h8))
+
+    // ============ I 组：路网管理弹窗 + 底图控制条 + 路线面板开合（刀 5 迁入 Vue）============
+    // 预置三条可编辑路网并拦截改名请求，避免回归依赖后端写接口
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      mgr.editableNetworks = [
+        { id: 'xzq_city_1_3d', name: '成都市城市路网', fileSizeFmt: '30.2 MB', buildTime: '2026-11-02 09:00' },
+        { id: 'xzq_county_1_3d', name: '成华区立体路网', fileSizeFmt: '12.3 MB', buildTime: '2026-11-01 10:00' },
+        { id: 'shjd_road', name: '成都市成华区沙河街道', fileSizeFmt: '8.1 MB', buildTime: '' }
+      ]
+      window.__savedNameReq = null
+      window.fetch = (url, opts) => {
+        const u = String(url)
+        if (u.indexOf('/update-name') > -1) {
+          window.__savedNameReq = String(opts && opts.body)
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200 }) })
+        }
+        if (u.indexOf('/pgrb/list') > -1) {
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: [
+            { networkId: 'xzq_city_1_3d', networkName: '成都市城市路网', level: 'city', fileSizeFmt: '30.2 MB' },
+            { networkId: 'xzq_county_1_3d', networkName: '成华区路网改名', level: 'county', fileSizeFmt: '12.3 MB' },
+            { networkId: 'shjd_road', networkName: '成都市成华区沙河街道', level: 'county', fileSizeFmt: '8.1 MB' }
+          ] }) })
+        }
+        return window.__origFetch(url, opts)
+      }
+      return true
+    })()`)
+
+    // I1 打开管理弹窗：默认区县过滤两条，表格行与级别胶囊来自快照
+    await evalJs(client, `document.getElementById('btnManageNetworks').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('manageModal')).display === 'block'`)
+    await sleep(250)
+    const shotManage = await shot(client, 'maplibre-manage-modal.png')
+    const i1 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('manageModal')).display,
+      level: window.PgrbRouteManager.manageUi.level,
+      active: (document.querySelector('.manage-level-radio .level-radio-item.active .radio-text') || {}).textContent,
+      rows: document.querySelectorAll('#manageTableBody tr').length,
+      firstId: (document.querySelector('#manageTableBody tr td.net-id-cell div') || {}).textContent,
+      inputs: document.querySelectorAll('#manageTableBody input.edit-name-input').length,
+      pills: document.querySelectorAll('.manage-level-radio .level-radio-item').length
+    })`)
+    record('I1', i1.display === 'block' && i1.level === 'county' && i1.active === '区县'
+      && i1.rows === 2 && i1.firstId === 'xzq_county_1_3d' && i1.inputs === 2 && i1.pills === 6,
+      JSON.stringify(i1) + ' shot=' + shotManage)
+
+    // I2 切到「全部」：三条全出，系统保护项不给删除按钮
+    await evalJs(client, `document.querySelector('.manage-level-radio input[value="all"]').click()`)
+    await waitFor(client, `document.querySelectorAll('#manageTableBody tr').length === 3`)
+    const i2 = await evalJs(client, `({
+      active: (document.querySelector('.manage-level-radio .level-radio-item.active .radio-text') || {}).textContent,
+      rows: document.querySelectorAll('#manageTableBody tr').length,
+      badges: document.querySelectorAll('#manageTableBody .protected-badge').length,
+      delBtns: document.querySelectorAll('#manageTableBody .btn-del-net').length
+    })`)
+    record('I2', i2.active === '全部' && i2.rows === 3 && i2.badges === 1 && i2.delBtns === 2,
+      JSON.stringify(i2))
+
+    // I3 改名保存：v-model 写入行副本，保存时把 id 与新名称写给管理器
+    await evalJs(client, `(() => {
+      const row = Array.from(document.querySelectorAll('#manageTableBody tr')).find(r => r.textContent.indexOf('xzq_county_1_3d') > -1)
+      const input = row.querySelector('input.edit-name-input')
+      input.value = '成华区路网改名'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(80)
+    await evalJs(client, `(() => {
+      const row = Array.from(document.querySelectorAll('#manageTableBody tr')).find(r => r.textContent.indexOf('xzq_county_1_3d') > -1)
+      row.querySelectorAll('.btn-sm-action')[0].click()
+      return true
+    })()`)
+    await waitFor(client, `!!window.__savedNameReq`)
+    const i3 = await evalJs(client, `({
+      body: decodeURIComponent(window.__savedNameReq || '')
+    })`)
+    record('I3', i3.body.indexOf('networkId=xzq_county_1_3d') > -1
+      && i3.body.indexOf('networkName=成华区路网改名') > -1, JSON.stringify(i3))
+
+    // I4 关闭管理弹窗：显隐只看快照 visible
+    await evalJs(client, `document.getElementById('btnCloseManageModalBtn').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('manageModal')).display === 'none'`)
+    const i4 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('manageModal')).display,
+      visible: window.PgrbRouteManager.manageUi.visible
+    })`)
+    record('I4', i4.display === 'none' && i4.visible === false, JSON.stringify(i4))
+
+    // I5 取消勾选矢量底图：状态位与白名单外图层显隐同步
+    await evalJs(client, `document.getElementById('chkShowBaseMap').click()`)
+    await waitFor(client, `window.WmtsRoadManager.baseMapVisible === false`)
+    const i5 = await evalJs(client, `(() => {
+      const map = window.WmtsRoadManager.map
+      const custom = new Set(['wmts-roads-layer', 'xzq-boundary-fill', 'xzq-boundary-outline',
+        'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
+        'route-dash-casing', 'route-dash-layer', 'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
+        'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
+        'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer', 'anim-edges-layer', 'anim-nodes-layer',
+        'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
+        'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'])
+      const targets = (map.getStyle().layers || []).filter(l => !custom.has(l.id) && l.type !== 'background')
+      const hidden = targets.filter(l => map.getLayoutProperty(l.id, 'visibility') === 'none').length
+      return {
+        checked: document.getElementById('chkShowBaseMap').checked,
+        visible: window.WmtsRoadManager.baseMapVisible,
+        targets: targets.length,
+        hidden: hidden
+      }
+    })()`)
+    record('I5', i5.checked === false && i5.visible === false && i5.targets > 0 && i5.hidden === i5.targets,
+      JSON.stringify(i5))
+    await evalJs(client, `document.getElementById('chkShowBaseMap').click()`)
+    await waitFor(client, `window.WmtsRoadManager.baseMapVisible === true`)
+
+    // I6 切主题：地图实例暂时摘掉避免重载样式，只验证状态位与激活态
+    await evalJs(client, `(() => { window.__wmtsMapRef = window.WmtsRoadManager.map; window.WmtsRoadManager.map = null; return true })()`)
+    await evalJs(client, `document.querySelector('.pbf-style-btn[data-theme="dark"]').click()`)
+    await sleep(80)
+    const i6 = await evalJs(client, `({
+      theme: window.WmtsRoadManager.currentPbfTheme,
+      active: (document.querySelector('.pbf-style-btn.active') || {}).getAttribute('data-theme'),
+      count: document.querySelectorAll('.pbf-style-btn').length
+    })`)
+    record('I6', i6.theme === 'dark' && i6.active === 'dark' && i6.count === 3, JSON.stringify(i6))
+    await evalJs(client, `document.querySelector('.pbf-style-btn[data-theme="standard"]').click()`)
+    await evalJs(client, `(() => { window.WmtsRoadManager.map = window.__wmtsMapRef; return true })()`)
+
+    // I7 路线面板开合：按钮 active 与面板 display 同源，关闭按钮只改页面状态
+    await evalJs(client, `document.getElementById('btnCloseRoutePanel').click()`)
+    await sleep(100)
+    await evalJs(client, `document.getElementById('btnToggleRoutePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('routePanel')).display === 'block'`)
+    const i7open = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('routePanel')).display,
+      active: document.getElementById('btnToggleRoutePanel').classList.contains('active')
+    })`)
+    await evalJs(client, `document.getElementById('btnCloseRoutePanel').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('routePanel')).display === 'none'`)
+    const i7closed = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('routePanel')).display,
+      active: document.getElementById('btnToggleRoutePanel').classList.contains('active')
+    })`)
+    record('I7', i7open.display === 'block' && i7open.active === true
+      && i7closed.display === 'none' && i7closed.active === false,
+      JSON.stringify({ open: i7open, closed: i7closed }))
+
+    // I8 缩放文本：页面自己订阅 zoom 事件，保留一位小数
+    await evalJs(client, `(() => { window.WmtsRoadManager.map.jumpTo({ zoom: 13 }); return true })()`)
+    await waitFor(client, `document.getElementById('zoomValue').textContent.trim() === '13.0'`)
+    const i8 = await evalJs(client, `({
+      text: document.getElementById('zoomValue').textContent.trim()
+    })`)
+    record('I8', i8.text === '13.0', JSON.stringify(i8))
+
     await evalJs(client, `window.fetch = window.__origFetch`)
 
     // 恢复原生 alert
