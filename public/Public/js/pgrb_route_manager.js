@@ -4,7 +4,7 @@
  * 架构规范：全异步非阻塞请求，纯净无 Emoji 科技风设计
  */
 
-(function (window, $) {
+(function (window) {
     'use strict';
 
     const DEFAULT_CONFIG = {
@@ -339,10 +339,43 @@
             this.isXzqLoadingMore = false;
             this.searchDebounceTimer = null;
 
+            // 行政区建网弹窗镜像：级别、列表、选中项与提示语由 Vue 渲染
+            this.xzqUi = {
+                visible: false,
+                levels: [],
+                level: this.currentXzqLevel,
+                levelLoading: false,
+                levelError: '',
+                keyword: '',
+                loading: false,
+                loadingMore: false,
+                tip: '',
+                fields: [],
+                rows: [],
+                total: 0,
+                hasMore: false,
+                emptyTip: '',
+                emptyTipError: false,
+                selected: null,
+                msg: { visible: false, color: '#38bdf8', text: '' },
+                submitting: false
+            };
+
             // 上传 SHP 状态
             this.uploadMode = 'folder'; // 'folder' | 'files'
             this.detectedShpFile = null;
             this.detectedMatchedFiles = [];
+
+            // 上传 SHP 弹窗镜像：模式、表单、汇总与进度文案由 Vue 渲染
+            this.uploadUi = {
+                visible: false,
+                mode: 'folder',
+                summary: { visible: false, color: '#38bdf8', text: '' },
+                msg: { visible: false, color: '#38bdf8', text: '' },
+                form: { id: '', name: '', encoding: 'GBK' },
+                submitting: false,
+                submitText: '上传并编译为 V3 路网'
+            };
 
             this.isInitialized = false;
         }
@@ -904,9 +937,7 @@
                 }
             });
 
-            // 行政区划与 SHP 上传弹窗仍由管理器内绑定，路网管理弹窗已迁 Vue
-            this.bindXzqModalEvents();
-            this.bindUploadModalEvents();
+            // 行政区建网、SHP 上传与管理弹窗均已迁到 Vue，弹窗内的输入与按钮不再在此绑定
         }
 
         bindMapEvents() {
@@ -1378,6 +1409,18 @@
                 }),
                 manage: Object.assign({}, this.manageUi, {
                     rows: this.manageUi.rows.map((row) => Object.assign({}, row))
+                }),
+                xzq: Object.assign({}, this.xzqUi, {
+                    levels: this.xzqUi.levels.map((lvl) => Object.assign({}, lvl)),
+                    fields: this.xzqUi.fields.slice(),
+                    rows: this.xzqUi.rows.map((row) => Object.assign({}, row, { cells: row.cells.slice() })),
+                    selected: this.xzqUi.selected ? Object.assign({}, this.xzqUi.selected) : null,
+                    msg: Object.assign({}, this.xzqUi.msg)
+                }),
+                upload: Object.assign({}, this.uploadUi, {
+                    form: Object.assign({}, this.uploadUi.form),
+                    summary: Object.assign({}, this.uploadUi.summary),
+                    msg: Object.assign({}, this.uploadUi.msg)
                 })
             };
         }
@@ -2413,41 +2456,65 @@
         }
 
         // ==========================================
-        // 行政区划相交新建路网业务逻辑
+        // 行政区划相交新建路网业务逻辑（状态推快照，DOM 由 Vue 渲染）
         // ==========================================
-        bindXzqModalEvents() {
-            const self = this;
-            $('#btnCloseXzqModal, #btnCloseXzqModalBtn').on('click', () => {
-                $('#xzqModal').hide();
-                self.restoreActiveBoundaryAfterModal();
-            });
-
-            $('#xzqSearchInput').on('input', () => {
-                if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
-                this.searchDebounceTimer = setTimeout(() => {
-                    self.loadXzqList(self.currentXzqLevel, false);
-                }, 250);
-            });
-
-            $('#xzqListWrapper').on('scroll', function () {
-                if (this.scrollTop + this.clientHeight >= this.scrollHeight - 35) {
-                    if (self.xzqHasMore && !self.isXzqLoadingMore && !self.xzqListLoading) {
-                        self.xzqPage++;
-                        self.loadXzqList(self.currentXzqLevel, true);
-                    }
-                }
-            });
-
-            $('#btnSubmitXzqBuild').on('click', () => this.submitXzqBuild());
+        setXzq(patch) {
+            Object.assign(this.xzqUi, patch);
+            this._emitUi();
         }
 
         openXzqModal() {
-            $('#xzqModal').show();
-            $('#xzqMsg').hide();
-            $('#selectedSummaryBar').hide();
             this.selectedXzqItem = null;
-            $('#xzqSearchInput').val('');
+            this.setXzq({
+                visible: true,
+                levels: this.xzqLevels.map((lvl) => Object.assign({}, lvl)),
+                level: this.currentXzqLevel,
+                levelLoading: false,
+                levelError: '',
+                keyword: '',
+                loading: false,
+                loadingMore: false,
+                tip: '',
+                fields: [],
+                rows: [],
+                total: 0,
+                hasMore: false,
+                emptyTip: '',
+                emptyTipError: false,
+                selected: null,
+                msg: { visible: false, color: '#38bdf8', text: '' },
+                submitting: false
+            });
             this.initXzqLevels();
+        }
+
+        closeXzqModal() {
+            if (!this.xzqUi.visible) return;
+            this.setXzq({ visible: false });
+            this.restoreActiveBoundaryAfterModal();
+        }
+
+        setXzqKeyword(keyword) {
+            this.setXzq({ keyword: keyword || '' });
+            if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+            this.searchDebounceTimer = setTimeout(() => {
+                this.searchDebounceTimer = null;
+                this.loadXzqList(this.currentXzqLevel, false);
+            }, 250);
+        }
+
+        selectXzqLevel(level) {
+            if (!level || level === this.currentXzqLevel) return;
+            this.currentXzqLevel = level;
+            this.setXzq({ level });
+            this.loadXzqList(level, false);
+        }
+
+        // 列表滚动到底部时触发，分页与并发守卫仍在管理器
+        loadMoreXzq() {
+            if (!this.xzqHasMore || this.xzqListLoading || this.isXzqLoadingMore) return;
+            this.xzqPage++;
+            this.loadXzqList(this.currentXzqLevel, true);
         }
 
         restoreActiveBoundaryAfterModal() {
@@ -2459,36 +2526,25 @@
         }
 
         async initXzqLevels() {
-            const $container = $('#xzqLevelBtnContainer');
-            $container.html('<div class="loading-state">正在检索数据库行政层级...</div>');
+            this.setXzq({ levelLoading: true, levelError: '', levels: [] });
             try {
                 const res = await fetch(`${this.config.xzqApiBase}/levels`).then(r => r.json());
                 if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
                     this.xzqLevels = res.data;
                     this.currentXzqLevel = res.data[0].key;
-                    this.renderXzqLevelButtons();
+                    this.setXzq({
+                        levels: res.data.map((lvl) => ({ key: lvl.key, name: lvl.name })),
+                        level: this.currentXzqLevel,
+                        levelLoading: false
+                    });
                     this.loadXzqList(this.currentXzqLevel, false);
                 } else {
-                    $container.html('<div style="font-size:12px; color:#ef4444;">未获取到级别配置</div>');
+                    this.setXzq({ levelLoading: false, levelError: '未获取到级别配置' });
                 }
             } catch (err) {
                 console.error('[PgrbRouteManager] 获取行政层级异常:', err);
-                $container.html('<div style="font-size:12px; color:#ef4444;">请求级别失败</div>');
+                this.setXzq({ levelLoading: false, levelError: '请求级别失败' });
             }
-        }
-
-        renderXzqLevelButtons() {
-            const $container = $('#xzqLevelBtnContainer');
-            $container.empty();
-            this.xzqLevels.forEach(lvl => {
-                const $btn = $(`<button type="button" class="pick-btn xzq-lvl-btn ${this.currentXzqLevel === lvl.key ? 'active' : ''}">${lvl.name}</button>`);
-                $btn.on('click', () => {
-                    this.currentXzqLevel = lvl.key;
-                    this.renderXzqLevelButtons();
-                    this.loadXzqList(this.currentXzqLevel, false);
-                });
-                $container.append($btn);
-            });
         }
 
         getExistingXzqIdSet(level) {
@@ -2534,34 +2590,33 @@
         }
 
         async loadXzqList(level, isAppend = false) {
-            const $wrapper = $('#xzqListWrapper');
             if (!isAppend) {
                 this.xzqPage = 1;
                 this.xzqList = [];
                 this.selectedXzqItem = null;
-                $('#selectedSummaryBar').hide();
                 this.xzqListLoading = true;
-                $wrapper.html('<div class="loading-state">正在加载行政区划列表中...</div>');
+                this.setXzq({
+                    loading: true,
+                    loadingMore: false,
+                    emptyTip: '',
+                    emptyTipError: false,
+                    rows: [],
+                    selected: null,
+                    hasMore: false,
+                    msg: { visible: false, color: '#38bdf8', text: '' }
+                });
             } else {
                 this.isXzqLoadingMore = true;
+                this.setXzq({ loadingMore: true });
             }
 
-            const existingFilterTip = document.getElementById('existingFilterTip');
             const existingIdSet = this.getExistingXzqIdSet(level);
             const existingNameSet = this.getExistingXzqNameSet(level);
             const existingCount = Array.isArray(this.networksList) ? this.networksList.filter(n => this.getNetworkLevel(n) === level).length : 0;
-
-            if (existingFilterTip) {
-                if (existingCount > 0) {
-                    existingFilterTip.style.display = 'flex';
-                    existingFilterTip.textContent = `已自动过滤当前级别已在数据库中建图的 ${existingCount} 个行政区，防止重复建图`;
-                } else {
-                    existingFilterTip.style.display = 'none';
-                }
-            }
+            this.setXzq({ tip: existingCount > 0 ? `已自动过滤当前级别已在数据库中建图的 ${existingCount} 个行政区，防止重复建图` : '' });
 
             try {
-                const kw = encodeURIComponent($('#xzqSearchInput').val().trim());
+                const kw = encodeURIComponent((this.xzqUi.keyword || '').trim());
                 const url = `${this.config.xzqApiBase}/list?level=${level}&page=${this.xzqPage}&pageSize=${this.xzqPageSize}&keyword=${kw}`;
                 const res = await fetch(url).then(r => r.json());
                 if (res.code === 200 && res.data) {
@@ -2588,75 +2643,53 @@
                     }
                     this.xzqHasMore = this.xzqList.length < this.xzqTotal;
                     this.renderXzqTable();
-                } else {
-                    if (!isAppend) {
-                        this.xzqFields = ['名称', 'ID'];
-                        this.xzqList = [];
-                        this.xzqTotal = 0;
-                        this.xzqHasMore = false;
-                        $wrapper.html('<div class="empty-state">未检索到匹配的行政区划要素（可能已全部建图）</div>');
-                    }
+                } else if (!isAppend) {
+                    this.xzqFields = ['名称', 'ID'];
+                    this.xzqList = [];
+                    this.xzqTotal = 0;
+                    this.xzqHasMore = false;
+                    this.renderXzqTable('未检索到匹配的行政区划要素（可能已全部建图）');
                 }
             } catch (err) {
                 console.error('[PgrbRouteManager] 获取行政区划列表异常:', err);
                 if (!isAppend) {
-                    $wrapper.html(`<div class="empty-state" style="color: #ef4444;">请求异常: ${err.message}</div>`);
+                    this.setXzq({ emptyTip: `请求异常: ${err.message}`, emptyTipError: true });
                 }
             } finally {
                 this.xzqListLoading = false;
                 this.isXzqLoadingMore = false;
+                this.setXzq({ loading: false, loadingMore: false });
             }
         }
 
-        renderXzqTable() {
-            const $wrapper = $('#xzqListWrapper');
-            if (this.xzqList.length === 0) {
-                $wrapper.html('<div class="empty-state">未检索到匹配的行政区划要素</div>');
-                return;
-            }
-
-            $wrapper.empty();
-            const $table = $('<table class="xzq-table"></table>');
-            const $thead = $('<thead><tr></tr></thead>');
-            this.xzqFields.forEach(f => {
-                $thead.find('tr').append(`<th>${f}</th>`);
-            });
-            $table.append($thead);
-
-            const $tbody = $('<tbody></tbody>');
-            this.xzqList.forEach(item => {
-                const $tr = $('<tr></tr>');
-                if (this.selectedXzqItem && this.selectedXzqItem.id === item.id) {
-                    $tr.addClass('selected');
-                }
-
-                this.xzqFields.forEach(f => {
+        // 表格与滚动提示都由快照驱动，行内只保留纯文本单元格
+        renderXzqTable(emptyTip = '未检索到匹配的行政区划要素') {
+            const fields = this.xzqFields || [];
+            const rows = this.xzqList.map((item) => ({
+                id: String(item.id),
+                cells: fields.map((f) => {
                     const text = (item.fields && item.fields[f]) || item[f] || item.name || item.id || '-';
-                    $tr.append(`<td>${text}</td>`);
-                });
-
-                $tr.on('click', () => this.onSelectXzqItem(item, $tbody, $tr));
-                $tbody.append($tr);
+                    return String(text);
+                })
+            }));
+            this.setXzq({
+                fields: fields.slice(),
+                rows,
+                total: this.xzqTotal,
+                hasMore: this.xzqHasMore,
+                emptyTip: rows.length === 0 ? emptyTip : '',
+                emptyTipError: false
             });
-            $table.append($tbody);
-            $wrapper.append($table);
-
-            if (this.isXzqLoadingMore) {
-                $wrapper.append('<div class="scroll-more-hint">正在加载下 100 条...</div>');
-            } else if (this.xzqHasMore) {
-                $wrapper.append(`<div class="scroll-more-hint">已展示 ${this.xzqList.length} / ${this.xzqTotal} 条，向下滚动自动加载下 100 条...</div>`);
-            } else {
-                $wrapper.append(`<div class="scroll-more-hint end-hint">已加载全部 ${this.xzqList.length} 条要素</div>`);
-            }
         }
 
-        async onSelectXzqItem(item, $tbody, $currentTr) {
-            this.selectedXzqItem = item;
-            $tbody.find('tr').removeClass('selected');
-            $currentTr.addClass('selected');
+        selectXzqItem(id) {
+            const item = (this.xzqList || []).find((it) => String(it.id) === String(id));
+            if (item) this.onSelectXzqItem(item);
+        }
 
-            $('#selectedSummaryBar').css('display', 'flex');
-            $('#summaryValue').text(this.getXzqItemFullName(item));
+        async onSelectXzqItem(item) {
+            this.selectedXzqItem = item;
+            this.setXzq({ selected: { id: String(item.id), label: this.getXzqItemFullName(item) } });
 
             this.clearXzqBoundaryData();
 
@@ -2700,15 +2733,16 @@
                 alert('请先在列表中点击选中具体的要素！');
                 return;
             }
+            if (this.xzqUi.submitting) return;
 
             const netId = `xzq_${this.currentXzqLevel}_${this.selectedXzqItem.id}_3d`;
             const fullName = this.getXzqItemFullName(this.selectedXzqItem) || this.selectedXzqItem.name || this.selectedXzqItem.id;
             const netName = fullName;
 
-            const $msg = $('#xzqMsg');
-            const $btn = $('#btnSubmitXzqBuild');
-            $msg.show().css('color', '#38bdf8').text(`正在基于【${netName}】提取 OSM 路网要素并构建 3D 立体分层拓扑（Layer-Aware Noding），请稍候...`);
-            $btn.prop('disabled', true).text('构建中...');
+            this.setXzq({
+                submitting: true,
+                msg: { visible: true, color: '#38bdf8', text: `正在基于【${netName}】提取 OSM 路网要素并构建 3D 立体分层拓扑（Layer-Aware Noding），请稍候...` }
+            });
 
             const formData = new URLSearchParams();
             formData.append('level', this.currentXzqLevel);
@@ -2723,82 +2757,67 @@
                     body: formData
                 }).then(r => r.json());
 
-                $btn.prop('disabled', false).text('开始相交构建路网');
+                this.setXzq({ submitting: false });
 
                 if (res.code === 200) {
-                    $msg.css('color', '#10b981').text(res.data ? res.data.msg : '路网相交构建成功！');
+                    this.setXzq({ msg: { visible: true, color: '#10b981', text: res.data ? res.data.msg : '路网相交构建成功！' } });
                     setTimeout(() => {
-                        $('#xzqModal').hide();
+                        this.setXzq({ visible: false });
                         this.setLevel(this.currentXzqLevel);
                         this.fetchRoadNetworks(netId);
                     }, 1500);
                 } else {
-                    $msg.css('color', '#ef4444').text(res.msg || '构建失败');
+                    this.setXzq({ msg: { visible: true, color: '#ef4444', text: res.msg || '构建失败' } });
                 }
             } catch (err) {
-                $btn.prop('disabled', false).text('开始相交构建路网');
-                $msg.css('color', '#ef4444').text(`请求异常: ${err.message}`);
+                this.setXzq({ submitting: false, msg: { visible: true, color: '#ef4444', text: `请求异常: ${err.message}` } });
                 console.error('[PgrbRouteManager] 相交建图异常:', err);
             }
         }
 
         // ==========================================
-        // 上传 SHP 并编译为 V3 PGRB 路网业务逻辑
+        // 上传 SHP 并编译为 V3 PGRB 路网业务逻辑（状态推快照）
         // ==========================================
-        bindUploadModalEvents() {
-            const self = this;
-            $('#btnCloseUploadModal, #btnCloseUploadModalBtn').on('click', () => $('#uploadModal').hide());
-
-            $('#btnModeFolder').on('click', () => this.switchUploadMode('folder'));
-            $('#btnModeFiles').on('click', () => this.switchUploadMode('files'));
-
-            $('#shpFolderInput').on('change', function () {
-                self.handleShpFilesChange(this.files, 'folder');
-            });
-            $('#shpFilesInput').on('change', function () {
-                self.handleShpFilesChange(this.files, 'files');
-            });
-
-            $('#btnSubmitUpload').on('click', () => this.submitUploadShp());
+        setUpload(patch) {
+            Object.assign(this.uploadUi, patch);
+            this._emitUi();
         }
 
         openUploadModal(mode = 'folder') {
-            $('#uploadModal').show();
-            this.switchUploadMode(mode);
-            this.resetUploadForm();
-        }
-
-        resetUploadForm() {
             this.detectedShpFile = null;
             this.detectedMatchedFiles = [];
-            $('#shpFolderInput').val('');
-            $('#shpFilesInput').val('');
-            $('#netIdInput').val('');
-            $('#netNameInput').val('');
-            $('#netEncodingInput').val('GBK');
-            $('#shpFilesSummary').hide().empty();
-            $('#uploadMsg').hide().empty();
-            $('#btnSubmitUpload').prop('disabled', false).text('上传并编译为 V3 路网');
+            this.uploadMode = mode === 'files' ? 'files' : 'folder';
+            this.setUpload({
+                visible: true,
+                mode: this.uploadMode,
+                summary: { visible: false, color: '#38bdf8', text: '' },
+                msg: { visible: false, color: '#38bdf8', text: '' },
+                form: { id: '', name: '', encoding: 'GBK' },
+                submitting: false,
+                submitText: '上传并编译为 V3 路网'
+            });
+        }
+
+        closeUploadModal() {
+            if (!this.uploadUi.visible) return;
+            this.setUpload({ visible: false });
         }
 
         switchUploadMode(mode) {
+            if (!mode || mode === this.uploadMode) return;
             this.uploadMode = mode;
             this.detectedShpFile = null;
             this.detectedMatchedFiles = [];
-            $('#shpFilesSummary').hide();
-            $('#uploadMsg').hide();
+            this.setUpload({
+                mode,
+                summary: { visible: false, color: '#38bdf8', text: '' },
+                msg: { visible: false, color: '#38bdf8', text: '' }
+            });
+        }
 
-            if (mode === 'folder') {
-                $('#btnModeFolder').addClass('active');
-                $('#btnModeFiles').removeClass('active');
-                $('#groupUploadFolder').show();
-                $('#groupUploadFiles').hide();
-            } else {
-                $('#btnModeFiles').addClass('active');
-                $('#btnModeFolder').removeClass('active');
-                $('#groupUploadFiles').show();
-                $('#groupUploadFolder').hide();
-            }
+        // 输入框只渲染快照，写入一律走这里，避免 DOM 与状态双写
+        setUploadForm(patch) {
+            this.setUpload({ form: Object.assign({}, this.uploadUi.form, patch) });
         }
 
         handleShpFilesChange(fileList, mode) {
@@ -2811,25 +2830,26 @@
 
             this.detectedShpFile = this.detectedMatchedFiles.find(f => f.name.toLowerCase().endsWith('.shp'));
 
-            const $summary = $('#shpFilesSummary');
             if (!this.detectedShpFile) {
-                $summary.show().css('color', '#ef4444').text(mode === 'folder'
-                    ? '所选目录中未检索到 .shp 矢量文件，请确保所选文件夹包含有效的 Shapefile 数据！'
-                    : '未包含 .shp 主图层文件，请确保多选的文件中含有 .shp 几何主文件！');
+                this.setUpload({
+                    summary: {
+                        visible: true,
+                        color: '#ef4444',
+                        text: mode === 'folder'
+                            ? '所选目录中未检索到 .shp 矢量文件，请确保所选文件夹包含有效的 Shapefile 数据！'
+                            : '未包含 .shp 主图层文件，请确保多选的文件中含有 .shp 几何主文件！'
+                    }
+                });
                 return;
             }
 
             const rawBaseName = this.detectedShpFile.name.replace(/\.shp$/i, '');
             const cleanId = 'shp_' + rawBaseName.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
 
-            const currentId = $('#netIdInput').val();
-            if (!currentId || currentId.startsWith('shp_')) {
-                $('#netIdInput').val(cleanId);
-            }
-            const currentName = $('#netNameInput').val();
-            if (!currentName || currentName.endsWith('(SHP)')) {
-                $('#netNameInput').val(`${rawBaseName} (SHP)`);
-            }
+            // 自动填充只发生在「空值或上次自动生成的值」上，不覆盖用户手写
+            const form = Object.assign({}, this.uploadUi.form);
+            if (!form.id || form.id.startsWith('shp_')) form.id = cleanId;
+            if (!form.name || form.name.endsWith('(SHP)')) form.name = `${rawBaseName} (SHP)`;
 
             const foundExts = new Set(this.detectedMatchedFiles.map(f => {
                 const n = f.name.toLowerCase();
@@ -2839,18 +2859,23 @@
             const requiredCore = ['.shp', '.dbf', '.shx', '.prj'];
             const missingCore = requiredCore.filter(ext => !foundExts.has(ext));
 
-            $summary.show();
+            let summary;
             if (mode === 'files' && missingCore.length > 0) {
-                $summary.css('color', '#f59e0b').text(`核心文件未齐备：已选择 [ ${Array.from(foundExts).join(', ')} ]，缺少必备文件 [ ${missingCore.join(', ')} ]，请多选至少包含这 4 个基本文件！`);
-                return;
-            }
-
-            $summary.css('color', '#10b981');
-            if (missingCore.length === 0) {
-                $summary.text(`4个核心要素文件已齐备: ${this.detectedShpFile.name} (含 ${Array.from(foundExts).join(', ')}，共 ${this.detectedMatchedFiles.length} 个文件)`);
+                summary = {
+                    visible: true,
+                    color: '#f59e0b',
+                    text: `核心文件未齐备：已选择 [ ${Array.from(foundExts).join(', ')} ]，缺少必备文件 [ ${missingCore.join(', ')} ]，请多选至少包含这 4 个基本文件！`
+                };
             } else {
-                $summary.text(`检测到主矢量文件: ${this.detectedShpFile.name} (含配套格式: ${Array.from(foundExts).join(', ')}，共 ${this.detectedMatchedFiles.length} 个相关文件)`);
+                summary = {
+                    visible: true,
+                    color: '#10b981',
+                    text: missingCore.length === 0
+                        ? `4个核心要素文件已齐备: ${this.detectedShpFile.name} (含 ${Array.from(foundExts).join(', ')}，共 ${this.detectedMatchedFiles.length} 个文件)`
+                        : `检测到主矢量文件: ${this.detectedShpFile.name} (含配套格式: ${Array.from(foundExts).join(', ')}，共 ${this.detectedMatchedFiles.length} 个相关文件)`
+                };
             }
+            this.setUpload({ form, summary });
         }
 
         async submitUploadShp() {
@@ -2860,6 +2885,7 @@
                     : '请先多选包含 .shp、.dbf、.shx、.prj 核心文件的文件列表！');
                 return;
             }
+            if (this.uploadUi.submitting) return;
 
             if (this.uploadMode === 'files') {
                 const foundExts = new Set(this.detectedMatchedFiles.map(f => f.name.toLowerCase().substring(f.name.lastIndexOf('.'))));
@@ -2871,9 +2897,10 @@
                 }
             }
 
-            const netId = $('#netIdInput').val().trim();
-            const netName = $('#netNameInput').val().trim() || netId;
-            const encoding = $('#netEncodingInput').val() || 'GBK';
+            const form = this.uploadUi.form || {};
+            const netId = String(form.id || '').trim();
+            const netName = String(form.name || '').trim() || netId;
+            const encoding = form.encoding || 'GBK';
 
             if (!netId) {
                 alert('请输入路网唯一标识 Code！');
@@ -2884,10 +2911,11 @@
                 return;
             }
 
-            const $btn = $('#btnSubmitUpload');
-            const $msg = $('#uploadMsg');
-            $btn.prop('disabled', true).text('上传中...');
-            $msg.show().css('color', '#38bdf8').text('[步骤 1/2] 正在上传 Shapefile 并在 PostGIS 中生成拓扑节点...');
+            this.setUpload({
+                submitting: true,
+                submitText: '上传中...',
+                msg: { visible: true, color: '#38bdf8', text: '[步骤 1/2] 正在上传 Shapefile 并在 PostGIS 中生成拓扑节点...' }
+            });
 
             try {
                 // 1. 上传 SHP 文件夹 / 多文件至 PostGIS
@@ -2909,8 +2937,10 @@
                 }
 
                 // 2. 编译落盘为 V3 .pgrb 二进制文件与凹包外包边界
-                $btn.text('编译 V3...');
-                $msg.text('[步骤 2/2] PostGIS 拓扑构建成功，正在编译落盘为 V3 二进制路网与凹包边界...');
+                this.setUpload({
+                    submitText: '编译 V3...',
+                    msg: { visible: true, color: '#38bdf8', text: '[步骤 2/2] PostGIS 拓扑构建成功，正在编译落盘为 V3 二进制路网与凹包边界...' }
+                });
                 const compileParams = new URLSearchParams();
                 compileParams.append('networkId', netId);
                 compileParams.append('level', 'shp');
@@ -2926,17 +2956,20 @@
                 }
 
                 const sizeFmt = compileRes.data && compileRes.data.fileSizeFmt ? compileRes.data.fileSizeFmt : '就绪';
-                $msg.css('color', '#10b981').text(`路网创建并落盘成功！最新文件体积: ${sizeFmt}`);
+                this.setUpload({ msg: { visible: true, color: '#10b981', text: `路网创建并落盘成功！最新文件体积: ${sizeFmt}` } });
 
                 setTimeout(() => {
-                    $('#uploadModal').hide();
+                    this.setUpload({ visible: false });
                     this.setLevel('shp');
                     this.fetchRoadNetworks(netId);
                 }, 1200);
             } catch (err) {
                 console.error('[PgrbRouteManager] SHP 上传或构建异常:', err);
-                $btn.prop('disabled', false).text('上传并编译为 V3 路网');
-                $msg.css('color', '#ef4444').text(`错误: ${err.message}`);
+                this.setUpload({
+                    submitting: false,
+                    submitText: '上传并编译为 V3 路网',
+                    msg: { visible: true, color: '#ef4444', text: `错误: ${err.message}` }
+                });
             }
         }
     }
@@ -2944,4 +2977,4 @@
     window.WmtsRoadManager = new WmtsRoadManager();
     window.PgrbRouteManager = new PgrbRouteManager();
 
-})(window, jQuery);
+})(window);

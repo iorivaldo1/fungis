@@ -6,6 +6,7 @@
  *       G 导航抽屉与 A* 堆演进动画控制条（步骤卡/键盘/播放与步进/显隐）、
  *       H 路网级别胶囊与下拉 + 图层控制面板（过滤/空提示/选路网/展开收起/道路切片）、
  *       I 路网管理弹窗 + 底图控制条 + 路线面板开合与缩放文本（级别过滤/改名/保护项/显隐/主题）
+ *       J 行政区建网弹窗 + SHP 上传弹窗（级别/搜索防抖/选中汇总/相交建网/模式切换/文件识别/两段式提交）
  * 运行：先启动 dev server（默认 http://localhost:3010/maplibre-gl），再执行 node scripts/maplibre_jq_regress.cjs
  */
 const fs = require('node:fs')
@@ -1510,6 +1511,229 @@ async function main() {
       text: document.getElementById('zoomValue').textContent.trim()
     })`)
     record('I8', i8.text === '13.0', JSON.stringify(i8))
+
+    // ============ J 组：行政区建网弹窗 + SHP 上传弹窗（刀 6 迁入 Vue，jQuery 已摘除）============
+    // 拦截行政区 / 建网 / 上传接口，回归不依赖后端；范围请求保持冻结
+    await evalJs(client, `(() => {
+      const mgr = window.PgrbRouteManager
+      window.__origLoadRangeJ = mgr.loadRoadNetworkRange
+      mgr.loadRoadNetworkRange = () => Promise.resolve()
+      window.__jq = { listUrl: '', buildReq: '', uploadReq: null, compileReq: '', listCount: 0 }
+      window.fetch = (url, opts) => {
+        const u = String(url)
+        if (u.indexOf('/xzq/levels') > -1) {
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: [
+            { key: 'county', name: '区县' },
+            { key: 'town', name: '乡镇' },
+            { key: 'village', name: '村社区' }
+          ] }) })
+        }
+        if (u.indexOf('/xzq/list') > -1) {
+          window.__jq.listUrl = u
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: {
+            fields: ['区县名', '乡镇名'],
+            total: 3,
+            list: [
+              { id: '510108001', name: '成华区猛追湾街道', fields: { '区县名': '成华区', '乡镇名': '猛追湾街道' } },
+              { id: '510108002', name: '成华区建设路街道', fields: { '区县名': '成华区', '乡镇名': '建设路街道' } },
+              { id: '510108003', name: '成华区双桥子街道', fields: { '区县名': '成华区', '乡镇名': '双桥子街道' } }
+            ]
+          } }) })
+        }
+        if (u.indexOf('/xzq/detail') > -1) {
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: {} }) })
+        }
+        if (u.indexOf('/build-and-save') > -1) {
+          window.__jq.buildReq = decodeURIComponent(String(opts && opts.body))
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: { msg: '路网相交构建成功！' } }) })
+        }
+        if (u.indexOf('/upload-shp-folder') > -1) {
+          const body = opts && opts.body
+          window.__jq.uploadReq = {
+            networkId: body.get('networkId'),
+            networkName: body.get('networkName'),
+            encoding: body.get('encoding'),
+            files: body.getAll('files').length
+          }
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: {} }) })
+        }
+        if (u.indexOf('/pgrb/recompile') > -1) {
+          window.__jq.compileReq = decodeURIComponent(String(opts && opts.body))
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: { fileSizeFmt: '3.2 MB' } }) })
+        }
+        if (u.indexOf('/pgrb/list') > -1) {
+          window.__jq.listCount++
+          return Promise.resolve({ json: () => Promise.resolve({ code: 200, data: [
+            { networkId: 'xzq_county_1_3d', networkName: '成华区立体路网', level: 'county', fileSizeFmt: '12.3 MB' },
+            { networkId: 'xzq_county_510108001_3d', networkName: '成华区猛追湾街道', level: 'county', fileSizeFmt: '5.1 MB' },
+            { networkId: 'shp_a_3d', networkName: 'a (SHP)', level: 'shp', fileSizeFmt: '3.2 MB' }
+          ] }) })
+        }
+        return window.__origFetch(url, opts)
+      }
+      return true
+    })()`)
+
+    // J1 打开行政区建网弹窗：级别胶囊 / 表格行列 / 已建图过滤提示全部来自快照
+    await evalJs(client, `document.getElementById('btnOpenXzqFromManage').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('xzqModal')).display === 'flex'
+      && document.querySelectorAll('#xzqListWrapper tbody tr').length === 3`)
+    await sleep(200)
+    const shotXzq = await shot(client, 'maplibre-xzq-modal.png')
+    const j1 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('xzqModal')).display,
+      level: window.PgrbRouteManager.xzqUi.level,
+      pills: Array.from(document.querySelectorAll('#xzqLevelBtnContainer .xzq-lvl-btn')).map(b => b.textContent.trim()),
+      active: ((document.querySelector('#xzqLevelBtnContainer .xzq-lvl-btn.active') || {}).textContent || ''),
+      rows: document.querySelectorAll('#xzqListWrapper tbody tr').length,
+      headers: document.querySelectorAll('#xzqListWrapper thead th').length,
+      summary: !!document.getElementById('selectedSummaryBar'),
+      tip: ((document.getElementById('existingFilterTip') || {}).textContent || '')
+    })`)
+    record('J1', j1.display === 'flex' && j1.level === 'county' && j1.pills.length === 3
+      && j1.active.trim() === '区县' && j1.rows === 3 && j1.headers === 2 && j1.summary === false
+      && j1.tip.indexOf('个行政区') > -1, JSON.stringify(j1) + ' shot=' + shotXzq)
+
+    // J2 点选第二行：选中态、汇总条文案与管理器 selectedXzqItem 三处同步
+    await evalJs(client, `document.querySelectorAll('#xzqListWrapper tbody tr')[1].click()`)
+    await waitFor(client, `!!document.getElementById('selectedSummaryBar')`)
+    const j2 = await evalJs(client, `({
+      selected: document.querySelectorAll('#xzqListWrapper tbody tr.selected').length,
+      label: document.getElementById('summaryValue').textContent.trim(),
+      itemId: window.PgrbRouteManager.selectedXzqItem && window.PgrbRouteManager.selectedXzqItem.id,
+      mirror: window.PgrbRouteManager.xzqUi.selected && window.PgrbRouteManager.xzqUi.selected.id
+    })`)
+    record('J2', j2.selected === 1 && j2.label === '成华区建设路街道' && j2.itemId === '510108002'
+      && j2.mirror === '510108002', JSON.stringify(j2))
+
+    // J3 搜索框输入：250ms 防抖后带 keyword 重新请求，选中被清空
+    await evalJs(client, `(() => {
+      const input = document.getElementById('xzqSearchInput')
+      input.value = '龙泉'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    })()`)
+    await waitFor(client, `window.__jq.listUrl.indexOf('keyword=%E9%BE%99%E6%B3%89') > -1`)
+    const j3 = await evalJs(client, `({
+      keyword: window.PgrbRouteManager.xzqUi.keyword,
+      input: document.getElementById('xzqSearchInput').value,
+      encoded: window.__jq.listUrl.indexOf('keyword=%E9%BE%99%E6%B3%89') > -1,
+      summary: !!document.getElementById('selectedSummaryBar')
+    })`)
+    record('J3', j3.keyword === '龙泉' && j3.input === '龙泉' && j3.encoded === true && j3.summary === false,
+      JSON.stringify(j3))
+
+    // J4 切换「乡镇」级别：状态位、激活态与新请求的 level 参数一致
+    await evalJs(client, `Array.from(document.querySelectorAll('#xzqLevelBtnContainer .xzq-lvl-btn')).find(b => b.textContent.trim() === '乡镇').click()`)
+    await waitFor(client, `window.PgrbRouteManager.xzqUi.level === 'town'
+      && window.__jq.listUrl.indexOf('level=town') > -1
+      && document.querySelectorAll('#xzqListWrapper tbody tr').length === 3`)
+    const j4 = await evalJs(client, `({
+      level: window.PgrbRouteManager.xzqUi.level,
+      active: ((document.querySelector('#xzqLevelBtnContainer .xzq-lvl-btn.active') || {}).textContent || ''),
+      rows: document.querySelectorAll('#xzqListWrapper tbody tr').length,
+      summary: !!document.getElementById('selectedSummaryBar')
+    })`)
+    record('J4', j4.level === 'town' && j4.active.trim() === '乡镇' && j4.rows === 3 && j4.summary === false,
+      JSON.stringify(j4))
+
+    // J5 选中后提交相交建网：请求体带 featureId/networkId，绿字提示后 1.5s 自动关闭
+    await evalJs(client, `document.querySelectorAll('#xzqListWrapper tbody tr')[0].click()`)
+    await waitFor(client, `!!document.getElementById('selectedSummaryBar')`)
+    await evalJs(client, `document.getElementById('btnSubmitXzqBuild').click()`)
+    await waitFor(client, `!!window.__jq.buildReq && !!document.getElementById('xzqMsg')
+      && document.getElementById('xzqMsg').textContent.indexOf('相交构建成功') > -1`)
+    const j5 = await evalJs(client, `({
+      req: window.__jq.buildReq,
+      msg: (document.getElementById('xzqMsg') || {}).textContent || '',
+      color: document.getElementById('xzqMsg').style.color,
+      disabled: document.getElementById('btnSubmitXzqBuild').disabled
+    })`)
+    record('J5', j5.req.indexOf('featureId=510108001') > -1
+      && j5.req.indexOf('networkId=xzq_town_510108001_3d') > -1
+      && j5.req.indexOf('networkName=成华区猛追湾街道') > -1
+      && j5.msg.indexOf('相交构建成功') > -1 && j5.color.indexOf('16, 185, 129') > -1
+      && j5.disabled === false, JSON.stringify(j5))
+    await waitFor(client, `getComputedStyle(document.getElementById('xzqModal')).display === 'none'`, 4000)
+
+    // J6 打开上传弹窗（文件夹模式）：模式按钮激活态与两个分组显隐同源
+    await evalJs(client, `document.getElementById('btnOpenUploadFolder').click()`)
+    await waitFor(client, `getComputedStyle(document.getElementById('uploadModal')).display === 'flex'`)
+    await sleep(150)
+    const j6 = await evalJs(client, `({
+      display: getComputedStyle(document.getElementById('uploadModal')).display,
+      mode: window.PgrbRouteManager.uploadUi.mode,
+      folderActive: document.getElementById('btnModeFolder').classList.contains('active'),
+      filesActive: document.getElementById('btnModeFiles').classList.contains('active'),
+      folderGroup: getComputedStyle(document.getElementById('groupUploadFolder')).display,
+      filesGroup: getComputedStyle(document.getElementById('groupUploadFiles')).display,
+      netId: document.getElementById('netIdInput').value,
+      encoding: document.getElementById('netEncodingInput').value,
+      submitText: document.getElementById('btnSubmitUpload').textContent.trim(),
+      summary: !!document.getElementById('shpFilesSummary')
+    })`)
+    record('J6', j6.display === 'flex' && j6.mode === 'folder' && j6.folderActive === true
+      && j6.filesActive === false && j6.folderGroup !== 'none' && j6.filesGroup === 'none'
+      && j6.netId === '' && j6.encoding === 'GBK' && j6.submitText.indexOf('上传并编译') > -1
+      && j6.summary === false, JSON.stringify(j6))
+
+    // J7 切多选模式并注入 shp/dbf/shx/prj：id 与名称自动填充，summary 报 4 项齐备
+    await evalJs(client, `document.getElementById('btnModeFiles').click()`)
+    await waitFor(client, `window.PgrbRouteManager.uploadUi.mode === 'files'`)
+    await evalJs(client, `(() => {
+      const dt = new DataTransfer()
+      for (const n of ['a.shp', 'a.dbf', 'a.shx', 'a.prj']) dt.items.add(new File(['demo'], n))
+      const input = document.getElementById('shpFilesInput')
+      input.files = dt.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await waitFor(client, `document.getElementById('netIdInput').value === 'shp_a'`)
+    await sleep(150)
+    const shotUpload = await shot(client, 'maplibre-upload-modal.png')
+    const j7 = await evalJs(client, `({
+      mode: window.PgrbRouteManager.uploadUi.mode,
+      folderGroup: getComputedStyle(document.getElementById('groupUploadFolder')).display,
+      filesGroup: getComputedStyle(document.getElementById('groupUploadFiles')).display,
+      netId: document.getElementById('netIdInput').value,
+      netName: document.getElementById('netNameInput').value,
+      encoding: document.getElementById('netEncodingInput').value,
+      summary: ((document.getElementById('shpFilesSummary') || {}).textContent || ''),
+      color: (document.getElementById('shpFilesSummary') || { style: {} }).style.color || '',
+      detected: window.PgrbRouteManager.detectedMatchedFiles.length
+    })`)
+    record('J7', j7.mode === 'files' && j7.folderGroup === 'none' && j7.filesGroup !== 'none'
+      && j7.netId === 'shp_a' && j7.netName === 'a (SHP)' && j7.encoding === 'GBK'
+      && j7.summary.indexOf('4个核心要素文件已齐备') > -1
+      && j7.color.indexOf('16, 185, 129') > -1 && j7.detected === 4,
+      JSON.stringify(j7) + ' shot=' + shotUpload)
+
+    // J8 提交上传：FormData 带 4 个文件与表单值，编译请求带 level=shp，绿字后 1.2s 关闭
+    await evalJs(client, `document.getElementById('btnSubmitUpload').click()`)
+    await waitFor(client, `!!window.__jq.compileReq && !!document.getElementById('uploadMsg')
+      && document.getElementById('uploadMsg').textContent.indexOf('落盘成功') > -1`)
+    const j8 = await evalJs(client, `({
+      upload: window.__jq.uploadReq,
+      compile: window.__jq.compileReq,
+      msg: (document.getElementById('uploadMsg') || {}).textContent || '',
+      color: document.getElementById('uploadMsg').style.color
+    })`)
+    record('J8', j8.upload && j8.upload.networkId === 'shp_a' && j8.upload.networkName === 'a (SHP)'
+      && j8.upload.files === 4 && j8.upload.encoding === 'GBK'
+      && j8.compile.indexOf('networkId=shp_a') > -1 && j8.compile.indexOf('level=shp') > -1
+      && j8.msg.indexOf('最新文件体积: 3.2 MB') > -1 && j8.color.indexOf('16, 185, 129') > -1,
+      JSON.stringify(j8))
+    await waitFor(client, `getComputedStyle(document.getElementById('uploadModal')).display === 'none'`, 5000)
+    await sleep(900)
+    const j8tail = await evalJs(client, `({
+      level: window.PgrbRouteManager.networkUi.level,
+      selectedId: window.PgrbRouteManager.networkUi.selectedId,
+      listCount: window.__jq.listCount
+    })`)
+    record('J9', j8tail.level === 'shp' && j8tail.selectedId === 'shp_a_3d' && j8tail.listCount > 0,
+      JSON.stringify(j8tail))
+
+    await evalJs(client, `(() => { window.PgrbRouteManager.loadRoadNetworkRange = window.__origLoadRangeJ; return true })()`)
 
     await evalJs(client, `window.fetch = window.__origFetch`)
 

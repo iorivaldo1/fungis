@@ -72,17 +72,6 @@ export function useNetworkManage({ getManager = () => window.PgrbRouteManager } 
     call('deleteNetwork', row.id)
   }
 
-  // 顶部入口：先收起管理弹窗，再打开新建子弹窗
-  function openUploadModal(mode) {
-    call('closeManageModal')
-    call('openUploadModal', mode)
-  }
-
-  function openXzqModal() {
-    call('closeManageModal')
-    call('openXzqModal')
-  }
-
   function attach() {
     const mgr = getManager()
     if (!mgr || typeof mgr.subscribeUi !== 'function') return
@@ -108,8 +97,6 @@ export function useNetworkManage({ getManager = () => window.PgrbRouteManager } 
     selectManageLevel,
     saveNetworkName,
     recompileNetwork,
-    removeNetwork,
-    openUploadModal,
-    openXzqModal
-  }
+    removeNetwork
+  };
 }
