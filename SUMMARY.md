@@ -528,6 +528,27 @@
 
 提交：`9396e0c`
 
+**3.2-W `MapLibre_GL.vue` 三拆：导航抽屉 + 7 个工具面板抽成组件 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `components/maplibre/NavDrawer.vue` | 69 | 导航抽屉：标题/进度、前一步/当前步/后一步、三张步骤卡与空态、全览与收起 |
+| `components/maplibre/ClickInfoPanel.vue` | 69 | 点击查询：拾取开关（`defineModel('enabled')`）+ 7 项坐标系读数 |
+| `components/maplibre/LocatePanel.vue` | 98 | 多系坐标定位：坐标系/格式/分带联动行、十进制与 DMS 双输入、清空与开始定位 |
+| `components/maplibre/LocationTablePanel.vue` | 63 | 定位结果台账：空态、行显隐/聚焦/删除、清空全部标记 |
+| `components/maplibre/VectorUploadPanel.vue` | 63 | SHP / JSON 共用上传面板：`panelId` / `icon` / 三个 id / 文案走 props |
+| `components/maplibre/MeasurePanel.vue` | 55 | 空间量算：测距/测面/清除三键与提示条 |
+| `components/maplibre/PhotoPreview.vue` | 23 | 照片预览浮层：标题、大图与 EXIF 时间/坐标 |
+| `views/MapLibre_GL.vue` | 1,262 → 931 | 抽屉 59 行、7 个工具面板 251 行模板换成 props/emit 接线；删除 `VectorLayerList` 的直接引用与 import |
+
+- SHP 与 JSON 面板结构等价（拖拽区 + 卡片列表 + 清空），合成 `VectorUploadPanel` 一个参数化组件，`panelId` / `icon` / `dropBoxId` / `listId` / 三个按钮 id / 文案全部走 props，避免复制两份模板。
+- 卡片事件必须原参数透传：`VectorLayerList` 的 `toggle` 是 `(id, checked)` 双参，写成 `$emit('toggle', $event)` 只带 id 会让 C5（JSON 图层显隐）卡在 `waitFor`；改成 `(...args) => $emit('toggle', ...args)` 后恢复。多层组件透传事件时不能只传 `$event`。
+- `panelStyle` 以函数 prop 传入：面板定位与互斥显隐仍由 `useFungisPanels` 收口，组件只调用 `panelStyle('#panelXxx')`，不复制状态。
+- 表单与记录对象直接传引用：`locateForm` / `clickInfo` / `locationList` 都是 composable 持有的响应式对象，组件内 `v-model` 写字段、列表渲染读字段，不再包一层拷贝。
+- 验证：构建 4.93s；CDP 91/91 连续两次通过（A15 exceptions=0 consoleErrors=0）；`maplibre-panels.png` 与拆分前一致。
+
+提交：`bced589`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -576,7 +597,7 @@
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 已从 `public/Public/js/` 删除（全仓复核零引用后清理，构建与回归复验通过）。
-3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件；`views/MapLibre_GL.vue` 1,262 行——3.2-U/3.2-V 已把三个弹窗、底部工具坞、路径面板与结果卡抽出，导航抽屉/工具面板集合仍在页内，均不再计入）。
+3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件；`views/MapLibre_GL.vue` 931 行——3.2-U/3.2-V/3.2-W 已把三个弹窗、底部工具坞、路径面板、结果卡、导航抽屉与 7 个工具面板全部抽出，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；
