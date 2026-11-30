@@ -176,7 +176,7 @@
 
 - 职责归位：面板展开/收起、选点行点击、坐标弹窗开关、开始规划/重置原本在页面和 `PgrbRouteManager` 内部各绑一遍（互相 `off('click')` 抢事件），现在只由管理器绑定，页面仅在首次展开时 `init(map, { geoserverUrl, apiBaseUrl })` 并直接把面板置为可见。
 - 管理器的事件在首次点击的派发结束之后才生效（同一元素派发期间新增的监听不会参与本轮），因此首屏展开必须由页面补一次，之后全部交给管理器；`isInitialized` 懒加载语义不变。
-- jQuery 仍保留加载：只剩 `pgrb_route_manager.js`（2,903 行 / 62 处 `$()` ）在用，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合、3.2-P 已摘掉规划请求与结果卡、3.2-Q 已摘掉导航抽屉与动画控制条、3.2-R 已摘掉路网下拉与图层控制、3.2-S 已摘掉路网管理弹窗与底图控制条；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
+- jQuery 依赖已归零：`pgrb_route_manager.js`（2,980 行）在 3.2-O…3.2-T 六刀后不再使用 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合、3.2-P 已摘掉规划请求与结果卡、3.2-Q 已摘掉导航抽屉与动画控制条、3.2-R 已摘掉路网下拉与图层控制、3.2-S 已摘掉路网管理弹窗与底图控制条、3.2-T 已摘掉行政区建网与 SHP 上传两个弹窗；管理器 `$()` 62 → 0 处，IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；`fungis_maplibre_tools.js` 已随 3.2-N 整体下线，页面与 `src/` 全部零 `$()`。
 - 验证：构建 4.38s 通过；浏览器 6 步全 PASS——初始 `isInitialized=false` 且面板隐藏、首次点击后 `block` + `active` + `isInitialized=true`、再点折叠再展开正常、坐标互换 4 值完全对调且文案联动、坐标弹窗开/合正常、重置清空输入并回退文案；零 JS error / 零 Vue warning（仅字体 glyph range 4 个 404，属静态资源已知问题）。
 
 提交：`1a9e2bc`
@@ -473,6 +473,26 @@
 
 提交：`184cde1`
 
+**3.2-T `pgrb_route_manager.js` 去 jQuery 第六刀·收官：行政区建网与 SHP 上传弹窗 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `composables/maplibre/useXzqModal.js` | 136 | 区划弹窗：级别胶囊、关键字防抖、滚动加载、选中汇总与提交转发；`hint` / `hintEnd` 由 `loading` / `hasMore` 派生 |
+| `composables/maplibre/useShpUpload.js` | 108 | 上传弹窗：模式切换、两个原生 file input 的 `ref` 与清空、表单写回、FileList 转发 |
+| `public/Public/js/pgrb_route_manager.js` | 2,980 | 新增 `xzqUi` / `uploadUi` 与 `setXzq` / `setUpload`；`$()` 62 → 0 处；IIFE 去掉 `$` 形参 |
+| `views/MapLibre_GL.vue` | 1,822 | 两个 Modal 整段重写（`:style` flex/none、`v-for` 行、`:value` + `@input`、`@scroll`、`v-show` 分组与两个 `ref`） |
+| `scripts/maplibre_jq_regress.cjs` | 1,771 | 新增 J 组 9 项（弹窗 / 级别 / 搜索防抖 / 选中汇总 / 相交建网 / 模式切换 / 文件识别 / 两段式提交 / 落盘后刷新） |
+
+- 区划弹窗的状态全在管理器：`xzqUi` 装级别、关键字、分页游标、去重后的行、选中项与提示，`loadXzqList` 仍在管理器里做「已在库建图」的双重去重与 `tip` 文案，表格只产出 `{ id, cells[] }` 纯数据（只读表格，快照可直接整体替换 `rows`）；关键字输入改 `:value` + `setXzqKeyword`，250ms 防抖后带 `keyword` 重查。
+- 滚动加载从 jQuery 的 `on('scroll')` 改模板 `@scroll`：composable 只判「距底 35px」并转发 `loadMoreXzq`，`xzqHasMore` / `xzqListLoading` / `isXzqLoadingMore` 三个并发守卫仍留在管理器；提示文案（正在加载下 100 条 / 已展示 n / total / 已加载全部 n 条）由 `hint` computed 派生。
+- 上传弹窗的 `form` 是唯一真值：三个字段全是 `:value` + `@input/@change` 写回 `setUploadForm`，文件识别、id/name 自动填充（只在空值或上次自动生成值上覆盖）、4 项核心文件校验与两段式提交都在管理器；`submitting` / `submitText` / `msg` 驱动按钮文案与步骤提示。
+- 显隐按 CSS 基线决定：`.modal-overlay` 基线 `display:flex` → 内联 `:style` 切 `flex/none`；`.selected-summary-bar`、`.shp-files-summary`、`.upload-msg` 原为 `display:none` → `v-if` + `:style color`；模式分组用 `v-show`，保留两个 file input 元素不被卸载。
+- 原生 file input 不允许程序化写 `input.files`，所以只在打开弹窗时 `ref.value = ''` 清空；切换模式不清输入（与旧行为一致），管理器在切换时重置已识别的文件对象。
+- 收官同时彻底摘除 jQuery：管理器零 `$(`、页面与 `src/` 零 `$()`，`proj4` / `shp.min` / `turf` / `exif` / `coordTransUtills` / `boundary_route_decode` / `mlgl_shader` / `smgi_styles` / `sprite_icons` 逐个核查不引用 jQuery（turf 唯一匹配为压缩代码巧合），于是把 IIFE 改成 `(function (window) { ... })(window)`，并从页面 `scriptList` 删掉 `jquery-3.7.1.min.js`。
+- 验证：构建 5.50s；CDP 91/91 PASS——A–I 82 项全保持（无 jQuery 环境下），J 组 9 项覆盖区划弹窗打开与级别/表格/过滤提示、点选第二行的选中态与汇总文案、搜索框输入后 250ms 防抖的 `keyword` 编码、切「乡镇」的 `level=town` 请求与选中清空、相交建网的请求体与绿字提示及 1.5s 自动关闭、上传弹窗文件夹模式的按钮/分组/netId 空态、切多选并注入 4 文件后的 `shp_a` / `a (SHP)` 自动填值与绿字汇总、提交时 FormData 带 4 文件与编码、编译请求 `level=shp`、落盘后 `networkUi` 选中 `shp_a_3d`。A15 exceptions=0 consoleErrors=0；截图目视 `maplibre-xzq-modal.png` / `maplibre-upload-modal.png`。
+
+提交：`269b7b0`
+
 ## 三、关键技术决定
 
 | 决定 | 理由 |
@@ -512,11 +532,14 @@
 | 背景道路切片的真值归 WMTS 管理器，面板开关归 composable | 切片可见性是图层状态（换主题重建样式后要恢复），面板展开只是界面态；分开放后 `restoreActiveVisuals()` 不再依赖 DOM 复选框 |
 | 管理弹窗的行副本只在 `revision` 变化时替换 | 表格名称是行内直接编辑的，若每次快照都整体替换 `rows`，请求刷新回来会把未保存的输入抹掉；`revision` 由 `renderManageTable` 递增，只有真正重渲染时才换引用 |
 | 底图显隐与主题也归 WMTS 管理器 | 两者都会在换主题重建样式后被覆盖，真值必须在图层侧；控制条只保留可渲染的 `baseMapVisible` / `pbfTheme` 并转发调用，与 `roadsVisible` 同口径 |
+| 只读表格整体替换 `rows`，可编辑表格才用行副本 | 区划列表没有行内编辑，为它引入 `revision` 门控只会多一套状态；刀 5 的行副本是为保住未保存输入，刀 6 的只读语义下直接换引用更简单 |
+| 原生 file input 只在打开弹窗时清空，文件对象由管理器持有 | 浏览器不允许程序化写 `input.files`，切换模式时清空输入会丢已选文件；`change` 时用 `Array.from` 把 FileList 转存到管理器，界面层只负责 `ref.value = ''` |
+| jQuery 最终摘除以「管理器零 `$(` + 全链回归通过」为门禁 | 只剩最后一个脚本依赖时，先确认页面 / composable / 其余 legacy 脚本全零依赖，再删 `scriptList`；删后 91 项回归全通过才提交，避免把隐藏依赖带进生产 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
-2. jQuery 已收敛到最后一处脚本：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除，页面 `MapLibre_GL.vue`（1,728 行）与 `src/` 下零 `$()`；只剩 `pgrb_route_manager.js`（2,903 行 / 62 处 `$()`）仍依赖 jQuery，3.2-O 已摘掉路线面板的模式 / 选点 / 坐标 / 多点集合，3.2-P 已摘掉规划请求与结果卡，3.2-Q 已摘掉导航抽屉与动画控制条，3.2-R 已摘掉路网下拉与图层控制，3.2-S 已摘掉路网管理弹窗、底图控制条与面板开合 / Zoom 文本，剩余为行政区与 SHP 上传两个弹窗、底层工具函数；`.sh` 与页面 `scriptList` 里的 jQuery 加载要等它清完才能摘。
+2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 文件仍在 `public/Public/js/` 未删除，但已无页面引用。
 3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
