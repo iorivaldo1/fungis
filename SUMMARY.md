@@ -491,7 +491,25 @@
 - 收官同时彻底摘除 jQuery：管理器零 `$(`、页面与 `src/` 零 `$()`，`proj4` / `shp.min` / `turf` / `exif` / `coordTransUtills` / `boundary_route_decode` / `mlgl_shader` / `smgi_styles` / `sprite_icons` 逐个核查不引用 jQuery（turf 唯一匹配为压缩代码巧合），于是把 IIFE 改成 `(function (window) { ... })(window)`，并从页面 `scriptList` 删掉 `jquery-3.7.1.min.js`。
 - 验证：构建 5.50s；CDP 91/91 PASS——A–I 82 项全保持（无 jQuery 环境下），J 组 9 项覆盖区划弹窗打开与级别/表格/过滤提示、点选第二行的选中态与汇总文案、搜索框输入后 250ms 防抖的 `keyword` 编码、切「乡镇」的 `level=town` 请求与选中清空、相交建网的请求体与绿字提示及 1.5s 自动关闭、上传弹窗文件夹模式的按钮/分组/netId 空态、切多选并注入 4 文件后的 `shp_a` / `a (SHP)` 自动填值与绿字汇总、提交时 FormData 带 4 文件与编码、编译请求 `level=shp`、落盘后 `networkUi` 选中 `shp_a_3d`。A15 exceptions=0 consoleErrors=0；截图目视 `maplibre-xzq-modal.png` / `maplibre-upload-modal.png`。
 
-提交：`269b7b0`
+提交：`269b7b0`（代码）、`8fc2048`（文档）；无引用的 `public/Public/js/jquery-3.7.1.min.js` 已删除（`2d36462`）
+
+**3.2-U `MapLibre_GL.vue` 拆分：三个弹窗 + 底部工具坞抽成组件 ✅ 已完成**
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `components/maplibre/NetworkManageModal.vue` | 82 | 管理弹窗：级别胶囊、可编辑名称表、保存/编译/删除与三个新建入口；行内改名直写父页行副本 |
+| `components/maplibre/XzqBuildModal.vue` | 70 | 区划弹窗：级别胶囊、搜索框、分页表、选中汇总、提示与提交按钮 |
+| `components/maplibre/ShpUploadModal.vue` | 86 | 上传弹窗：双模式分组与两个原生 file input、表单三字段、校验摘要与两段式按钮文案 |
+| `components/maplibre/MapBottomDock.vue` | 175 | 底部工具坞：8 个圆形工具按钮、图层控制面板、路径面板开关与底图控制条 |
+| `views/MapLibre_GL.vue` | 1,822 → 1,490 | 弹窗 197 行、工具坞 153 行模板替换为 props/emit 接线，脚本只删两个 file input 引用 |
+| `composables/maplibre/useShpUpload.js` | 108 → 98 | 不再持有 `folderInput` / `filesInput`；`onShpFilesChange` 直接接收 FileList |
+
+- 口径是「纯展示」：`ui` 快照走 props，动作全部 emit，父页保留唯一的 composable 订阅与 `attach` 时序——组件若自己调 composable，会在 `PgrbRouteManager` 尚未加载时订阅失败，且 `attach` 只能由父页在 map load 后触发。
+- 样式零搬迁：三个弹窗与工具坞的 class 都在全局 `pgrb_route_ui.css` / `fungis_maplibre_tools.css`，父页 scoped 只有容器与 `#map`，组件不需要复制样式；id / class / SVG 与结构 1:1 保留，回归选择器零改动。
+- 原生 input 的清空下沉到组件：`ShpUploadModal` 在 `ui.visible` 上升沿用 `ref.value = ''` 清两个 input，`useShpUpload` 不再碰 DOM。
+- 验证：构建 5.17s / 6.30s；CDP 91/91 连续通过两次（A15 exceptions=0 consoleErrors=0）；三张弹窗截图与 `maplibre-panels.png` 目视一致。
+
+提交：`8fb4ca2`（弹窗）、`d94885e`（工具坞）
 
 ## 三、关键技术决定
 
@@ -533,14 +551,15 @@
 | 管理弹窗的行副本只在 `revision` 变化时替换 | 表格名称是行内直接编辑的，若每次快照都整体替换 `rows`，请求刷新回来会把未保存的输入抹掉；`revision` 由 `renderManageTable` 递增，只有真正重渲染时才换引用 |
 | 底图显隐与主题也归 WMTS 管理器 | 两者都会在换主题重建样式后被覆盖，真值必须在图层侧；控制条只保留可渲染的 `baseMapVisible` / `pbfTheme` 并转发调用，与 `roadsVisible` 同口径 |
 | 只读表格整体替换 `rows`，可编辑表格才用行副本 | 区划列表没有行内编辑，为它引入 `revision` 门控只会多一套状态；刀 5 的行副本是为保住未保存输入，刀 6 的只读语义下直接换引用更简单 |
-| 原生 file input 只在打开弹窗时清空，文件对象由管理器持有 | 浏览器不允许程序化写 `input.files`，切换模式时清空输入会丢已选文件；`change` 时用 `Array.from` 把 FileList 转存到管理器，界面层只负责 `ref.value = ''` |
+| 原生 file input 只在打开弹窗时清空，文件对象由管理器持有 | 浏览器不允许程序化写 `input.files`，切换模式时清空输入会丢已选文件；`change` 时用 `Array.from` 把 FileList 转存到管理器，界面层只负责 `ref.value = ''`（3.2-U 后这个 ref 与清空动作下沉到 `ShpUploadModal`，composable 不再持有 DOM） |
+| 弹窗与工具坞抽成纯展示组件，props 传快照、emit 回抛动作 | 这些区域的交互早已是「调管理器方法」，组件内再调一次 composable 会多一份订阅，还要处理 `attach` 必须晚于管理器加载的时序；父页保留唯一订阅，组件只收 ui 对象与事件，模板可 1:1 对照，回归选择器零改动 |
 | jQuery 最终摘除以「管理器零 `$(` + 全链回归通过」为门禁 | 只剩最后一个脚本依赖时，先确认页面 / composable / 其余 legacy 脚本全零依赖，再删 `scriptList`；删后 91 项回归全通过才提交，避免把隐藏依赖带进生产 |
 
 ## 四、已知遗留
 
 1. `/tools/baidu-crs?mode=slice` 请求 GeoServer 影像矩阵集 `EPSG:99001:16` 全部 400——后端切片缺层级，非前端问题（dev 未启 GeoServer 时同样 400）。
 2. jQuery 已完全摘除：`fungis_maplibre_tools.js` 的八个模块（面板互斥 / 点击查询 / 坐标定位 / 定位台账 / 当前定位 / SHP / JSON / 量算 / 照片）全部迁入 `src`（3.2-K…3.2-N）后整文件删除；`pgrb_route_manager.js` 经 3.2-O…3.2-T 六刀后 `$()` 62 → 0 处（2,980 行），IIFE 去掉 `$` 形参，页面 `scriptList` 已删除 `jquery-3.7.1.min.js`；页面与 `src/` 全部零 `$()`。`public/Public/js/` 下保留的其余 legacy 脚本（proj4 / shp / turf / exif / coordTransUtills / boundary_route_decode / mlgl_shader / smgi_styles / sprite_icons）逐个核查不引用 jQuery；旧的 `jquery-3.7.1.min.js` 已从 `public/Public/js/` 删除（全仓复核零引用后清理，构建与回归复验通过）。
-3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件，均不再计入）。
+3. 其它巨石未拆：`Cesium/CesiumMap.vue` 1306、`ServerAdmin/Status.vue` 1252、`Mobile/MapView.vue` 1219、`TianDiTu/DownloadWMTS.vue` 1194、`Cesium/ShaderMap.vue` 1137（原三个空间索引页已合并为单页 + 3 个 engine、地形三页已合并为 `TerrainSandboxPage` + `terrain/` 四模块、模拟三页已合并为 `SimulationStagePage` + `simulation/` 六模块、百度坐标两页已合并为 `BaiduCrsPage` + `baiduCrs/` 双模式模块、`RoadRouteCalc` 已拆为 `components/road-route/` 三组件 + `composables/roadRoute/` 三文件；`views/MapLibre_GL.vue` 1,490 行——3.2-U 已把三个弹窗与底部工具坞抽出，路径面板/结果区/导航抽屉/工具面板集合仍在页内，均不再计入）。
 4. 既有小瑕疵（拆分与 composable 化过程中确认，均非重构引入）：
    - 样式：`.btn-upload-shp-badge` 的绿色被 `.btn-submit` 蓝色渐变覆盖、`.btn-cancel` 无样式规则走 UA 默认；
    - 弹窗：`showXzqModal=true` 不会自动初始化行政区划级别列表、`clearAnimateLayers` 不复位动画徽章文案；

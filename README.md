@@ -44,7 +44,7 @@ fungis/
 │   │   ├── LocatePanel.vue ShpPanel.vue JsonPanel.vue MeasurePanel.vue
 │   │   ├── ClickInfoPanel.vue LocationTablePanel.vue
 │   │   ├── UploadBtn.vue LocationBtn.vue
-│   │   ├── maplibre/            # 矢量图层卡片（SHP/JSON 面板共用，1 个 86 行）
+│   │   ├── maplibre/            # 5 个，共 499 行：矢量图层卡片 + 管理/区划/上传三弹窗 + 底部工具坞
 │   │   └── icons/               # 侧栏与首页卡片图标（字符串 key 注册表）
 │   ├── composables/routing/     # A* 算路页脚本 composable 化（12 个，共 3742 行）
 │   │   ├── useRouteAnimation.js / useRouteRendering.js / useNetworkManage.js
@@ -55,7 +55,7 @@ fungis/
 │   │   ├── useRoadNetwork.js    # 路网列表 / 背景图层显隐 / 管理 CRUD / SHP 上传
 │   │   ├── useRoutePlan.js      # 起终点与地图选点 / pin / 路径图层与箭头 / plan
 │   │   └── api.js               # 两域共用接口前缀
-│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（17 个，共 2010 行；legacy 脚本已整体下线）
+│   ├── composables/maplibre/    # MapLibre 旗舰页交互去 jQuery（17 个，共 1987 行；legacy 脚本已整体下线）
 │   │   ├── useFungisPanels.js   # 底部 8 个面板互斥：activePanelId 同时派生按钮 active 与面板显隐
 │   │   ├── useClickInfo.js      # 地图点击拾取：WGS84/BD09/CGCS2000 → 红点与面板数值
 │   │   ├── useLocateForm.js     # 多系坐标定位表单：行显隐、轴标签、三系换算与带号前缀
@@ -156,7 +156,7 @@ npx vite build --outDir dist --emptyOutDir
 ## 功能板块
 
 - **地图工作台**：五引擎定位页（点击查点、坐标定位、SHP/GeoJSON 图层、测量、照片 EXIF 定位、点位表），面板统一收进 `MapWorkspaceShell` 右侧互斥工具坞。
-- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），底部 8 个工具面板的互斥、点击查询、多系坐标定位、定位结果台账、设备当前定位以及 SHP/JSON 矢量图层的上传与列表改由 `composables/maplibre/`（10 个 composable）+ `components/maplibre/VectorLayerList.vue` 状态驱动；其中路线面板的模式切换、起终点选点、坐标输入与多起点/多终点集合已改走管理器快照桥（坐标不再存在 DOM 输入框里），导航抽屉、动画控制条、路网下拉与图层控制也均由 `composables/maplibre/`（17 个 composable）驱动；路网管理弹窗（级别过滤、改名、编译、删除）、底图控制条（显隐 + 主题）、行政区建网弹窗（级别/搜索防抖/分页/相交构建）与 SHP 上传弹窗（文件夹/多选双模式、自动填值、两段式提交）同样如此。至此 jQuery 已从页面 `scriptList` 与 `pgrb_route_manager.js` 中完全摘除（管理器 `$()` 311 → 0 处，2,980 行纯原生实现），`public/Public/js/` 下保留的其余 legacy 脚本均不依赖 jQuery，`jquery-3.7.1.min.js` 文件已从该目录删除。
+- **路径与空间算法**：A* 立体算路（含堆演进动画与分步导航）已从单文件 6794 行拆为 `components/routing/` 下 7 个子组件 + `composables/routing/` 下 12 个 composable，父页 985 行；pgRouting 道路算路、PostGIS 水系溯源；QIX/SBN/GiST 三种空 间索引 KNN 步进可视化，已合并为 `views/Algorithm/spatialKnn/SpatialKnnPage.vue` 单页 + 三套引擎（索引差异只写在 engine，页面模板/样式/步进状态机共用）；地图实例由 `composables/map/useMapAdapter.js` 托管，切 tab 换挂容器而不重建：A* 与 pgRouting 共享一份 Leaflet 实例（每页一份图层组 + 相机快照），空间索引三页与水系水情页共享一份天地图实例（`persist` 会话级驻留，旧脚本经 `scope.wrap()` 代理壳零改动），查询点跨页共享。MapLibre 旗舰页（`/maplibre-gl`）保留独立面板，页面胶水已改为 Vue（首次展开懒初始化 `PgrbRouteManager`，展开/折叠、坐标互换、坐标弹窗与规划/重置均由管理器独占），底部 8 个工具面板的互斥、点击查询、多系坐标定位、定位结果台账、设备当前定位以及 SHP/JSON 矢量图层的上传与列表改由 `composables/maplibre/`（10 个 composable）+ `components/maplibre/VectorLayerList.vue` 状态驱动；其中路线面板的模式切换、起终点选点、坐标输入与多起点/多终点集合已改走管理器快照桥（坐标不再存在 DOM 输入框里），导航抽屉、动画控制条、路网下拉与图层控制也均由 `composables/maplibre/`（17 个 composable）驱动；路网管理弹窗（级别过滤、改名、编译、删除）、底图控制条（显隐 + 主题）、行政区建网弹窗（级别/搜索防抖/分页/相交构建）与 SHP 上传弹窗（文件夹/多选双模式、自动填值、两段式提交）同样如此；三个弹窗与底部工具坞已抽成 `components/maplibre/` 下 4 个纯展示组件（props 传快照、动作 emit），页面 1,822 → 1,490 行。至此 jQuery 已从页面 `scriptList` 与 `pgrb_route_manager.js` 中完全摘除（管理器 `$()` 311 → 0 处，2,980 行纯原生实现），`public/Public/js/` 下保留的其余 legacy 脚本均不依赖 jQuery，`jquery-3.7.1.min.js` 文件已从该目录删除。
 - **三维与模拟**：现切三维地形（`views/lab-3d/TerrainSandboxPage.vue` 单页 + `terrain/` 四模块，含网格线框切换与扩散查询，原三页 3311 行 → 2806 行）、Cesium 水系三数据源对比（`views/lab-3d/CesiumRiverPage.vue` 单 Viewer + `cesiumRiver/` 三套 source，切源只换图层/图元、不重建场景，原三页 1745 行 → 1032 行）、WebGL 物理场模拟（`views/lab-3d/SimulationStagePage.vue` 外壳 + `simulation/` 三场景与共享地形加载，切场景先销毁 WebGL 上下文再重建，原三页 1781 行 → 1732 行）。
 - **GIS 工具箱**：在线瓦片框选下载、百度坐标系两模式（`views/tools/BaiduCrsPage.vue` 单页 + `baiduCrs/` 坐标偏差与切片模块，共用一份 BMap 实例，原两页 678 行 → 856 行；行数不降是因为两个面板/样式并进同一文件，省下的是实例、事件与生命周期各一份）。
 
