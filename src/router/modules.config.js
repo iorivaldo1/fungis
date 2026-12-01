@@ -309,11 +309,7 @@ const portalRoutes = [
     path: '/mobile-entry',
     name: 'MobileEntry',
     component: () => import('../views/Mobile/MobileEntry.vue'),
-<<<<<<< HEAD
-    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 7,
-=======
-    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 6, featureFlag: 'showMobileEntry',
->>>>>>> 619da004e32218832941f36574f2540991036238
+    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 7, featureFlag: 'showMobileEntry',
       card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: 'linear-gradient(135deg, #0d3b66 0%, #1d6f8a 100%)', badge: 'MOBILE' } }
   },
   {
