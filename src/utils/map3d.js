@@ -13,8 +13,20 @@
 // 注意不是 /tiles_base（那是 SMGI 天地图数据，图层名与 toomap 样式不匹配）
 const DEFAULT_TEMPLATE = '/tiles_toomap/{z}/{x}/{y}.pbf'
 
+const normalizeTemplate = (val, fallback) => {
+  const s = typeof val === 'string' ? val.trim() : ''
+  return (s.startsWith('/') || /^https?:\/\//i.test(s)) ? s : fallback
+}
+
+const rawApiBase = typeof import.meta.env.VITE_API_BASE_URL === 'string'
+  ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+  : ''
+const REMOTE_ASSET_ORIGIN = /^https?:\/\//i.test(rawApiBase)
+  ? rawApiBase
+  : 'https://www.fungis.site'
+
 // 构建期注入的原始模板（相对路径或完整 URL）
-export const TILE_3D_TEMPLATE = import.meta.env.VITE_TILES_3D || DEFAULT_TEMPLATE
+export const TILE_3D_TEMPLATE = normalizeTemplate(import.meta.env.VITE_TILES_3D, DEFAULT_TEMPLATE)
 
 // 数据实际可用层级（toomap.mbtiles metadata: minzoom=3 / maxzoom=15）
 export const TILE_3D_MINZOOM = 3
@@ -34,7 +46,7 @@ export const TILE_3D_MAXZOOM = 17
  */
 export const TILE_3D_URL = /^https?:\/\//i.test(TILE_3D_TEMPLATE)
   ? TILE_3D_TEMPLATE
-  : location.origin + TILE_3D_TEMPLATE
+  : REMOTE_ASSET_ORIGIN + TILE_3D_TEMPLATE
 
 /**
  * 把地址模板替换成一片具体瓦片的地址（仅用于日志与排查）
@@ -85,12 +97,12 @@ const TOOMAP_STYLE_JS = '/Public/js/toomapVectorMapStyle.js'
 //   线上  /opt/data/toomap_fonts/      → 同名前缀
 const DEFAULT_GLYPHS_TEMPLATE = '/toomap_fonts/{fontstack}/{range}.pbf'
 
-const GLYPHS_TEMPLATE = import.meta.env.VITE_FONTS_3D || DEFAULT_GLYPHS_TEMPLATE
+const GLYPHS_TEMPLATE = normalizeTemplate(import.meta.env.VITE_FONTS_3D, DEFAULT_GLYPHS_TEMPLATE)
 
 // 同样不能用 new URL()：会把 {fontstack}/{range} 的花括号编码掉
 export const GLYPHS_URL = /^https?:\/\//i.test(GLYPHS_TEMPLATE)
   ? GLYPHS_TEMPLATE
-  : location.origin + GLYPHS_TEMPLATE
+  : REMOTE_ASSET_ORIGIN + GLYPHS_TEMPLATE
 
 export const FONT_STACK = ['Noto Sans Regular']
 
@@ -114,7 +126,7 @@ export const DEFAULT_BUILDING_HEIGHT = 10
 
 // 动态建筑切片地址模板（支持环境变量重写）
 const DEFAULT_DYNAMIC_BUILDING_TEMPLATE = '/get_geo_pg/building/tiles/{z}/{x}/{y}.pbf'
-export const DYNAMIC_BUILDING_TEMPLATE = import.meta.env.VITE_DYNAMIC_BUILDING_TILES || DEFAULT_DYNAMIC_BUILDING_TEMPLATE
+export const DYNAMIC_BUILDING_TEMPLATE = normalizeTemplate(import.meta.env.VITE_DYNAMIC_BUILDING_TILES, DEFAULT_DYNAMIC_BUILDING_TEMPLATE)
 export const DYNAMIC_BUILDING_URL = /^https?:\/\//i.test(DYNAMIC_BUILDING_TEMPLATE)
   ? DYNAMIC_BUILDING_TEMPLATE
   : location.origin + DYNAMIC_BUILDING_TEMPLATE

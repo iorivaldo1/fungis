@@ -609,6 +609,8 @@ onMounted(async () => {
     // 3. 地图初始化配置
     const isHttps = window.location.protocol === 'https:'
     const currentHost = window.location.hostname || 'localhost'
+    const configuredApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+    const remoteTileBase = /^https?:\/\//i.test(configuredApiBase) ? configuredApiBase : ''
     const NGINX_TILE_HOST = isHttps ? `https://${currentHost}` : `http://${currentHost}:8088`
     const LOCAL_MAX_ZOOM = await getLocalMaxZoom()
     console.log(`[MapLibre] 动态加载本地矢量切片最大层级 LOCAL_MAX_ZOOM: ${LOCAL_MAX_ZOOM}`)
@@ -628,10 +630,12 @@ onMounted(async () => {
               const z = parseInt(zStr, 10)
               const maxAllowedZoom = getLocalMaxZoomSync()
               if (z <= maxAllowedZoom) {
-                const urlsToTry = [
-                  `${NGINX_TILE_HOST}/tiles_base/${z}/${x}/${y}.pbf`,
+                const candidateUrls = [
+                  remoteTileBase ? `${remoteTileBase}/tiles_base/${z}/${x}/${y}.pbf` : null,
+                  !isHttps ? `${NGINX_TILE_HOST}/tiles_base/${z}/${x}/${y}.pbf` : null,
                   `/tiles_base/${z}/${x}/${y}.pbf`
-                ]
+                ].filter(Boolean)
+                const urlsToTry = [...new Set(candidateUrls)]
                 for (const tileUrl of urlsToTry) {
                   try {
                     const localRes = await fetch(tileUrl, { signal: abortController.signal })

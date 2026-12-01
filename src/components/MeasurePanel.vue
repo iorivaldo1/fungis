@@ -66,6 +66,8 @@
 <script setup>
 import { ref, watch, onUnmounted } from 'vue'
 import IconChevronDown from '@/components/icons/IconChevronDown.vue'
+import { waitForTiandituComponents } from '@/utils/tiandituToken.js'
+import { createPolylineTool, createPolygonTool } from '@/utils/tdtDrawTools.js'
 
 const props = defineProps({
   map: {
@@ -91,121 +93,158 @@ const activeTool = ref(null)
 
 let lineTool = null
 let polygonTool = null
+let boundMap = null
+let isDisposed = false
+let initSeq = 0
 
 const toggleCollapse = () => {
   isCollapsed.value = !isCollapsed.value
 }
 
-const initTools = (mapInstance) => {
+const destroyTools = () => {
+  try {
+    lineTool?.destroy?.()
+  } catch (e) {}
+  try {
+    polygonTool?.destroy?.()
+  } catch (e) {}
+  try {
+    lineTool?.clear?.()
+    lineTool?.close?.()
+  } catch (e) {}
+  try {
+    polygonTool?.clear?.()
+    polygonTool?.close?.()
+  } catch (e) {}
+  lineTool = null
+  polygonTool = null
+  boundMap = null
+  activeTool.value = null
+}
+
+const createToolsSync = (mapInstance) => {
   if (!mapInstance || !window.T) return false
 
+  if (boundMap && boundMap !== mapInstance) {
+    destroyTools()
+  }
+
   if (!lineTool) {
-    try {
-      lineTool = new window.T.PolylineTool(mapInstance, {
-        color: '#3b82f6',
-        weight: 3,
-        opacity: 0.85,
-        showLabel: true
-      })
-      lineTool.addEventListener('draw', () => {
-        // 完成绘制
-      })
-    } catch (err) {
-      console.error('初始化天地图 PolylineTool 失败:', err)
-    }
+    lineTool = createPolylineTool(mapInstance, {
+      color: '#3b82f6',
+      weight: 3,
+      opacity: 0.85,
+      showLabel: true
+    })
+    lineTool?.addEventListener?.('draw', () => {
+      if (activeTool.value === 'distance') {
+        activeTool.value = null
+      }
+    })
   }
 
   if (!polygonTool) {
-    try {
-      polygonTool = new window.T.PolygonTool(mapInstance, {
-        color: '#3b82f6',
-        weight: 3,
-        opacity: 0.85,
-        fillColor: '#3b82f6',
-        fillOpacity: 0.25,
-        showLabel: true
-      })
-      polygonTool.addEventListener('draw', () => {
-        // 完成绘制
-      })
-    } catch (err) {
-      console.error('初始化天地图 PolygonTool 失败:', err)
-    }
+    polygonTool = createPolygonTool(mapInstance, {
+      color: '#3b82f6',
+      weight: 3,
+      opacity: 0.85,
+      fillColor: '#3b82f6',
+      fillOpacity: 0.25,
+      showLabel: true
+    })
+    polygonTool?.addEventListener?.('draw', () => {
+      if (activeTool.value === 'area') {
+        activeTool.value = null
+      }
+    })
   }
 
-  return true
+  boundMap = mapInstance
+  return Boolean(lineTool && polygonTool)
 }
 
-watch(() => props.map, (newMap) => {
+const prepareTools = async (mapInstance) => {
+  if (!mapInstance || !window.T) return false
+  const currentSeq = ++initSeq
+
+  // 先短暂等待远端 components.js 就绪，超时或不可达时无缝回退内置大地测量实现
+  await waitForTiandituComponents(1500)
+  if (isDisposed || currentSeq !== initSeq || props.map !== mapInstance) {
+    return false
+  }
+  return createToolsSync(mapInstance)
+}
+
+watch(() => props.map, (newMap, oldMap) => {
+  if (oldMap && oldMap !== newMap) {
+    destroyTools()
+  }
   if (newMap) {
-    initTools(newMap)
+    prepareTools(newMap)
   }
 }, { immediate: true })
 
 const toggleDistance = () => {
   if (!props.map) return
-  if (!initTools(props.map)) return
+  if (!createToolsSync(props.map)) return
 
   if (activeTool.value === 'distance') {
-    lineTool?.close()
+    lineTool?.close?.()
     activeTool.value = null
   } else {
-    polygonTool?.close()
-    lineTool?.open()
+    polygonTool?.close?.()
+    lineTool?.open?.()
     activeTool.value = 'distance'
   }
 }
 
 const toggleArea = () => {
   if (!props.map) return
-  if (!initTools(props.map)) return
+  if (!createToolsSync(props.map)) return
 
   if (activeTool.value === 'area') {
-    polygonTool?.close()
+    polygonTool?.close?.()
     activeTool.value = null
   } else {
-    lineTool?.close()
-    polygonTool?.open()
+    lineTool?.close?.()
+    polygonTool?.open?.()
     activeTool.value = 'area'
   }
 }
 
 const clearMeasure = () => {
   try {
-    lineTool?.clear()
+    lineTool?.clear?.()
   } catch (e) {
     // 忽略天地图工具内部未绘制时调用 clear 的异常
   }
   try {
-    polygonTool?.clear()
+    polygonTool?.clear?.()
   } catch (e) {
     // 忽略天地图工具内部未绘制时调用 clear 的异常
   }
   try {
-    lineTool?.close()
+    lineTool?.close?.()
   } catch (e) {}
   try {
-    polygonTool?.close()
+    polygonTool?.close?.()
   } catch (e) {}
   activeTool.value = null
 }
 
 const closeTools = () => {
   try {
-    lineTool?.close()
+    lineTool?.close?.()
   } catch (e) {}
   try {
-    polygonTool?.close()
+    polygonTool?.close?.()
   } catch (e) {}
   activeTool.value = null
 }
 
 onUnmounted(() => {
-  try {
-    clearMeasure()
-  } catch (e) {}
-  lineTool = null
-  polygonTool = null
+  isDisposed = true
+  destroyTools()
 })
 
 defineExpose({

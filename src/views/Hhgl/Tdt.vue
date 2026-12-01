@@ -99,7 +99,8 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { removeToken, api } from '@/utils/request.js'
-import { loadTiandituScript } from '@/utils/tiandituToken.js'
+import { loadTiandituScript, waitForTiandituComponents } from '@/utils/tiandituToken.js'
+import { createMarkTool, createPolylineTool, createPolygonTool } from '@/utils/tdtDrawTools.js'
 
 const router = useRouter()
 let mapInstance = null
@@ -238,45 +239,75 @@ const handleExit = () => {
   router.push('/hhgl')
 }
 
+const ensureDrawTools = () => {
+  if (!mapInstance) return false
+  if (!markTool) {
+    markTool = createMarkTool(mapInstance, { follow: true })
+  }
+  if (!lineTool) {
+    lineTool = createPolylineTool(mapInstance)
+  }
+  if (!polygonTool) {
+    polygonTool = createPolygonTool(mapInstance)
+    polygonTool?.addEventListener?.('draw', (e) => {
+      if (activeTool.value === 'polygon') {
+        activeTool.value = null // 自动退出画图模式
+      }
+      const lnglats = e?.currentPolygon?.getLngLats?.()
+      if (lnglats) {
+        currentGeometry.value = lngLatsToWkt(lnglats)
+        showUploadModal.value = true // 弹出表单
+      }
+    })
+  }
+  return Boolean(markTool && lineTool && polygonTool)
+}
+
 // 绘图工具回调
 const handlePoint = () => {
-  if (!markTool) return
+  if (!ensureDrawTools()) return
   if (activeTool.value === 'point') {
-    markTool.close()
+    markTool?.close?.()
     activeTool.value = null
   } else {
+    lineTool?.close?.()
+    polygonTool?.close?.()
     activeTool.value = 'point'
-    markTool.open()
+    markTool?.open?.()
   }
 }
 
 const handleLine = () => {
-  if (!lineTool) return
+  if (!ensureDrawTools()) return
   if (activeTool.value === 'line') {
-    lineTool.close()
+    lineTool?.close?.()
     activeTool.value = null
   } else {
+    markTool?.close?.()
+    polygonTool?.close?.()
     activeTool.value = 'line'
-    lineTool.open()
+    lineTool?.open?.()
   }
 }
 
 const handlePolygon = () => {
-  if (!polygonTool) return
+  if (!ensureDrawTools()) return
   if (activeTool.value === 'polygon') {
-    polygonTool.close()
+    polygonTool?.close?.()
     activeTool.value = null
   } else {
+    markTool?.close?.()
+    lineTool?.close?.()
     activeTool.value = 'polygon'
-    polygonTool.open()
+    polygonTool?.open?.()
   }
 }
 
 const handleClear = () => {
   if (activeTool.value) {
-    if (activeTool.value === 'point') markTool.close()
-    if (activeTool.value === 'line') lineTool.close()
-    if (activeTool.value === 'polygon') polygonTool.close()
+    if (activeTool.value === 'point') markTool?.close?.()
+    if (activeTool.value === 'line') lineTool?.close?.()
+    if (activeTool.value === 'polygon') polygonTool?.close?.()
     activeTool.value = null
   }
 
@@ -308,34 +339,26 @@ const initMap = () => {
   // 在成都坐标添加闪烁点
   initBlinkingDot(map, defaultLng, defaultLat)
 
-  // 初始化绘图工具
-  markTool = new window.T.MarkTool(map, { follow: true })
-  lineTool = new window.T.PolylineTool(map)
-  polygonTool = new window.T.PolygonTool(map)
-
-  // 监听原生画面完成事件（兼容双击结束的情况）
-  polygonTool.addEventListener('draw', (e) => {
-    if (activeTool.value === 'polygon') {
-      activeTool.value = null // 自动退出画图模式
+  // 异步等待 components.js 就绪后再初始化绘图工具，不可达时自动使用内置兜底工具
+  waitForTiandituComponents(1500).then(() => {
+    if (mapInstance === map) {
+      ensureDrawTools()
     }
-    // 获取刚刚画的面的经纬度数组
-    const lnglats = e.currentPolygon.getLngLats()
-    currentGeometry.value = lngLatsToWkt(lnglats)
-    showUploadModal.value = true // 弹出表单
   })
 
   // 监听右键事件：主动结束当前绘制逻辑
   map.addEventListener("rightclick", () => {
     if (activeTool.value === 'line') {
-      lineTool.close()
+      lineTool?.close?.()
       activeTool.value = null
     } else if (activeTool.value === 'polygon') {
-      polygonTool.close()
+      polygonTool?.close?.()
       activeTool.value = null
 
       // 兜底提取面的坐标（右键提前结束时，有可能没有触发 draw 事件）
       setTimeout(() => {
-        const polygons = polygonTool.getPolygons()
+        if (showUploadModal.value) return
+        const polygons = polygonTool?.getPolygons?.()
         if (polygons && polygons.length > 0) {
           const latestPolygon = polygons[polygons.length - 1]
           currentGeometry.value = lngLatsToWkt(latestPolygon.getLngLats())
@@ -345,7 +368,7 @@ const initMap = () => {
         }
       }, 100)
     } else if (activeTool.value === 'point') {
-      markTool.close()
+      markTool?.close?.()
       activeTool.value = null
     }
   })
@@ -457,6 +480,12 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  try { markTool?.destroy?.() } catch {}
+  try { lineTool?.destroy?.() } catch {}
+  try { polygonTool?.destroy?.() } catch {}
+  markTool = null
+  lineTool = null
+  polygonTool = null
   if (mapInstance) {
     mapInstance = null
   }

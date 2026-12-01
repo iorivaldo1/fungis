@@ -123,3 +123,75 @@ export const loadTiandituScript = async () => {
     document.head.appendChild(script)
   })
 }
+
+let componentsWaitPromise = null
+
+/**
+ * 检查天地图扩展绘图组件（components.js）是否已就绪
+ */
+export const areTiandituComponentsReady = () => {
+  return Boolean(
+    window.T &&
+    typeof window.T.PolylineTool === 'function' &&
+    typeof window.T.PolygonTool === 'function'
+  )
+}
+
+/**
+ * 等待天地图动态注入的 components.js 加载完成（带超时保护，永不抛错或无限阻塞）
+ * @param {number} timeoutMs - 最长等待毫秒数
+ * @returns {Promise<boolean>} 原生组件是否已就绪
+ */
+export const waitForTiandituComponents = (timeoutMs = 1500) => {
+  if (areTiandituComponentsReady()) {
+    return Promise.resolve(true)
+  }
+  if (componentsWaitPromise) {
+    return componentsWaitPromise
+  }
+
+  componentsWaitPromise = new Promise((resolve) => {
+    let settled = false
+    const scriptEl = document.getElementById('TDT_components0')
+
+    const finish = (ready) => {
+      if (settled) return
+      settled = true
+      clearInterval(pollTimer)
+      clearTimeout(timeoutTimer)
+      if (scriptEl) {
+        scriptEl.removeEventListener('load', onLoad)
+        scriptEl.removeEventListener('error', onError)
+      }
+      componentsWaitPromise = null
+      resolve(ready)
+    }
+
+    const onLoad = () => {
+      // 脚本 load 后给微任务一次机会挂载构造函数
+      setTimeout(() => finish(areTiandituComponentsReady()), 0)
+    }
+
+    const onError = () => {
+      finish(areTiandituComponentsReady())
+    }
+
+    if (scriptEl) {
+      scriptEl.addEventListener('load', onLoad)
+      scriptEl.addEventListener('error', onError)
+    }
+
+    const pollTimer = setInterval(() => {
+      if (areTiandituComponentsReady()) {
+        finish(true)
+      }
+    }, 100)
+
+    const timeoutTimer = setTimeout(() => {
+      finish(areTiandituComponentsReady())
+    }, Math.max(0, timeoutMs))
+  })
+
+  return componentsWaitPromise
+}
+

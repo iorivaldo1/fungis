@@ -298,6 +298,13 @@ const portalRoutes = [
       card: { tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'], bg: 'linear-gradient(135deg, #004d40 0%, #5ece90 100%)', featured: true, badge: '✦ 旗舰' } }
   },
   {
+    path: '/mobile-entry',
+    name: 'MobileEntry',
+    component: () => import('../views/Mobile/MobileEntry.vue'),
+    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 6,
+      card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: 'linear-gradient(135deg, #0d3b66 0%, #1d6f8a 100%)', badge: 'MOBILE' } }
+  },
+  {
     path: '/blog',
     name: 'Blog',
     component: RouterView,

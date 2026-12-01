@@ -90,7 +90,7 @@ function preventPbfSpaFallbackPlugin() {
  * 仅 dev 生效（apply: 'serve'）；生产环境由 nginx 的 location ^~ /toomap_fonts/ 提供，
  * 字体不随构建产物发布（避免 33MB 字体进入 dist）。
  */
-function localToomapFontsPlugin(fontsDir) {
+function localToomapFontsPlugin(fontsDir, allowProxyFallback = false) {
   const prefix = '/toomap_fonts/'
   const root = resolve(fontsDir)
 
@@ -121,6 +121,7 @@ function localToomapFontsPlugin(fontsDir) {
         }
 
         if (!filePath.toLowerCase().endsWith('.pbf') || !fs.existsSync(filePath)) {
+          if (allowProxyFallback) return next()
           res.statusCode = 404
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
           res.end('Font Not Found')
@@ -135,18 +136,148 @@ function localToomapFontsPlugin(fontsDir) {
   }
 }
 
+function normalizeHttpProxyTarget(rawTarget, blockedLocalPorts) {
+  const value = (rawTarget || '').trim()
+  if (!value) return ''
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
+    if (!parsed.hostname) return ''
+    const host = parsed.hostname.toLowerCase()
+    const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80')
+    if ((host === 'localhost' || host === '127.0.0.1' || host === '::1') && blockedLocalPorts.includes(port)) {
+      return ''
+    }
+    return parsed.origin
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 当本地未启动 nginx(8088) / GeoServer / Spring Boot(8080) 等外部后端服务，
+ * 或代理目标未配置/无效/指向容器自身的反向代理端口导致自环时，
+ * 避免 Vite 代理抛出 ECONNREFUSED、空 protocol 异常或死循环 500，优雅返回空瓦片 (204) 或 JSON 兜底。
+ */
+function offlineBackendFallbackPlugin({ hasApiProxy, hasGeoserverProxy, hasTileProxy }) {
+  let apiLoopDetected = false
+  return {
+    name: 'offline-backend-fallback',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const rawUrl = req.url || ''
+        const cleanPath = rawUrl.split('?')[0]
+        const isProxyLoop = Boolean(req.headers['x-vite-proxy-hop'])
+        if (isProxyLoop) {
+          apiLoopDetected = true
+        }
+
+        if (
+          (!hasTileProxy || isProxyLoop) &&
+          (cleanPath.startsWith('/tiles_base/') ||
+            cleanPath.startsWith('/tiles_toomap/') ||
+            cleanPath.startsWith('/tiles_sichuan/'))
+        ) {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+
+        if ((!hasApiProxy || apiLoopDetected || isProxyLoop) && (cleanPath === '/get_geo_pg' || cleanPath.startsWith('/get_geo_pg/'))) {
+          if (cleanPath.endsWith('.pbf')) {
+            res.statusCode = 204
+            res.end()
+            return
+          }
+          if (req.method === 'GET' && cleanPath === '/get_geo_pg/api/tianditu/token') {
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ code: 200, data: { token: '73a87062ca36baaed0feebe7989f453a' } }))
+            return
+          }
+          res.statusCode = 503
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ code: 503, msg: 'Backend service not available in this environment' }))
+          return
+        }
+
+        if ((!hasGeoserverProxy || isProxyLoop) && (cleanPath === '/geoserver' || cleanPath.startsWith('/geoserver/'))) {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+
+        next()
+      })
+    }
+  }
+}
+
+function createSafeProxyEntry(target, extra = {}) {
+  return {
+    target,
+    changeOrigin: true,
+    headers: { 'x-vite-proxy-hop': '1' },
+    ...extra,
+    configure(proxy) {
+      proxy.on('proxyReq', (proxyReq) => {
+        if (proxyReq.getHeader('origin')) {
+          proxyReq.setHeader('origin', target)
+        }
+      })
+      proxy.on('error', (_err, req, res) => {
+        if (!res || res.headersSent) return
+        const cleanPath = (req?.url || '').split('?')[0]
+        if (cleanPath.endsWith('.pbf')) {
+          res.writeHead(204)
+          res.end()
+        } else {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ code: 502, msg: 'Upstream proxy unreachable' }))
+        }
+      })
+    }
+  }
+}
+
 export default defineConfig(({ mode }) => {
   // 加载环境变量，根据当前工作目录和 mode (例如 development)
   const env = loadEnv(mode, process.cwd(), '')
-  // 如果 .env 里配置了 VITE_PROXY_TARGET，就用它；否则默认指向 8080
-  const proxyTarget = env.VITE_PROXY_TARGET || 'http://localhost:8080'
+  const isContainerIngressOn8080 = Boolean(process.env.K_SERVICE || process.env.PORT === '8080')
+  const blockedLocalPorts = isContainerIngressOn8080 ? ['3000', '8080'] : ['3000']
+
+  // 优先使用显式代理目标；若未配置/非法/为容器自环端口，则回退到 VITE_API_BASE_URL（如 https://www.fungis.site）
+  const fallbackOrigin = normalizeHttpProxyTarget(env.VITE_API_BASE_URL, blockedLocalPorts)
+  const apiProxyTarget = normalizeHttpProxyTarget(env.VITE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
+  const geoserverProxyTarget = normalizeHttpProxyTarget(env.VITE_GEOSERVER_TARGET, blockedLocalPorts) || fallbackOrigin
+  const tileProxyTarget = normalizeHttpProxyTarget(env.VITE_TILE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
+
+  const proxy = {}
+  if (geoserverProxyTarget) {
+    proxy['/geoserver'] = createSafeProxyEntry(geoserverProxyTarget)
+  }
+  if (apiProxyTarget) {
+    proxy['/get_geo_pg'] = createSafeProxyEntry(apiProxyTarget, { timeout: 600000 })
+  }
+  if (tileProxyTarget) {
+    proxy['/tiles_base'] = createSafeProxyEntry(tileProxyTarget)
+    proxy['/tiles_toomap'] = createSafeProxyEntry(tileProxyTarget)
+    proxy['/tiles_sichuan'] = createSafeProxyEntry(tileProxyTarget)
+    proxy['/toomap_fonts'] = createSafeProxyEntry(tileProxyTarget)
+  }
 
   return {
     plugins: [
       vue(),
       cesium(),
       removeCesiumInjectPlugin(),
-      localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts'),
+      localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts', Boolean(tileProxyTarget)),
+      offlineBackendFallbackPlugin({
+        hasApiProxy: Boolean(apiProxyTarget),
+        hasGeoserverProxy: Boolean(geoserverProxyTarget),
+        hasTileProxy: Boolean(tileProxyTarget)
+      }),
       preventPbfSpaFallbackPlugin()
     ],
     resolve: {
@@ -172,35 +303,9 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 3000,
-      host: true,
-      proxy: {
-        '/geoserver': {
-          target: 'http://localhost:8080',
-          changeOrigin: true
-        },
-
-        '/get_geo_pg': {
-          target: proxyTarget,
-          changeOrigin: true,
-          timeout: 600000
-        },
-
-        '/tiles_base': {
-          target: 'http://localhost:8088',
-          changeOrigin: true
-        },
-
-        // toomap 矢量切片（移动端 3D 页用）：本地 nginx → D:/TOOMAP_DATA/tiles/
-        '/tiles_toomap': {
-          target: 'http://localhost:8088',
-          changeOrigin: true
-        },
-
-        '/tiles_sichuan': {
-          target: 'http://localhost:8088',
-          changeOrigin: true
-        }
-      }
+      host: '0.0.0.0',
+      allowedHosts: true,
+      proxy
     }
   }
 })
