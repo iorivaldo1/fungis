@@ -190,6 +190,73 @@
         <div class="skeleton-loader" v-else></div>
       </div>
 
+      <!-- 地图工作台移动端入口开关配置卡片 -->
+      <div class="metric-card mobile-entry-card">
+        <div class="card-header">
+          <div class="service-info">
+            <div class="service-icon mobile-entry-icon">📱</div>
+            <h3>地图工作台入口配置</h3>
+          </div>
+          <span class="status-badge" :class="showMobileEntry ? 'online' : 'offline-muted'">
+            <span class="pulse-dot"></span>
+            {{ showMobileEntry ? '已开启' : '已关闭' }}
+          </span>
+        </div>
+        <div class="card-body" v-if="!loadingMobileEntry">
+          <div class="token-info-box">
+            <div class="stat-row">
+              <span>当前显示状态</span>
+              <span class="mobile-state-badge" :class="{ active: showMobileEntry }">
+                {{ showMobileEntry ? '已开启 · 菜单与首页卡片可见' : '已关闭 · 默认隐藏（直链仍可访问）' }}
+              </span>
+            </div>
+            <div class="stat-row mt" v-if="mobileEntryUpdatedAt">
+              <span>配置更新时间</span>
+              <span class="stat-value" style="font-size: 12px; color: #94a3b8;">{{ mobileEntryUpdatedAt }}</span>
+            </div>
+          </div>
+
+          <div class="token-edit-form">
+            <div class="switch-control-row">
+              <div class="switch-meta">
+                <span class="switch-title">显示「移动端」子菜单与首页卡片</span>
+                <span class="switch-desc">开启后在左侧「地图工作台」与首页分类卡片中展示移动端入口</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="showMobileEntry"
+                aria-label="切换地图工作台移动端入口显示状态"
+                class="switch-toggle"
+                :class="{ active: showMobileEntry }"
+                :disabled="!isAdmin || updatingMobileEntry"
+                @click="handleToggleMobileEntry"
+              >
+                <span class="switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="permission-tip" v-if="!isAdmin">
+              🔒 只有后台管理员 (serverAdmin 权限) 可以修改地图工作台入口开关。
+            </div>
+            <div class="token-msg" :class="mobileEntryMsgType" v-if="mobileEntryMsg">
+              {{ mobileEntryMsg }}
+            </div>
+
+            <div class="server-sync-hint mobile-sync-hint" v-if="showMobileSyncCommand">
+              <div class="hint-title">💡 服务端全局同步命令 (选填，多终端/访客统一生效)：</div>
+              <div class="command-box">
+                <code>{{ mobileSyncCommand }}</code>
+                <button class="copy-cmd-btn mobile-copy-btn" @click="copyMobileSyncCommand" :title="'点击复制命令'">
+                  {{ copiedMobileCmd ? '已复制 ✔️' : '复制命令' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-loader" v-else></div>
+      </div>
+
       <!-- 整体服务器状态 -->
       <div class="metric-card server-card">
         <div class="card-header">
@@ -366,7 +433,10 @@ import {
   saveLocalMaxZoom,
   getZoomDescription,
   generateServerSyncCommand,
-  STORAGE_TIME_KEY
+  STORAGE_TIME_KEY,
+  getMobileEntryVisible,
+  saveMobileEntryVisible,
+  MOBILE_ENTRY_TIME_KEY
 } from '@/utils/mapConfig.js'
 
 const router = useRouter()
@@ -503,6 +573,75 @@ const copySyncCommand = async () => {
   }
 }
 
+// 地图工作台移动端入口显示开关配置
+const showMobileEntry = ref(false)
+const mobileEntryUpdatedAt = ref('')
+const loadingMobileEntry = ref(true)
+const updatingMobileEntry = ref(false)
+const mobileEntryMsg = ref('')
+const mobileEntryMsgType = ref('success')
+const showMobileSyncCommand = ref(false)
+const mobileSyncCommand = ref('')
+const copiedMobileCmd = ref(false)
+
+const fetchMobileEntryData = async () => {
+  loadingMobileEntry.value = true
+  try {
+    const visible = await getMobileEntryVisible()
+    showMobileEntry.value = visible
+    mobileEntryUpdatedAt.value = localStorage.getItem(MOBILE_ENTRY_TIME_KEY) || ''
+    mobileSyncCommand.value = generateServerSyncCommand(currentMaxZoom.value, visible)
+  } catch (e) {
+    console.error('加载移动端入口开关配置失败:', e)
+  } finally {
+    loadingMobileEntry.value = false
+  }
+}
+
+const handleToggleMobileEntry = async () => {
+  if (!isAdmin.value || updatingMobileEntry.value) return
+  updatingMobileEntry.value = true
+  mobileEntryMsg.value = ''
+  try {
+    const nextVal = await saveMobileEntryVisible(!showMobileEntry.value)
+    showMobileEntry.value = nextVal
+    mobileEntryUpdatedAt.value = new Date().toLocaleString()
+    mobileSyncCommand.value = generateServerSyncCommand(currentMaxZoom.value, nextVal)
+    serverSyncCommand.value = mobileSyncCommand.value
+    showMobileSyncCommand.value = true
+    mobileEntryMsg.value = nextVal
+      ? '✅ 已开启：地图工作台「移动端」子菜单与首页卡片现已显示。'
+      : '✅ 已关闭：地图工作台「移动端」子菜单与首页卡片现已隐藏（直链仍可访问）。'
+    mobileEntryMsgType.value = 'success'
+  } catch (err) {
+    mobileEntryMsg.value = '❌ ' + (err.message || '更新开关配置失败')
+    mobileEntryMsgType.value = 'error'
+  } finally {
+    updatingMobileEntry.value = false
+  }
+}
+
+const copyMobileSyncCommand = async () => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(mobileSyncCommand.value)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = mobileSyncCommand.value
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    copiedMobileCmd.value = true
+    setTimeout(() => {
+      copiedMobileCmd.value = false
+    }, 2500)
+  } catch (e) {
+    console.error('复制命令失败:', e)
+  }
+}
+
 const status = ref({
   server: { state: 'online', cpu: 0, memory: 0, uptime: '0天 0小时', totalMemoryStr: '0 GB', usedMemoryStr: '0 GB' },
   springboot: { state: 'online', latency: 0, connections: 0, memory: 0, processes: [] },
@@ -516,6 +655,7 @@ const handleRefresh = async () => {
   await updateMetrics();
   await fetchTokenData();
   await fetchZoomData();
+  await fetchMobileEntryData();
   loading.value = false;
 }
 
@@ -556,6 +696,7 @@ onMounted(() => {
   fetchStatus()
   fetchTokenData()
   fetchZoomData()
+  fetchMobileEntryData()
 })
 </script>
 
@@ -1241,6 +1382,125 @@ onMounted(() => {
 
 .copy-cmd-btn:hover {
   background: rgba(168, 85, 247, 0.35);
+  color: #fff;
+}
+
+/* 地图工作台移动端入口开关卡片样式 */
+.mobile-entry-card {
+  grid-column: span 1;
+}
+
+.mobile-entry-icon {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.status-badge.offline-muted {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+.mobile-state-badge {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+
+.mobile-state-badge.active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.switch-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.switch-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.switch-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.switch-desc {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.switch-toggle {
+  position: relative;
+  flex-shrink: 0;
+  width: 50px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: #334155;
+  cursor: pointer;
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.switch-toggle.active {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: rgba(52, 211, 153, 0.6);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+}
+
+.switch-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f8fafc;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.switch-toggle.active .switch-thumb {
+  transform: translateX(22px);
+}
+
+.mobile-sync-hint {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.mobile-copy-btn {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.mobile-copy-btn:hover {
+  background: rgba(16, 185, 129, 0.35);
   color: #fff;
 }
 
