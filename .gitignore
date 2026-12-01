@@ -33,7 +33,10 @@ pnpm-debug.log*
 .temp/
 .tmp/
 #libs
-Lib/
+# 必须锚定到仓库根目录：不带前导 / 的 Lib/ 会被当作「任意层级的 Lib 目录」，
+# 而 Windows 下 core.ignorecase=true 使 lib 也命中，结果把 public/Public/lib/ 整棵
+# 第三方库目录（maplibre-gl、leaflet）一起忽略，克隆/导入到其它环境后脚本 404。
+/Lib/
 fungis/
 shaderPros/
 
