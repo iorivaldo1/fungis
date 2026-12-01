@@ -244,14 +244,29 @@ function createSafeProxyEntry(target, extra = {}) {
 export default defineConfig(({ mode }) => {
   // 加载环境变量，根据当前工作目录和 mode (例如 development)
   const env = loadEnv(mode, process.cwd(), '')
-  const isContainerIngressOn8080 = Boolean(process.env.K_SERVICE || process.env.PORT === '8080')
-  const blockedLocalPorts = isContainerIngressOn8080 ? ['3000', '8080'] : ['3000']
+  // 云端沙盒容器特征：入口反代占用 8080 端口，且无本地 nginx(8088) / Spring Boot(8080)
+  const isCloudSandbox = Boolean(process.env.K_SERVICE || process.env.PORT === '8080')
+  const blockedLocalPorts = isCloudSandbox ? ['3000', '8080'] : ['3000']
 
-  // 优先使用显式代理目标；若未配置/非法/为容器自环端口，则回退到 VITE_API_BASE_URL（如 https://www.fungis.site）
-  const fallbackOrigin = normalizeHttpProxyTarget(env.VITE_API_BASE_URL, blockedLocalPorts)
-  const apiProxyTarget = normalizeHttpProxyTarget(env.VITE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
-  const geoserverProxyTarget = normalizeHttpProxyTarget(env.VITE_GEOSERVER_TARGET, blockedLocalPorts) || fallbackOrigin
-  const tileProxyTarget = normalizeHttpProxyTarget(env.VITE_TILE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
+  let apiProxyTarget = ''
+  let geoserverProxyTarget = ''
+  let tileProxyTarget = ''
+  let allowFontProxyFallback = false
+
+  if (isCloudSandbox) {
+    // 云端沙盒：屏蔽 8080 自环与非法值，统一回退到 VITE_API_BASE_URL（如 https://www.fungis.site）
+    const fallbackOrigin = normalizeHttpProxyTarget(env.VITE_API_BASE_URL, blockedLocalPorts)
+    apiProxyTarget = normalizeHttpProxyTarget(env.VITE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
+    geoserverProxyTarget = normalizeHttpProxyTarget(env.VITE_GEOSERVER_TARGET, blockedLocalPorts) || fallbackOrigin
+    tileProxyTarget = normalizeHttpProxyTarget(env.VITE_TILE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
+    allowFontProxyFallback = Boolean(tileProxyTarget)
+  } else {
+    // 本地 IDE 开发：默认走本地 127.0.0.1:8088 (nginx 切片) 与 127.0.0.1:8080 (后端/GeoServer)
+    apiProxyTarget = normalizeHttpProxyTarget(env.VITE_PROXY_TARGET, blockedLocalPorts) || 'http://127.0.0.1:8080'
+    geoserverProxyTarget = normalizeHttpProxyTarget(env.VITE_GEOSERVER_TARGET, blockedLocalPorts) || 'http://127.0.0.1:8080'
+    tileProxyTarget = normalizeHttpProxyTarget(env.VITE_TILE_PROXY_TARGET, blockedLocalPorts) || 'http://127.0.0.1:8088'
+    allowFontProxyFallback = false
+  }
 
   const proxy = {}
   if (geoserverProxyTarget) {
@@ -264,7 +279,9 @@ export default defineConfig(({ mode }) => {
     proxy['/tiles_base'] = createSafeProxyEntry(tileProxyTarget)
     proxy['/tiles_toomap'] = createSafeProxyEntry(tileProxyTarget)
     proxy['/tiles_sichuan'] = createSafeProxyEntry(tileProxyTarget)
-    proxy['/toomap_fonts'] = createSafeProxyEntry(tileProxyTarget)
+    if (allowFontProxyFallback) {
+      proxy['/toomap_fonts'] = createSafeProxyEntry(tileProxyTarget)
+    }
   }
 
   return {
@@ -272,7 +289,7 @@ export default defineConfig(({ mode }) => {
       vue(),
       cesium(),
       removeCesiumInjectPlugin(),
-      localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts', Boolean(tileProxyTarget)),
+      localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts', allowFontProxyFallback),
       offlineBackendFallbackPlugin({
         hasApiProxy: Boolean(apiProxyTarget),
         hasGeoserverProxy: Boolean(geoserverProxyTarget),

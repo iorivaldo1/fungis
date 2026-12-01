@@ -18,12 +18,41 @@ const normalizeTemplate = (val, fallback) => {
   return (s.startsWith('/') || /^https?:\/\//i.test(s)) ? s : fallback
 }
 
-const rawApiBase = typeof import.meta.env.VITE_API_BASE_URL === 'string'
-  ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
-  : ''
-const REMOTE_ASSET_ORIGIN = /^https?:\/\//i.test(rawApiBase)
-  ? rawApiBase
-  : 'https://www.fungis.site'
+const normalizeOrigin = (val) => {
+  const s = typeof val === 'string' ? val.trim() : ''
+  if (!/^https?:\/\//i.test(s)) return ''
+  try {
+    return new URL(s).origin
+  } catch {
+    return ''
+  }
+}
+
+const isLocalAccessHost = (hostname) => {
+  const host = (hostname || '').toLowerCase()
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    /^192\.168\.\d+\.\d+$/.test(host) ||
+    /^10\.\d+\.\d+\.\d+$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host)
+  )
+}
+
+// 本地开发（localhost / 127.0.0.1 / 局域网 IP）走同源 Vite 代理 → 本地 127.0.0.1:8088 与本地字体目录；
+// 云端沙盒（*.run.app）直连远端静态资源域名（VITE_API_BASE_URL，默认 https://www.fungis.site）；
+// 线上自有域名访问时，location.origin 本身就是该域名。
+const isCloudSandboxHost =
+  typeof location !== 'undefined' &&
+  !isLocalAccessHost(location.hostname) &&
+  /\.run\.app$/i.test(location.hostname)
+
+const REMOTE_STATIC_ORIGIN = normalizeOrigin(import.meta.env.VITE_API_BASE_URL) || 'https://www.fungis.site'
+const STATIC_ASSET_ORIGIN = isCloudSandboxHost
+  ? REMOTE_STATIC_ORIGIN
+  : (typeof location !== 'undefined' ? location.origin : '')
 
 // 构建期注入的原始模板（相对路径或完整 URL）
 export const TILE_3D_TEMPLATE = normalizeTemplate(import.meta.env.VITE_TILES_3D, DEFAULT_TEMPLATE)
@@ -46,7 +75,7 @@ export const TILE_3D_MAXZOOM = 17
  */
 export const TILE_3D_URL = /^https?:\/\//i.test(TILE_3D_TEMPLATE)
   ? TILE_3D_TEMPLATE
-  : REMOTE_ASSET_ORIGIN + TILE_3D_TEMPLATE
+  : STATIC_ASSET_ORIGIN + TILE_3D_TEMPLATE
 
 /**
  * 把地址模板替换成一片具体瓦片的地址（仅用于日志与排查）
@@ -102,7 +131,7 @@ const GLYPHS_TEMPLATE = normalizeTemplate(import.meta.env.VITE_FONTS_3D, DEFAULT
 // 同样不能用 new URL()：会把 {fontstack}/{range} 的花括号编码掉
 export const GLYPHS_URL = /^https?:\/\//i.test(GLYPHS_TEMPLATE)
   ? GLYPHS_TEMPLATE
-  : REMOTE_ASSET_ORIGIN + GLYPHS_TEMPLATE
+  : STATIC_ASSET_ORIGIN + GLYPHS_TEMPLATE
 
 export const FONT_STACK = ['Noto Sans Regular']
 
