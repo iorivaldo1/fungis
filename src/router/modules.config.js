@@ -298,10 +298,18 @@ const portalRoutes = [
       card: { tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'], bg: 'linear-gradient(135deg, #004d40 0%, #5ece90 100%)', featured: true, badge: '✦ 旗舰' } }
   },
   {
+    // OSM 底图工作台：四川省 OSM 切片（Planetiler/OpenMapTiles）+ 旗舰版全部业务功能
+    path: '/maplibre-osm',
+    name: 'MapLibreOSM',
+    component: () => import('../views/MapLibreOSM.vue'),
+    meta: { group: 'map-workspace', title: 'OSM+Maplibre-gl.js', icon: 'route', menuOrder: 6,
+      card: { tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'], bg: 'linear-gradient(135deg, #0f2027 0%, #2563eb 55%, #38bdf8 100%)', badge: 'NEW' } }
+  },
+  {
     path: '/mobile-entry',
     name: 'MobileEntry',
     component: () => import('../views/Mobile/MobileEntry.vue'),
-    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 6,
+    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 7,
       card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: 'linear-gradient(135deg, #0d3b66 0%, #1d6f8a 100%)', badge: 'MOBILE' } }
   },
   {

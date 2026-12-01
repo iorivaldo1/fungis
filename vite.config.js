@@ -65,6 +65,7 @@ function preventPbfSpaFallbackPlugin() {
               cleanPath.startsWith('/tiles_toomap') ||
               cleanPath.startsWith('/toomap_fonts') ||
               cleanPath.startsWith('/tiles_sichuan') ||
+              cleanPath.startsWith('/tiles_osm_sichuan') ||
               cleanPath.startsWith('/get_geo_pg')
             ) {
               return next()
@@ -279,6 +280,8 @@ export default defineConfig(({ mode }) => {
     proxy['/tiles_base'] = createSafeProxyEntry(tileProxyTarget)
     proxy['/tiles_toomap'] = createSafeProxyEntry(tileProxyTarget)
     proxy['/tiles_sichuan'] = createSafeProxyEntry(tileProxyTarget)
+    // OSM 底图（/maplibre-osm）：本地 nginx 8088 /tiles_osm_sichuan/ → D:/OSM_SC_PBF/tiles_sichuan_1015
+    proxy['/tiles_osm_sichuan'] = createSafeProxyEntry(tileProxyTarget)
     if (allowFontProxyFallback) {
       proxy['/toomap_fonts'] = createSafeProxyEntry(tileProxyTarget)
     }

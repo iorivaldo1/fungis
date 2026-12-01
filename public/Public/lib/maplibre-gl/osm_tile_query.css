@@ -1,0 +1,202 @@
+/* =========================================================================
+   OSM 矢量切片页专用浮层样式（瓦片查询按钮 / 提示 / 坐标胶囊 / 瓦片弹窗）
+   由 MapLibreOSM.vue 按需加载，类名统一 osm- 前缀避免与旗舰页冲突
+   ========================================================================= */
+
+/* 1. 左上角瓦片查询按钮（贴在 Zoom 徽章右侧） */
+.osm-tile-query-btn {
+    position: absolute;
+    top: 16px;
+    left: 112px;
+    z-index: 1000;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(15, 23, 42, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #e2e8f0;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.osm-tile-query-btn:hover {
+    border-color: #38bdf8;
+    color: #38bdf8;
+    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.22);
+}
+
+.osm-tile-query-btn.active {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #ffffff;
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.42);
+}
+
+.osm-tile-query-btn .osm-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #64748b;
+    transition: all 0.2s ease;
+}
+
+.osm-tile-query-btn.active .osm-status-dot {
+    background-color: #4ade80;
+    box-shadow: 0 0 8px #4ade80;
+}
+
+/* 2. 开启后的操作提示 */
+.osm-query-hint {
+    position: absolute;
+    top: 58px;
+    left: 112px;
+    z-index: 1000;
+    padding: 4px 10px;
+    border-radius: 7px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: #38bdf8;
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    pointer-events: none;
+}
+
+/* 3. 右下角坐标 / 层级 / 俯仰指示胶囊 */
+.osm-coord-pill {
+    position: absolute;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1000;
+    padding: 6px 14px;
+    border-radius: 20px;
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #94a3b8;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.osm-coord-pill b {
+    color: #38bdf8;
+    font-weight: 600;
+}
+
+/* 4. 瓦片信息弹窗（深色磨砂玻璃） */
+.osm-tile-popup .maplibregl-popup-content {
+    background: rgba(15, 23, 42, 0.94) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    padding: 8px 10px;
+    color: #f1f5f9;
+}
+
+.osm-tile-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+    border-bottom-color: rgba(15, 23, 42, 0.94);
+}
+
+.osm-tile-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+    border-top-color: rgba(15, 23, 42, 0.94);
+}
+
+.osm-tile-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+    border-right-color: rgba(15, 23, 42, 0.94);
+}
+
+.osm-tile-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+    border-left-color: rgba(15, 23, 42, 0.94);
+}
+
+.osm-tile-popup .maplibregl-popup-close-button {
+    color: #94a3b8;
+    padding: 2px 6px;
+    font-size: 14px;
+    outline: none;
+}
+
+.osm-tile-popup .maplibregl-popup-close-button:hover {
+    color: #f87171;
+    background: transparent;
+}
+
+.osm-tile-popup-body {
+    min-width: 200px;
+    max-width: 240px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+}
+
+.osm-tile-popup-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    color: #38bdf8;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+.osm-tile-popup-row {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 0;
+    font-size: 11px;
+}
+
+.osm-tile-popup-label {
+    color: #94a3b8;
+}
+
+.osm-tile-popup-val {
+    color: #f8fafc;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 600;
+}
+
+.osm-tile-popup-path {
+    margin-top: 5px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    background: rgba(56, 189, 248, 0.08);
+    color: #7dd3fc;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10px;
+    word-break: break-all;
+}
+
+.osm-tile-popup-path b {
+    color: #38bdf8;
+}
+
+.osm-tile-overscaled-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid #f59e0b;
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+    font-size: 10.5px;
+    font-weight: 500;
+}
