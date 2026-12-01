@@ -78,6 +78,7 @@ import IconArrow from '../components/icons/IconArrow.vue'
 import IconGear from '../components/icons/IconGear.vue'
 import { ICONS } from '../components/icons/index.js'
 import { MODULE_GROUPS, routes } from '../router/modules.config.js'
+import { isFeatureEnabled, getMobileEntryVisible } from '@/utils/mapConfig.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,14 +92,21 @@ const collectMenuItems = (routeList, parentPath = '') => {
   for (const r of routeList) {
     const fullPath = r.path.startsWith('/') ? r.path : `${parentPath}/${r.path}`
     if (r.children) items.push(...collectMenuItems(r.children, fullPath))
-    else if (r.meta && r.meta.group) items.push({ path: fullPath, title: r.meta.title, group: r.meta.group, order: r.meta.menuOrder || 0 })
+    else if (r.meta && r.meta.group) items.push({ path: fullPath, title: r.meta.title, group: r.meta.group, order: r.meta.menuOrder || 0, featureFlag: r.meta.featureFlag || null })
   }
   return items
 }
 const menuItems = collectMenuItems(routes)
-const menuGroups = MODULE_GROUPS
-  .filter(g => !g.hidden && g.key !== 'home')
-  .map(g => ({ ...g, items: menuItems.filter(i => i.group === g.key).sort((a, b) => a.order - b.order) }))
+const menuGroups = computed(() =>
+  MODULE_GROUPS
+    .filter(g => !g.hidden && g.key !== 'home')
+    .map(g => ({
+      ...g,
+      items: menuItems
+        .filter(i => i.group === g.key && isFeatureEnabled(i.featureFlag))
+        .sort((a, b) => a.order - b.order)
+    }))
+)
 
 // 各分组展开状态：导航到某分组页面时自动展开该分组
 const expandedGroups = ref({})
@@ -200,6 +208,9 @@ let onTransitionStart = null
 let onTransitionEnd = null
 
 onMounted(async () => {
+  // 异步同步服务端静态配置中的功能开关（若本地已有配置则即时命中）
+  getMobileEntryVisible().catch(() => {})
+
   // 必须等待首次路由解析完成：否则 meta 为空，直访 /mobile、/hhgl 时仍会误触发游客 Token 请求
   if (!router.currentRoute.value.matched.length) {
     await router.isReady()

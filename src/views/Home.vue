@@ -29,10 +29,11 @@
 
 <script setup>
 import { useRouter } from "vue-router";
-import { ref, computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { MODULE_GROUPS, routes } from "../router/modules.config.js";
 import { ICONS } from "../components/icons/index.js";
 import BackgroundSpheres from "../components/BackgroundSpheres.vue";
+import { isFeatureEnabled, getMobileEntryVisible } from "@/utils/mapConfig.js";
 
 const router = useRouter();
 
@@ -48,26 +49,40 @@ const collectCards = (routeList, parentPath = '') => {
     if (r.children) {
       items.push(...collectCards(r.children, fullPath));
     } else if (r.meta && r.meta.card) {
-      items.push({ path: fullPath, title: r.meta.title, icon: ICONS[r.meta.icon], group: r.meta.group, order: r.meta.menuOrder || 0, ...r.meta.card });
+      items.push({
+        path: fullPath,
+        title: r.meta.title,
+        icon: ICONS[r.meta.icon],
+        group: r.meta.group,
+        order: r.meta.menuOrder || 0,
+        featureFlag: r.meta.featureFlag || null,
+        ...r.meta.card
+      });
     }
   }
   return items;
 };
 
-// 推荐卡片置顶，其余按业务分组顺序排列
+// 推荐卡片置顶，其余按业务分组顺序排列；按后台特性开关动态显隐
 const groupOrder = Object.fromEntries(MODULE_GROUPS.map((g, i) => [g.key, i]));
-const cards = collectCards(routes).sort((a, b) =>
+const allCards = collectCards(routes).sort((a, b) =>
   (b.featured ? 1 : 0) - (a.featured ? 1 : 0) || groupOrder[a.group] - groupOrder[b.group] || a.order - b.order);
 
-// 分类 Tab：全部 + 含卡片的业务分组
-const tabs = [
+const cards = computed(() => allCards.filter(c => isFeatureEnabled(c.featureFlag)));
+
+// 分类 Tab：全部 + 含可见卡片的业务分组
+const tabs = computed(() => [
   { key: 'all', label: '全部' },
-  ...MODULE_GROUPS.filter(g => !g.hidden && g.key !== 'home' && cards.some(c => c.group === g.key))
+  ...MODULE_GROUPS.filter(g => !g.hidden && g.key !== 'home' && cards.value.some(c => c.group === g.key))
     .map(g => ({ key: g.key, label: g.label }))
-];
+]);
 const activeTab = ref('all');
 const visibleCards = computed(() =>
-  activeTab.value === 'all' ? cards : cards.filter(c => c.group === activeTab.value));
+  activeTab.value === 'all' ? cards.value : cards.value.filter(c => c.group === activeTab.value));
+
+onMounted(() => {
+  getMobileEntryVisible().catch(() => {});
+});
 </script>
 
 <style scoped>

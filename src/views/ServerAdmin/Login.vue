@@ -44,8 +44,8 @@ import { useRouter } from 'vue-router'
 import { setToken } from '@/utils/request.js'
 
 const router = useRouter()
-const username = ref('admin')
-const password = ref('123456')
+const username = ref('')
+const password = ref('')
 const errorMessage = ref('')
 const isLoading = ref(false)
 
