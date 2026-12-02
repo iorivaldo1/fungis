@@ -1211,6 +1211,423 @@ class NavNodeBeaconLayer {
     }
 }
 
+// ==================== 区域边界动态发光着色器 (Boundary Glow Shader) ====================
+const vs_boundary_glow = `#version 300 es
+    in vec2 a_pos;        // 墨卡托平面基准坐标 (x, y)
+    in vec2 a_normal;     // Miter 单位/修正法线 (nx, ny)
+    in float a_side;      // 侧向偏移 [-1.0, 1.0]
+    in float a_dist;      // 沿环累积墨卡托距离
+    in float a_progress;  // 沿单环归一化周长进度 [0.0, 1.0]
+
+    uniform mat4 u_matrix;
+    uniform float u_pixel_size; // 1 像素对应的墨卡托单位: 1.0 / (512.0 * 2^zoom)
+    uniform float u_line_width; // 发光带总像素宽度
+
+    out vec2 v_uv;        // x: 累积距离, y: 侧向 [-1.0, 1.0]
+    out float v_progress;
+
+    void main() {
+        vec2 offset = a_normal * (a_side * u_line_width * 0.5 * u_pixel_size);
+        vec2 pos = a_pos + offset;
+        gl_Position = u_matrix * vec4(pos, 0.0, 1.0);
+
+        v_uv = vec2(a_dist, a_side);
+        v_progress = a_progress;
+    }
+`;
+
+const fs_boundary_glow = `#version 300 es
+    precision highp float;
+
+    in vec2 v_uv;
+    in float v_progress;
+
+    uniform float u_time;
+    uniform float u_zoom_scale; // 512.0 * 2^zoom
+    uniform float u_speed;      // 能量波行进速度 (像素/秒)
+    uniform vec3 u_halo_color;  // 外层辉光色
+    uniform vec3 u_core_color;  // 边界高亮主色
+
+    out vec4 fragColor;
+
+    void main() {
+        float absSide = abs(v_uv.y);
+        // 边缘平滑羽化，防止矩形条带出现硬边界
+        float edgeMask = 1.0 - smoothstep(0.62, 1.0, absSide);
+        if (edgeMask <= 0.002) discard;
+
+        // 1. 多层光学霓虹衰减（外层宽辉光 + 高对比霓虹管 + 锐利亮芯）
+        float outerGlow = exp(-absSide * 3.6) * edgeMask;
+        float tube = 1.0 - smoothstep(0.08, 0.34, absSide);
+        float core = 1.0 - smoothstep(0.0, 0.14, absSide);
+
+        // 2. 整体呼吸脉冲
+        float breathe = 0.85 + 0.15 * sin(u_time * 2.6);
+
+        // 3. 沿边界周长的像素级流动能量波纹
+        float pixelDist = v_uv.x * u_zoom_scale;
+        float wave = 0.5 + 0.5 * sin((pixelDist - u_time * u_speed) * 0.085);
+        float energyPulse = smoothstep(0.35, 0.98, wave);
+
+        // 4. 双道环绕边界高速流光（含平滑头部光晕与长拖尾）
+        float head1 = fract(u_time * 0.11);
+        float trail1 = fract(head1 - v_progress);
+        float front1 = min(trail1, 1.0 - trail1);
+        float streamer1 = max(
+            exp(-front1 * 45.0),
+            exp(-trail1 * 11.0) * smoothstep(1.0, 0.96, trail1)
+        );
+
+        float head2 = fract(u_time * 0.11 + 0.5);
+        float trail2 = fract(head2 - v_progress);
+        float front2 = min(trail2, 1.0 - trail2);
+        float streamer2 = max(
+            exp(-front2 * 45.0),
+            exp(-trail2 * 11.0) * smoothstep(1.0, 0.96, trail2)
+        );
+
+        float streamer = clamp(max(streamer1, streamer2), 0.0, 1.0);
+
+        // 5. 高对比色彩合成（兼顾深色大屏与浅色矢量底图）
+        vec3 whiteCyan = vec3(0.90, 0.99, 1.0);
+        vec3 col = u_halo_color * outerGlow * (0.78 + 0.22 * breathe);
+        col = mix(col, u_core_color, clamp(tube * 0.92 + energyPulse * outerGlow * 0.45, 0.0, 1.0));
+        col = mix(col, whiteCyan, clamp(core * 0.78 + streamer * (tube * 0.95 + outerGlow * 0.48), 0.0, 1.0));
+
+        float alpha = clamp(
+            outerGlow * (0.64 * breathe + 0.24 * energyPulse) +
+            tube * 0.90 +
+            streamer * edgeMask * 0.52,
+            0.0,
+            1.0
+        );
+
+        fragColor = vec4(col * alpha, alpha);
+    }
+`;
+
+/**
+ * BoundaryGlowLayer - 区域行政/路网边界动态发光 WebGL 着色器图层 (MapLibre CustomLayer)
+ */
+class BoundaryGlowLayer {
+    constructor(options = {}) {
+        this.id = options.id || 'xzq-boundary-shader-layer';
+        this.type = 'custom';
+        this.renderingMode = '2d';
+        this.vs = options.vs || vs_boundary_glow;
+        this.fs = options.fs || fs_boundary_glow;
+        this.lineWidth = options.lineWidth || 20.0;
+        this.speed = options.speed !== undefined ? options.speed : 68.0;
+        this.haloColor = options.haloColor || [0.02, 0.52, 1.0];
+        this.coreColor = options.coreColor || [0.22, 0.88, 1.0];
+
+        this.geojson = options.geojson || null;
+        this.rings = this.geojson ? this.extractRingsFromGeoJson(this.geojson) : [];
+        this.map = null;
+        this.gl = null;
+        this.program = null;
+        this.vertexBuffer = null;
+        this.vertexCount = 0;
+        this.needsUpdate = true;
+        this.startTime = performance.now();
+        this.visible = true;
+    }
+
+    extractRingsFromGeoJson(geojson) {
+        const rings = [];
+        const pushRing = (coords, forceClosed = true) => {
+            if (!Array.isArray(coords) || coords.length < 2) return;
+            const cleaned = [];
+            for (let i = 0; i < coords.length; i++) {
+                const c = coords[i];
+                if (!Array.isArray(c) || c.length < 2) continue;
+                const lng = Number(c[0]);
+                const lat = Number(c[1]);
+                if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+                if (cleaned.length > 0) {
+                    const prev = cleaned[cleaned.length - 1];
+                    if (Math.abs(lng - prev[0]) < 1e-8 && Math.abs(lat - prev[1]) < 1e-8) continue;
+                }
+                cleaned.push([lng, lat]);
+            }
+            if (cleaned.length < 2) return;
+            const first = cleaned[0];
+            const last = cleaned[cleaned.length - 1];
+            const isClosed = forceClosed || (Math.abs(first[0] - last[0]) < 1e-7 && Math.abs(first[1] - last[1]) < 1e-7);
+            if (isClosed && (Math.abs(first[0] - last[0]) > 1e-7 || Math.abs(first[1] - last[1]) > 1e-7)) {
+                cleaned.push([first[0], first[1]]);
+            }
+            if (cleaned.length >= 2) {
+                rings.push({ coords: cleaned, closed: isClosed });
+            }
+        };
+
+        const walkGeometry = (geom) => {
+            if (!geom) return;
+            switch (geom.type) {
+                case 'Polygon':
+                    if (Array.isArray(geom.coordinates)) {
+                        geom.coordinates.forEach(ring => pushRing(ring, true));
+                    }
+                    break;
+                case 'MultiPolygon':
+                    if (Array.isArray(geom.coordinates)) {
+                        geom.coordinates.forEach(poly => {
+                            if (Array.isArray(poly)) poly.forEach(ring => pushRing(ring, true));
+                        });
+                    }
+                    break;
+                case 'LineString':
+                    pushRing(geom.coordinates, false);
+                    break;
+                case 'MultiLineString':
+                    if (Array.isArray(geom.coordinates)) {
+                        geom.coordinates.forEach(line => pushRing(line, false));
+                    }
+                    break;
+                case 'GeometryCollection':
+                    if (Array.isArray(geom.geometries)) {
+                        geom.geometries.forEach(walkGeometry);
+                    }
+                    break;
+                case 'Feature':
+                    walkGeometry(geom.geometry);
+                    break;
+                case 'FeatureCollection':
+                    if (Array.isArray(geom.features)) {
+                        geom.features.forEach(walkGeometry);
+                    }
+                    break;
+            }
+        };
+
+        walkGeometry(geojson);
+        return rings;
+    }
+
+    setGeoJson(geojson) {
+        this.geojson = geojson || null;
+        this.rings = geojson ? this.extractRingsFromGeoJson(geojson) : [];
+        this.needsUpdate = true;
+        if (this.map) {
+            this.map.triggerRepaint();
+        }
+    }
+
+    clear() {
+        this.setGeoJson(null);
+    }
+
+    buildBuffers(gl) {
+        if (!gl) return;
+        if (!this.rings || this.rings.length === 0) {
+            this.vertexCount = 0;
+            return;
+        }
+
+        const vertexData = [];
+
+        const pushVertex = (p, n, side, dist, prog) => {
+            vertexData.push(p.x, p.y, n.x, n.y, side, dist, prog);
+        };
+
+        for (let rIdx = 0; rIdx < this.rings.length; rIdx++) {
+            const ring = this.rings[rIdx];
+            const pts = ring.coords.map(c => maplibregl.MercatorCoordinate.fromLngLat(c));
+            const N = pts.length;
+            if (N < 2) continue;
+
+            const cumDist = new Float32Array(N);
+            let totalDist = 0;
+            for (let i = 1; i < N; i++) {
+                totalDist += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+                cumDist[i] = totalDist;
+            }
+            if (totalDist <= 0) continue;
+
+            const segNormal = (a, b) => {
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const len = Math.hypot(dx, dy) || 1.0;
+                return { x: -dy / len, y: dx / len };
+            };
+
+            const isClosedLoop = ring.closed && N >= 4;
+            const normals = new Array(N);
+
+            for (let i = 0; i < N; i++) {
+                let n1, n2;
+                if (i === 0) {
+                    if (isClosedLoop) {
+                        n1 = segNormal(pts[N - 2], pts[0]);
+                        n2 = segNormal(pts[0], pts[1]);
+                    } else {
+                        normals[i] = segNormal(pts[0], pts[1]);
+                        continue;
+                    }
+                } else if (i === N - 1) {
+                    if (isClosedLoop) {
+                        normals[i] = normals[0];
+                        continue;
+                    } else {
+                        normals[i] = segNormal(pts[N - 2], pts[N - 1]);
+                        continue;
+                    }
+                } else {
+                    n1 = segNormal(pts[i - 1], pts[i]);
+                    n2 = segNormal(pts[i], pts[i + 1]);
+                }
+
+                const sumX = n1.x + n2.x;
+                const sumY = n1.y + n2.y;
+                const sumLen = Math.hypot(sumX, sumY);
+                if (sumLen < 0.001) {
+                    normals[i] = n1;
+                } else {
+                    const nx = sumX / sumLen;
+                    const ny = sumY / sumLen;
+                    const cosA = nx * n1.x + ny * n1.y;
+                    const miter = (cosA > 0.25) ? Math.min(1.0 / cosA, 2.2) : 1.6;
+                    normals[i] = { x: nx * miter, y: ny * miter };
+                }
+            }
+
+            // 用退化三角形拼接多环，单次 drawArrays(TRIANGLE_STRIP) 完成绘制
+            if (vertexData.length > 0) {
+                const prevStride = vertexData.length - 7;
+                for (let k = 0; k < 7; k++) vertexData.push(vertexData[prevStride + k]);
+                pushVertex(pts[0], normals[0], -1.0, cumDist[0], 0.0);
+            }
+
+            for (let i = 0; i < N; i++) {
+                const prog = cumDist[i] / totalDist;
+                pushVertex(pts[i], normals[i], -1.0, cumDist[i], prog);
+                pushVertex(pts[i], normals[i], 1.0, cumDist[i], prog);
+            }
+        }
+
+        this.vertexCount = vertexData.length / 7;
+        if (this.vertexCount === 0) return;
+
+        if (!this.vertexBuffer) this.vertexBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertexData), gl.DYNAMIC_DRAW);
+    }
+
+    onAdd(map, gl) {
+        this.map = map;
+        this.gl = gl;
+        this.needsUpdate = true;
+
+        const vsShader = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vsShader, this.vs);
+        gl.compileShader(vsShader);
+        if (!gl.getShaderParameter(vsShader, gl.COMPILE_STATUS)) {
+            console.error('BoundaryGlowLayer VS Error:', gl.getShaderInfoLog(vsShader));
+        }
+
+        const fsShader = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fsShader, this.fs);
+        gl.compileShader(fsShader);
+        if (!gl.getShaderParameter(fsShader, gl.COMPILE_STATUS)) {
+            console.error('BoundaryGlowLayer FS Error:', gl.getShaderInfoLog(fsShader));
+        }
+
+        this.program = gl.createProgram();
+        gl.attachShader(this.program, vsShader);
+        gl.attachShader(this.program, fsShader);
+        gl.linkProgram(this.program);
+        if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
+            console.error('BoundaryGlowLayer Link Error:', gl.getProgramInfoLog(this.program));
+        }
+        gl.deleteShader(vsShader);
+        gl.deleteShader(fsShader);
+
+        this.aPos = gl.getAttribLocation(this.program, 'a_pos');
+        this.aNormal = gl.getAttribLocation(this.program, 'a_normal');
+        this.aSide = gl.getAttribLocation(this.program, 'a_side');
+        this.aDist = gl.getAttribLocation(this.program, 'a_dist');
+        this.aProgress = gl.getAttribLocation(this.program, 'a_progress');
+
+        this.uMatrix = gl.getUniformLocation(this.program, 'u_matrix');
+        this.uPixelSize = gl.getUniformLocation(this.program, 'u_pixel_size');
+        this.uZoomScale = gl.getUniformLocation(this.program, 'u_zoom_scale');
+        this.uLineWidth = gl.getUniformLocation(this.program, 'u_line_width');
+        this.uSpeed = gl.getUniformLocation(this.program, 'u_speed');
+        this.uTime = gl.getUniformLocation(this.program, 'u_time');
+        this.uHaloColor = gl.getUniformLocation(this.program, 'u_halo_color');
+        this.uCoreColor = gl.getUniformLocation(this.program, 'u_core_color');
+
+        this.buildBuffers(gl);
+    }
+
+    render(gl, matrix) {
+        if (!this.program || !this.visible) return;
+        if (this.map && this.map.getLayoutProperty && this.map.getLayoutProperty(this.id, 'visibility') === 'none') {
+            return;
+        }
+
+        if (this.needsUpdate) {
+            this.buildBuffers(gl);
+            this.needsUpdate = false;
+        }
+
+        if (this.vertexCount === 0) return;
+
+        gl.useProgram(this.program);
+        gl.uniformMatrix4fv(this.uMatrix, false, matrix);
+
+        const zoom = this.map.getZoom();
+        const zoomPow = Math.pow(2.0, zoom);
+        const pixelSize = 1.0 / (512.0 * zoomPow);
+        const zoomScale = 512.0 * zoomPow;
+
+        gl.uniform1f(this.uPixelSize, pixelSize);
+        gl.uniform1f(this.uZoomScale, zoomScale);
+        gl.uniform1f(this.uLineWidth, this.lineWidth);
+        gl.uniform1f(this.uSpeed, this.speed);
+        gl.uniform3fv(this.uHaloColor, this.haloColor);
+        gl.uniform3fv(this.uCoreColor, this.coreColor);
+
+        const elapsed = (performance.now() - this.startTime) / 1000.0;
+        gl.uniform1f(this.uTime, elapsed);
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+        const stride = 7 * Float32Array.BYTES_PER_ELEMENT;
+
+        gl.enableVertexAttribArray(this.aPos);
+        gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, stride, 0);
+
+        gl.enableVertexAttribArray(this.aNormal);
+        gl.vertexAttribPointer(this.aNormal, 2, gl.FLOAT, false, stride, 2 * 4);
+
+        gl.enableVertexAttribArray(this.aSide);
+        gl.vertexAttribPointer(this.aSide, 1, gl.FLOAT, false, stride, 4 * 4);
+
+        gl.enableVertexAttribArray(this.aDist);
+        gl.vertexAttribPointer(this.aDist, 1, gl.FLOAT, false, stride, 5 * 4);
+
+        gl.enableVertexAttribArray(this.aProgress);
+        gl.vertexAttribPointer(this.aProgress, 1, gl.FLOAT, false, stride, 6 * 4);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, this.vertexCount);
+
+        this.map.triggerRepaint();
+    }
+
+    onRemove(map, gl) {
+        if (this.program) gl.deleteProgram(this.program);
+        if (this.vertexBuffer) gl.deleteBuffer(this.vertexBuffer);
+        this.program = null;
+        this.vertexBuffer = null;
+        this.gl = null;
+        this.map = null;
+    }
+}
+
 // 挂载到全局
 if (typeof window !== 'undefined') {
     window.vs1 = typeof vs1 !== 'undefined' ? vs1 : null;
@@ -1230,4 +1647,9 @@ if (typeof window !== 'undefined') {
     window.vs_nav_node = vs_nav_node;
     window.fs_nav_node = fs_nav_node;
     window.NavNodeBeaconLayer = NavNodeBeaconLayer;
+
+    // 区域边界动态发光 Shader 与 WebGL CustomLayer
+    window.vs_boundary_glow = vs_boundary_glow;
+    window.fs_boundary_glow = fs_boundary_glow;
+    window.BoundaryGlowLayer = BoundaryGlowLayer;
 }

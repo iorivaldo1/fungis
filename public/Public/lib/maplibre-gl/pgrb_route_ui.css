@@ -1979,755 +1979,1211 @@ select.coord-input option {
 }
 
 /* =========================================================================
-   现代化紧凑型科技风 Route Panel 重构增强样式
+   精密深空地理仪表台 Route Panel 设计系统 (Precision Geospatial Instrument)
    ========================================================================= */
 
-/* 面板整体尺寸与流线设计 */
-.route-panel {
-    width: 350px;
-    max-height: calc(90vh - 32px);
-    background: rgba(13, 20, 36, 0.92);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(56, 189, 248, 0.22);
-    border-radius: 12px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 1px rgba(56, 189, 248, 0.35);
-}
+#routePanel.route-panel {
+    --rp-surface: rgba(11, 17, 30, 0.92);
+    --rp-surface-elevated: rgba(20, 30, 48, 0.80);
+    --rp-surface-subtle: rgba(15, 23, 42, 0.65);
+    --rp-surface-hover: rgba(30, 41, 59, 0.88);
+    --rp-border: rgba(148, 163, 184, 0.14);
+    --rp-border-strong: rgba(148, 163, 184, 0.26);
+    --rp-text-primary: #f1f5f9;
+    --rp-text-secondary: #94a3b8;
+    --rp-text-muted: #64748b;
+    --rp-accent: #38bdf8;
+    --rp-accent-strong: #0284c7;
+    --rp-origin: #10b981;
+    --rp-dest: #ef4444;
+    --rp-amber: #f59e0b;
+    --rp-font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    --rp-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --rp-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-.panel-header-compact {
+    position: absolute;
+    top: 16px;
+    right: 58px;
+    z-index: 1000;
+    width: 344px;
+    max-width: calc(100vw - 74px);
+    max-height: calc(100vh - 96px);
+    padding: 14px;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 11px;
+    background: var(--rp-surface);
+    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    border: 1px solid var(--rp-border-strong);
+    border-radius: 14px;
+    box-shadow:
+        0 20px 48px rgba(2, 6, 23, 0.68),
+        0 4px 12px rgba(2, 6, 23, 0.36),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: var(--rp-text-primary);
+    font-family: var(--rp-font-sans);
+    letter-spacing: 0.01em;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
 }
 
-.panel-title-compact {
-    font-size: 13px;
-    font-weight: 700;
-    color: #38bdf8;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    letter-spacing: 0.3px;
+#routePanel.route-panel *,
+#routePanel.route-panel *::before,
+#routePanel.route-panel *::after {
+    box-sizing: border-box;
 }
 
-.panel-header-actions {
+#routePanel.route-panel :is(button, select, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--rp-accent);
+    outline-offset: 1px;
+}
+
+/* 1. 顶部操作行：全宽行政级别分段器 + 极简关闭按钮 */
+#routePanel .panel-top-row {
     display: flex;
     align-items: center;
     gap: 8px;
+    padding: 0;
 }
 
-/* 顶部微型胶囊按钮 (路网管理) */
-.btn-header-capsule {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 7px;
-    background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.3);
-    border-radius: 9999px;
-    color: #7dd3fc;
-    font-size: 10.5px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.btn-header-capsule:hover {
-    background: rgba(56, 189, 248, 0.25);
-    border-color: #38bdf8;
-    color: #ffffff;
-}
-
-/* 紧凑模块卡片容器 */
-.compact-section-box {
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 8px;
-    padding: 6px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-/* 级别微型胶囊切换器 (替代传统臃肿 radio) */
-.level-pill-group {
+#routePanel .level-pill-group {
+    flex: 1;
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    gap: 3px;
-    background: rgba(15, 23, 42, 0.7);
-    padding: 2px;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.level-pill-group .level-radio-item {
-    margin: 0;
-    padding: 3px 0;
-    text-align: center;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.level-pill-group .level-radio-item input[type="radio"] {
-    display: none;
-}
-
-.level-pill-group .level-radio-item .pill-text {
-    font-size: 10.5px;
-    color: #94a3b8;
-    font-weight: 500;
-    line-height: 1;
-}
-
-.level-pill-group .level-radio-item:hover {
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.level-pill-group .level-radio-item.active {
-    background: #0284c7;
-    box-shadow: 0 1px 4px rgba(2, 132, 199, 0.4);
-}
-
-.level-pill-group .level-radio-item.active .pill-text {
-    color: #ffffff;
-    font-weight: 600;
-}
-
-/* 紧凑路网下拉框 */
-.compact-select {
-    width: 100%;
-    background: rgba(15, 23, 42, 0.85);
-    border: 1px solid rgba(56, 189, 248, 0.2);
-    border-radius: 6px;
-    color: #f1f5f9;
-    font-size: 11.5px;
-    padding: 5px 8px;
-    outline: none;
-    cursor: pointer;
-    transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.compact-select:focus {
-    border-color: #38bdf8;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
-}
-
-/* 规划模式极简分段控制器 (Segmented Control) */
-.paradigm-segmented-bar {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 4px;
-    background: rgba(15, 23, 42, 0.7);
+    gap: 2px;
     padding: 3px;
-    border-radius: 7px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--rp-surface-subtle);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
 }
 
-.paradigm-segmented-bar .paradigm-item {
+#routePanel .level-pill-group .level-radio-item {
     margin: 0;
-    padding: 4px 2px;
+    height: 26px;
+    padding: 0 4px;
+    border-radius: 6px;
+    cursor: pointer;
     display: flex;
-    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    border-radius: 5px;
-    cursor: pointer;
-    border: 1px solid transparent;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    background: transparent;
+    transition: background-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease), box-shadow 0.16s var(--rp-ease);
+    user-select: none;
 }
 
-.paradigm-segmented-bar .paradigm-item span {
-    font-size: 11px;
+#routePanel .level-pill-group .level-radio-item input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+    width: 0;
+    height: 0;
+}
+
+#routePanel .level-pill-group .level-radio-item .pill-text {
+    font-size: 11.5px;
     font-weight: 500;
-    color: #94a3b8;
+    color: var(--rp-text-secondary);
     line-height: 1;
+    white-space: nowrap;
 }
 
-.paradigm-segmented-bar .paradigm-item .sub-label {
-    font-size: 9.5px;
-    color: #64748b;
-    font-weight: 400;
-}
-
-.paradigm-segmented-bar .paradigm-item:hover {
+#routePanel .level-pill-group .level-radio-item:hover:not(.active) {
     background: rgba(255, 255, 255, 0.05);
 }
 
-.paradigm-segmented-bar .paradigm-item.active {
-    background: rgba(14, 165, 233, 0.22);
-    border-color: rgba(56, 189, 248, 0.5);
-    box-shadow: 0 1px 6px rgba(14, 165, 233, 0.25);
+#routePanel .level-pill-group .level-radio-item:hover:not(.active) .pill-text {
+    color: var(--rp-text-primary);
 }
 
-.paradigm-segmented-bar .paradigm-item.active span {
-    color: #38bdf8;
+#routePanel .level-pill-group .level-radio-item.active {
+    background: rgba(30, 41, 59, 0.96);
+    box-shadow:
+        inset 0 0 0 1px rgba(56, 189, 248, 0.36),
+        0 1px 4px rgba(2, 6, 23, 0.45);
+}
+
+#routePanel .level-pill-group .level-radio-item.active .pill-text {
+    color: #e0f2fe;
     font-weight: 600;
 }
 
-.paradigm-segmented-bar .paradigm-item.active .sub-label {
-    color: #bae6fd;
-}
-
-/* 起终点流线型卡片 (Waypoints Container) */
-.waypoints-flow-card {
-    position: relative;
-    background: rgba(15, 23, 42, 0.7);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 9px;
-    padding: 6px 36px 6px 26px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-/* 左侧流线型连线 */
-.waypoints-timeline {
-    position: absolute;
-    left: 10px;
-    top: 14px;
-    bottom: 14px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: space-between;
-    pointer-events: none;
-}
-
-.waypoint-node {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.waypoint-node.start-node {
-    background: #10b981;
-    box-shadow: 0 0 6px #10b981;
-}
-
-.waypoint-node.end-node {
-    background: #ef4444;
-    box-shadow: 0 0 6px #ef4444;
-}
-
-.waypoint-line {
-    flex: 1;
-    width: 1px;
-    margin: 3px 0;
-    border-left: 1.5px dashed rgba(148, 163, 184, 0.35);
-}
-
-/* 起终点直接点选容器 (无冗余嵌套卡片，直接在面板中扁平排列) */
-.waypoints-direct-container {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.waypoint-click-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 8px;
-    background: rgba(30, 41, 59, 0.5);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 7px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.waypoint-click-row:hover {
-    background: rgba(30, 41, 59, 0.8);
-    border-color: rgba(56, 189, 248, 0.3);
-}
-
-.waypoint-click-row.has-coord {
-    background: rgba(30, 41, 59, 0.7);
-    border-color: rgba(56, 189, 248, 0.25);
-}
-
-.waypoint-row-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    overflow: hidden;
-}
-
-.waypoint-badge {
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
+#routePanel .panel-close-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 10px;
-    font-weight: 700;
-    flex-shrink: 0;
-}
-
-.waypoint-badge.start {
-    background: #10b981;
-    color: #ffffff;
-    box-shadow: 0 0 6px rgba(16, 185, 129, 0.4);
-}
-
-.waypoint-badge.end {
-    background: #ef4444;
-    color: #ffffff;
-    box-shadow: 0 0 6px rgba(239, 68, 68, 0.4);
-}
-
-.waypoint-text {
-    font-size: 11px;
-    color: #94a3b8;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-family: monospace, sans-serif;
-}
-
-.waypoint-click-row.has-coord .waypoint-text {
-    color: #e2e8f0;
-    font-weight: 600;
-}
-
-.btn-waypoint-pick {
-    height: 24px;
-    padding: 0 8px;
-    background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.3);
-    border-radius: 5px;
-    color: #7dd3fc;
-    font-size: 10.5px;
-    font-weight: 500;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--rp-text-muted);
     cursor: pointer;
     flex-shrink: 0;
-    transition: all 0.2s ease;
+    transition: background-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease);
 }
 
-.btn-waypoint-pick:hover, .btn-waypoint-pick.active {
-    background: rgba(56, 189, 248, 0.28);
-    border-color: #38bdf8;
-    color: #ffffff;
+#routePanel .panel-close-btn:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: var(--rp-border);
+    color: var(--rp-text-primary);
+    transform: none;
 }
 
-.btn-waypoint-pick.active {
-    animation: pulse-picker 1s infinite alternate;
-}
-
-@keyframes pulse-picker {
-    from { box-shadow: 0 0 2px #38bdf8; }
-    to { box-shadow: 0 0 8px #38bdf8; }
-}
-
-/* 快捷工具栏：互换起终点 + 弹出坐标输入框按钮 */
-.waypoint-toolbar-row {
+/* 2. 路网选择行：定制化深色下拉框 + 路网管理按钮 */
+#routePanel .network-select-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
-    padding: 1px 2px;
 }
 
-.btn-waypoint-tool {
+#routePanel .compact-select-wrap {
+    position: relative;
     flex: 1;
-    height: 25px;
+    min-width: 0;
+}
+
+#routePanel .compact-select {
+    width: 100%;
+    height: 36px;
+    padding: 0 32px 0 12px;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
+    color: var(--rp-text-primary);
+    font-family: var(--rp-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: border-color 0.16s var(--rp-ease), background-color 0.16s var(--rp-ease), box-shadow 0.16s var(--rp-ease);
+}
+
+#routePanel .compact-select option {
+    background: #0f172a;
+    color: #f1f5f9;
+}
+
+#routePanel .compact-select:hover {
+    border-color: var(--rp-border-strong);
+    background: var(--rp-surface-hover);
+}
+
+#routePanel .compact-select:focus {
+    border-color: rgba(56, 189, 248, 0.55);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+#routePanel .select-chevron {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--rp-text-secondary);
+    pointer-events: none;
+}
+
+#routePanel .btn-network-manage-icon {
+    height: 36px;
+    padding: 0 11px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 5px;
-    color: #94a3b8;
-    font-size: 10.5px;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
+    color: var(--rp-text-secondary);
+    font-family: var(--rp-font-sans);
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s ease;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
 }
 
-.btn-waypoint-tool:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.18);
-    color: #f1f5f9;
+#routePanel .btn-network-manage-icon:hover {
+    background: var(--rp-surface-hover);
+    border-color: rgba(56, 189, 248, 0.36);
+    color: var(--rp-text-primary);
+}
+
+/* 3. 规划模式三段式分段控制器 */
+#routePanel .paradigm-segmented-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+    padding: 3px;
+    background: var(--rp-surface-subtle);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item {
+    margin: 0;
+    padding: 6px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    font-family: var(--rp-font-sans);
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), box-shadow 0.16s var(--rp-ease);
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item .paradigm-main {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--rp-text-secondary);
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item .sub-label {
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--rp-text-muted);
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item:hover:not(.active) {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item:hover:not(.active) .paradigm-main {
+    color: var(--rp-text-primary);
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item.active {
+    background: rgba(30, 41, 59, 0.96);
+    border-color: rgba(56, 189, 248, 0.34);
+    box-shadow: 0 2px 6px rgba(2, 6, 23, 0.42);
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item.active .paradigm-main {
+    color: var(--rp-accent);
+}
+
+#routePanel .paradigm-segmented-bar .paradigm-item.active .sub-label {
+    color: #cbd5e1;
+}
+
+/* 4. 一体化起终点轨道容器 (单层表面 + 细发丝分隔) */
+#routePanel .waypoints-direct-container {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+/* 当起终点两行同时展示时，渲染连接起终徽标的细竖轨 */
+#routePanel .waypoints-direct-container.has-both-legs::before {
+    content: '';
+    position: absolute;
+    left: 21.5px;
+    top: 34px;
+    width: 1px;
+    height: 20px;
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.55) 0%, rgba(148, 163, 184, 0.28) 50%, rgba(239, 68, 68, 0.55) 100%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+#routePanel .waypoint-click-row {
+    height: 44px;
+    padding: 0 10px 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+    border-radius: 0;
+    cursor: pointer;
+    transition: background-color 0.16s var(--rp-ease);
+}
+
+#routePanel .waypoint-click-row:hover {
+    background: rgba(255, 255, 255, 0.035);
+}
+
+#routePanel .waypoint-click-row.is-picking {
+    background: rgba(14, 165, 233, 0.10);
+}
+
+#routePanel .waypoint-row-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+}
+
+#routePanel .waypoint-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 2;
+}
+
+#routePanel .waypoint-badge.mini {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font-size: 9.5px;
+}
+
+#routePanel .waypoint-badge.start {
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #34d399;
+    box-shadow: none;
+}
+
+#routePanel .waypoint-badge.end {
+    background: rgba(239, 68, 68, 0.18);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #f87171;
+    box-shadow: none;
+}
+
+#routePanel .waypoint-text {
+    font-size: 12px;
+    color: var(--rp-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--rp-font-sans);
+    letter-spacing: 0;
+}
+
+#routePanel .waypoint-click-row.has-coord .waypoint-text {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--rp-text-primary);
+    letter-spacing: -0.01em;
+}
+
+#routePanel .btn-waypoint-pick {
+    height: 26px;
+    padding: 0 9px;
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 6px;
+    color: #cbd5e1;
+    font-family: var(--rp-font-sans);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
+}
+
+#routePanel .btn-waypoint-pick:hover {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #e0f2fe;
+}
+
+#routePanel .btn-waypoint-pick.active {
+    background: rgba(14, 165, 233, 0.24);
+    border-color: var(--rp-accent);
+    color: #ffffff;
+    animation: rp-pick-ring 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes rp-pick-ring {
+    from { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25); }
+    to { box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35); }
+}
+
+/* 集成底部微操作条：互换起终点 | 输入坐标 */
+#routePanel .waypoint-toolbar-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 0;
+    background: rgba(11, 17, 30, 0.35);
+}
+
+#routePanel .btn-waypoint-tool {
+    height: 32px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: var(--rp-text-secondary);
+    font-family: var(--rp-font-sans);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
+}
+
+#routePanel .btn-waypoint-tool + .btn-waypoint-tool {
+    border-left: 1px solid rgba(148, 163, 184, 0.10);
+}
+
+#routePanel .btn-waypoint-tool:hover {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--rp-text-primary);
 }
 
 /* 弹出式经纬度坐标精确输入模态框 */
-.coord-input-modal {
+#routePanel .coord-input-modal {
     position: absolute;
-    top: 10px;
-    left: 10px;
-    right: 10px;
-    background: rgba(15, 23, 42, 0.98);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    border-radius: 10px;
-    padding: 12px;
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.85);
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    background: rgba(11, 17, 30, 0.98);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.82);
     z-index: 1010;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#routePanel .coord-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--rp-border);
+}
+
+#routePanel .coord-modal-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--rp-text-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#routePanel .coord-modal-title svg {
+    color: var(--rp-accent);
+}
+
+#routePanel .coord-modal-close {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--rp-text-muted);
+    cursor: pointer;
+    transition: background-color 0.15s var(--rp-ease), color 0.15s var(--rp-ease);
+}
+
+#routePanel .coord-modal-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--rp-text-primary);
+}
+
+#routePanel .coord-modal-body {
     display: flex;
     flex-direction: column;
     gap: 10px;
 }
 
-.coord-modal-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    padding-bottom: 6px;
-}
-
-.coord-modal-title {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: #38bdf8;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.coord-modal-close {
-    font-size: 16px;
-    color: #64748b;
-    cursor: pointer;
-    line-height: 1;
-}
-
-.coord-modal-close:hover {
-    color: #f87171;
-}
-
-.coord-input-group {
+#routePanel .coord-input-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-}
-
-.coord-group-label {
-    display: flex;
-    align-items: center;
     gap: 5px;
-    font-size: 10.5px;
-    color: #94a3b8;
 }
 
-.coord-inputs-row {
+#routePanel .coord-group-label {
     display: flex;
     align-items: center;
-    gap: 4px;
-    background: rgba(30, 41, 59, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 6px;
-    padding: 3px 6px;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--rp-text-secondary);
 }
 
-.compact-coord-input {
+#routePanel .coord-inputs-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 8px;
+    padding: 0 10px;
+    height: 34px;
+    transition: border-color 0.16s var(--rp-ease);
+}
+
+#routePanel .coord-inputs-row:focus-within {
+    border-color: rgba(56, 189, 248, 0.55);
+}
+
+#routePanel .compact-coord-input {
     flex: 1;
+    min-width: 0;
     background: transparent;
     border: none;
-    color: #f8fafc;
-    font-family: monospace;
-    font-size: 11px;
-    padding: 3px 0;
+    color: var(--rp-text-primary);
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    padding: 0;
     outline: none;
-    width: 0;
 }
 
-.compact-coord-input::placeholder {
-    color: #475569;
-    font-size: 10px;
-    font-family: sans-serif;
-}
-
-.coord-split {
-    color: #475569;
+#routePanel .compact-coord-input::placeholder {
+    color: var(--rp-text-muted);
+    font-family: var(--rp-font-sans);
     font-size: 11px;
+}
+
+#routePanel .coord-split {
+    color: var(--rp-text-muted);
+    font-family: var(--rp-font-mono);
+    font-size: 12px;
     user-select: none;
 }
 
-.coord-modal-footer {
+#routePanel .coord-modal-footer {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    margin-top: 2px;
+    padding-top: 2px;
 }
 
-.btn-coord-clear {
-    padding: 4px 10px;
+#routePanel .btn-coord-clear {
+    height: 30px;
+    padding: 0 12px;
     background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 5px;
-    color: #94a3b8;
-    font-size: 11px;
+    border: 1px solid var(--rp-border);
+    border-radius: 7px;
+    color: var(--rp-text-secondary);
+    font-family: var(--rp-font-sans);
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s var(--rp-ease), color 0.15s var(--rp-ease), border-color 0.15s var(--rp-ease);
 }
 
-.btn-coord-clear:hover {
-    color: #f87171;
-    border-color: rgba(239, 68, 68, 0.3);
+#routePanel .btn-coord-clear:hover {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.10);
 }
 
-.btn-coord-confirm {
-    padding: 4px 12px;
-    background: #0284c7;
-    border: none;
-    border-radius: 5px;
+#routePanel .btn-coord-confirm {
+    height: 30px;
+    padding: 0 14px;
+    background: var(--rp-accent-strong);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 7px;
     color: #ffffff;
-    font-size: 11px;
+    font-family: var(--rp-font-sans);
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s var(--rp-ease);
 }
 
-.btn-coord-confirm:hover {
+#routePanel .btn-coord-confirm:hover {
     background: #0369a1;
 }
 
-/* 规划操作按钮对齐行 */
-.route-panel-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 2px;
-}
-
-/* 路线显隐与规划结果反馈模块 (点击“开始规划路径”后展示) */
-.route-result-section {
+/* 多点模式区块 (1:N / N:1) */
+#routePanel .multi-points-section {
+    margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: 2px;
-    padding-top: 6px;
-    border-top: 1px dashed rgba(255, 255, 255, 0.1);
+    gap: 7px;
 }
 
-/* 路线显隐微型状态栏 */
-.route-status-bar {
+#routePanel .form-label.compact-label {
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 1px 2px;
+    font-size: 12px;
+    color: var(--rp-text-secondary);
 }
 
-.compact-toggle-item {
+#routePanel .multi-section-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    margin: 0;
-    user-select: none;
-}
-
-.compact-toggle-item input[type="checkbox"] {
-    accent-color: #38bdf8;
-    width: 13px;
-    height: 13px;
-    cursor: pointer;
-    margin: 0;
-}
-
-.compact-toggle-item .status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #38bdf8;
-    box-shadow: 0 0 5px #38bdf8;
-}
-
-.compact-toggle-item .status-label {
-    font-size: 11px;
-    color: #94a3b8;
-}
-
-.compact-toggle-item:hover .status-label {
-    color: #e2e8f0;
-}
-
-/* 紧凑 HUD 结果卡片 */
-.result-card-compact {
-    background: rgba(15, 23, 42, 0.75);
-    border: 1px solid rgba(56, 189, 248, 0.2);
-    border-radius: 8px;
-    padding: 7px 10px;
-    display: flex;
-    flex-direction: column;
     gap: 5px;
+    font-weight: 500;
 }
 
-.result-compact-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
+#routePanel .multi-section-sep {
+    color: var(--rp-text-muted);
 }
 
-.res-status-tag {
+#routePanel .multi-count-num {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
-    color: #94a3b8;
+}
+
+#routePanel .multi-count-num.is-origin {
+    color: #34d399;
+}
+
+#routePanel .multi-count-num.is-dest {
+    color: var(--rp-accent);
+}
+
+#routePanel .btn-multi-clear {
+    height: 24px;
+    padding: 0 8px;
+    background: transparent;
+    border: 1px solid var(--rp-border);
+    border-radius: 6px;
+    color: var(--rp-text-secondary);
+    font-family: var(--rp-font-sans);
     font-size: 11px;
+    cursor: pointer;
+    transition: background-color 0.15s var(--rp-ease), color 0.15s var(--rp-ease), border-color 0.15s var(--rp-ease);
 }
 
-.res-nodes-text {
-    font-family: monospace;
-    font-size: 10px;
-    color: #64748b;
+#routePanel .btn-multi-clear:hover {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
 }
 
-.result-compact-body {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 3px;
-    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+#routePanel .multi-action-bar {
+    margin: 0;
 }
 
-.res-metric-item {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-}
-
-.metric-label {
-    font-size: 10.5px;
-    color: #64748b;
-}
-
-.metric-val {
-    font-size: 15px;
-    font-weight: 700;
-    color: #38bdf8;
-    letter-spacing: -0.3px;
-    font-family: system-ui, sans-serif;
-}
-
-.btn-nav-compact {
+#routePanel .btn-multi-pick {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    background: rgba(16, 185, 129, 0.15);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    border-radius: 5px;
-    color: #34d399;
-    font-size: 10.5px;
-    font-weight: 600;
+    justify-content: center;
+    gap: 6px;
+    background: rgba(14, 165, 233, 0.10);
+    border: 1px solid rgba(56, 189, 248, 0.30);
+    border-radius: 8px;
+    color: #7dd3fc;
+    font-family: var(--rp-font-sans);
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
 }
 
-.btn-nav-compact:hover {
-    background: rgba(16, 185, 129, 0.3);
+#routePanel .btn-multi-pick:hover {
+    background: rgba(14, 165, 233, 0.18);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #e0f2fe;
+}
+
+#routePanel .btn-multi-pick.active {
+    background: var(--rp-accent-strong);
+    border-color: var(--rp-accent);
     color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
 }
 
-.btn-nav-compact .arrow-ico {
-    transition: transform 0.2s;
+#routePanel .multi-points-card {
+    margin: 0;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
+    padding: 4px;
+    max-height: 128px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.btn-nav-compact:hover .arrow-ico {
-    transform: translateX(2px);
+#routePanel .multi-point-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    transition: background-color 0.15s var(--rp-ease);
 }
 
-/* 底部操作 Footer 三按钮并排一体化 */
-.compact-footer {
+#routePanel .multi-point-row:hover {
+    background: rgba(255, 255, 255, 0.045);
+}
+
+#routePanel .multi-point-main {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px 10px 12px;
+    min-width: 0;
 }
 
-.btn-primary-plan {
-    flex: 6;
-    height: 34px;
+#routePanel .point-tag-badge {
+    min-width: 24px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-family: var(--rp-font-mono);
+    font-size: 10px;
+    font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    background: linear-gradient(135deg, #0284c7, #2563eb);
-    border: none;
-    border-radius: 7px;
     color: #ffffff;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(2, 132, 199, 0.35);
-    transition: all 0.2s ease;
 }
 
-.btn-primary-plan:hover {
-    background: linear-gradient(135deg, #0369a1, #1d4ed8);
-    box-shadow: 0 3px 12px rgba(2, 132, 199, 0.55);
+#routePanel .point-coords-text {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    color: var(--rp-text-primary);
+}
+
+#routePanel .btn-del-point {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    color: var(--rp-text-muted);
+    font-size: 14px;
+}
+
+#routePanel .btn-del-point:hover {
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+}
+
+#routePanel .empty-points-tip {
+    color: var(--rp-text-muted);
+    font-size: 11.5px;
+    text-align: center;
+    padding: 10px 6px;
+}
+
+/* 5. 主操作行：唯一主焦点 CTA + 克制次级操作 + 重置图标钮 */
+#routePanel .route-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+#routePanel .btn-primary-plan {
+    flex: 1;
+    height: 38px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+    border: 1px solid rgba(125, 211, 252, 0.35);
+    border-radius: 9px;
+    color: #ffffff;
+    font-family: var(--rp-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow:
+        0 4px 14px rgba(2, 132, 199, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    transition: transform 0.16s var(--rp-ease), box-shadow 0.16s var(--rp-ease), filter 0.16s var(--rp-ease);
+}
+
+#routePanel .btn-primary-plan:hover:not(:disabled) {
+    filter: brightness(1.07);
+    box-shadow:
+        0 6px 18px rgba(2, 132, 199, 0.44),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
     transform: translateY(-1px);
 }
 
-.btn-primary-plan:active {
+#routePanel .btn-primary-plan:active:not(:disabled) {
     transform: translateY(0);
+    filter: brightness(0.98);
 }
 
-.btn-secondary-animate {
-    flex: 3;
-    height: 34px;
+#routePanel .btn-primary-plan:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+#routePanel .btn-secondary-animate {
+    flex: none;
+    height: 38px;
+    padding: 0 13px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    border-radius: 7px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    border-radius: 9px;
     color: #fbbf24;
-    font-size: 11.5px;
+    font-family: var(--rp-font-sans);
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
 }
 
-.btn-secondary-animate:hover:not(:disabled) {
-    background: rgba(245, 158, 11, 0.25);
-    border-color: #f59e0b;
-    color: #ffffff;
+#routePanel .btn-secondary-animate:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(251, 191, 36, 0.62);
+    color: #fef3c7;
 }
 
-.btn-secondary-animate:disabled {
+#routePanel .btn-secondary-animate:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
 
-.btn-tertiary-reset {
-    flex: 1.5;
-    height: 34px;
+#routePanel .btn-tertiary-reset {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 7px;
-    color: #94a3b8;
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 9px;
+    color: var(--rp-text-secondary);
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
 }
 
-.btn-tertiary-reset:hover {
-    background: rgba(239, 68, 68, 0.15);
-    border-color: rgba(239, 68, 68, 0.4);
-    color: #f87171;
+#routePanel .btn-tertiary-reset:hover {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.38);
+    color: #fca5a5;
 }
 
-/* 多点模式紧凑适配 */
-.compact-label {
-    margin-bottom: 4px;
+/* 6. 规划结果区：实线分隔 + 自定义开关 + 结构化遥测卡片 */
+#routePanel .route-result-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding-top: 11px;
+    border-top: 1px solid var(--rp-border);
+}
+
+#routePanel .route-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+}
+
+#routePanel .compact-toggle-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    margin: 0;
+    user-select: none;
+    position: relative;
+}
+
+#routePanel .route-toggle-native {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+#routePanel .route-toggle-box {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1px solid var(--rp-border-strong);
+    background: var(--rp-surface-elevated);
+    color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
+}
+
+#routePanel .route-toggle-native:checked + .route-toggle-box {
+    background: var(--rp-accent-strong);
+    border-color: var(--rp-accent);
+    color: #ffffff;
+}
+
+#routePanel .route-toggle-native:focus-visible + .route-toggle-box {
+    outline: 2px solid var(--rp-accent);
+    outline-offset: 2px;
+}
+
+#routePanel .compact-toggle-item .status-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--rp-text-secondary);
+    transition: color 0.15s var(--rp-ease);
+}
+
+#routePanel .compact-toggle-item:hover .status-label {
+    color: var(--rp-text-primary);
+}
+
+#routePanel .res-nodes-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 11px;
+    color: var(--rp-text-muted);
+    white-space: nowrap;
 }
 
-.empty-points-tip {
-    color: #64748b;
-    font-size: 10.5px;
-    text-align: center;
-    padding: 6px 0;
+#routePanel .res-nodes-text .nodes-prefix {
+    font-family: var(--rp-font-sans);
+    color: var(--rp-text-muted);
+}
+
+/* 精密结果卡片 */
+#routePanel .result-card-compact {
+    background: var(--rp-surface-elevated);
+    border: 1px solid var(--rp-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+#routePanel .result-compact-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#routePanel .res-status-tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--rp-text-secondary);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+}
+
+#routePanel .result-compact-body {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 9px;
+    border-top: 1px solid rgba(148, 163, 184, 0.10);
+}
+
+#routePanel .res-metric-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#routePanel .metric-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--rp-text-muted);
+    line-height: 1.2;
+}
+
+#routePanel .metric-val {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--rp-accent);
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+}
+
+#routePanel .btn-nav-compact {
+    height: 32px;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.38);
+    border-radius: 8px;
+    color: #34d399;
+    font-family: var(--rp-font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.16s var(--rp-ease), border-color 0.16s var(--rp-ease), color 0.16s var(--rp-ease);
+}
+
+#routePanel .btn-nav-compact:hover {
+    background: rgba(16, 185, 129, 0.24);
+    border-color: rgba(52, 211, 153, 0.65);
+    color: #ecfdf5;
+}
+
+#routePanel .btn-nav-compact .arrow-ico {
+    transition: transform 0.16s var(--rp-ease);
+}
+
+#routePanel .btn-nav-compact:hover .arrow-ico {
+    transform: translateX(2px);
+}
+
+/* 多路线结果列表 */
+#routePanel .multi-route-stats {
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.10);
+}
+
+#routePanel .multi-stat-summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--rp-text-secondary);
+    margin-bottom: 6px;
+}
+
+#routePanel .multi-stat-sep {
+    color: var(--rp-text-muted);
+}
+
+#routePanel .multi-stat-count {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--rp-accent);
+    font-weight: 600;
+}
+
+#routePanel .multi-route-card-list {
+    margin: 0;
+    max-height: 176px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+#routePanel .multi-route-card-item {
+    width: 100%;
+    padding: 7px 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(11, 17, 30, 0.45);
+    border: 1px solid rgba(148, 163, 184, 0.10);
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: var(--rp-font-sans);
+    transition: background-color 0.15s var(--rp-ease), border-color 0.15s var(--rp-ease);
+}
+
+#routePanel .multi-route-card-item:hover {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.34);
+    transform: none;
+}
+
+#routePanel .multi-route-card-item.selected {
+    background: rgba(14, 165, 233, 0.18);
+    border-color: rgba(56, 189, 248, 0.55);
+    box-shadow: none;
+}
+
+#routePanel .multi-route-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+#routePanel .multi-route-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--rp-text-primary);
+}
+
+#routePanel .multi-route-dist {
+    font-family: var(--rp-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--rp-accent);
+}
+
+/* 移动端窄屏自适应避让 */
+@media (max-width: 540px) {
+    #routePanel.route-panel {
+        top: 12px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-width: none;
+    }
+}
+
+/* 尊重系统减弱动画偏好 */
+@media (prefers-reduced-motion: reduce) {
+    #routePanel.route-panel *,
+    #routePanel.route-panel *::before,
+    #routePanel.route-panel *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+    }
 }

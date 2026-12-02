@@ -1,4 +1,5 @@
 import L from 'leaflet'
+import { createLeafletBoundaryShaderLayer } from '@/utils/leafletBoundaryShaderLayer.js'
 
 /**
  * 路网管理：管理弹窗/建网弹窗/SHP 上传弹窗的开关，路网改名·重编译·删除，
@@ -434,18 +435,7 @@ export function useNetworkManage({
         if (map && geoData && selectedXzqItem.value && selectedXzqItem.value.id === item.id) {
           const cur = getXzqHighlightLayer()
           if (cur) map.removeLayer(cur)
-          setXzqHighlightLayer(L.geoJSON(geoData, {
-            renderer: L.svg({ padding: 2.0 }),
-            style: {
-              stroke: true,
-              color: '#38bdf8',
-              weight: 3,
-              opacity: 1.0,
-              dashArray: '8, 8',
-              fill: false,
-              fillOpacity: 0
-            }
-          }).addTo(map))
+          setXzqHighlightLayer(createLeafletBoundaryShaderLayer(geoData).addTo(map))
         }
       }
     } catch (err) {

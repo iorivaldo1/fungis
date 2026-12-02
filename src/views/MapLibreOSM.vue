@@ -228,6 +228,7 @@ import { useXzqModal } from '@/composables/maplibre/useXzqModal.js'
 import { useShpUpload } from '@/composables/maplibre/useShpUpload.js'
 import { useOsmTileQuery } from '@/composables/maplibre/useOsmTileQuery.js'
 import { createOSMStyle, OSM_THEME_OPTIONS } from '@/views/maplibre-osm/osmStyle.js'
+import { STATIC_ASSET_ORIGIN } from '@/utils/map3d.js'
 import MapBottomDock from '@/components/maplibre/MapBottomDock.vue'
 import RoutePlanPanel from '@/components/maplibre/RoutePlanPanel.vue'
 import NavDrawer from '@/components/maplibre/NavDrawer.vue'
@@ -241,10 +242,10 @@ import NetworkManageModal from '@/components/maplibre/NetworkManageModal.vue'
 import XzqBuildModal from '@/components/maplibre/XzqBuildModal.vue'
 import ShpUploadModal from '@/components/maplibre/ShpUploadModal.vue'
 
-// OSM 切片源：本地由 vite proxy 转发到 nginx 8088（D:/OSM_SC_PBF/tiles_sichuan_1015），
-// 线上由 nginx location ^~ /tiles_osm_sichuan/ 直出，两端使用同一相对路径
-const OSM_TILE_URL = '/tiles_osm_sichuan/{z}/{x}/{y}.pbf'
-const OSM_GLYPHS_URL = '/toomap_fonts/{fontstack}/{range}.pbf'
+// OSM 切片源：本地开发走同源 vite proxy → nginx 8088（D:/OSM_SC_PBF/tiles_sichuan_1015），
+// 云端沙盒直连远端静态源避免大量并发切片/字体经过本地代理引发 socket hang up，线上同源直出
+const OSM_TILE_URL = `${STATIC_ASSET_ORIGIN}/tiles_osm_sichuan/{z}/{x}/{y}.pbf`
+const OSM_GLYPHS_URL = `${STATIC_ASSET_ORIGIN}/toomap_fonts/{fontstack}/{range}.pbf`
 const OSM_SOURCE_NAME = 'sichuan_osm'
 const OSM_INITIAL_CENTER = [104.0668, 30.5728] // 成都
 const OSM_INITIAL_ZOOM = 14
@@ -760,7 +761,7 @@ onMounted(async () => {
             fontname = tail.split('/')[0] || ''
           }
           if (range && fontname && fontname !== 'Noto Sans Regular') {
-            return { url: new URL(`/toomap_fonts/Noto Sans Regular/${range}`, window.location.href).toString() }
+            return { url: `${STATIC_ASSET_ORIGIN}/toomap_fonts/Noto%20Sans%20Regular/${range}` }
           }
         }
         return { url: target }

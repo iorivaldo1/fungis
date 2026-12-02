@@ -3,6 +3,11 @@ import vue from '@vitejs/plugin-vue'
 import { resolve, sep } from 'path'
 import cesium from 'vite-plugin-cesium'
 import fs from 'fs'
+import http from 'http'
+import https from 'https'
+
+const httpProxyAgent = new http.Agent({ keepAlive: true, maxSockets: 16, maxFreeSockets: 8 })
+const httpsProxyAgent = new https.Agent({ keepAlive: true, maxSockets: 16, maxFreeSockets: 8 })
 
 /**
  * 自定义插件：完全移除 vite-plugin-cesium 注入的阻塞脚本标签
@@ -178,7 +183,8 @@ function offlineBackendFallbackPlugin({ hasApiProxy, hasGeoserverProxy, hasTileP
           (!hasTileProxy || isProxyLoop) &&
           (cleanPath.startsWith('/tiles_base/') ||
             cleanPath.startsWith('/tiles_toomap/') ||
-            cleanPath.startsWith('/tiles_sichuan/'))
+            cleanPath.startsWith('/tiles_sichuan/') ||
+            cleanPath.startsWith('/tiles_osm_sichuan/'))
         ) {
           res.statusCode = 204
           res.end()
@@ -216,19 +222,28 @@ function offlineBackendFallbackPlugin({ hasApiProxy, hasGeoserverProxy, hasTileP
 }
 
 function createSafeProxyEntry(target, extra = {}) {
+  const isHttpsTarget = /^https:/i.test(target)
   return {
     target,
     changeOrigin: true,
+    agent: isHttpsTarget ? httpsProxyAgent : httpProxyAgent,
+    proxyTimeout: 30000,
     headers: { 'x-vite-proxy-hop': '1' },
     ...extra,
     configure(proxy) {
-      proxy.on('proxyReq', (proxyReq) => {
+      proxy.on('proxyReq', (proxyReq, req) => {
         if (proxyReq.getHeader('origin')) {
           proxyReq.setHeader('origin', target)
         }
+        // 地图快速缩放/平移时客户端主动中止旧请求，及时释放上游连接避免 socket hang up
+        req.on('close', () => {
+          if (!req.complete && !proxyReq.destroyed) {
+            proxyReq.destroy()
+          }
+        })
       })
       proxy.on('error', (_err, req, res) => {
-        if (!res || res.headersSent) return
+        if (!res || res.headersSent || res.writableEnded) return
         const cleanPath = (req?.url || '').split('?')[0]
         if (cleanPath.endsWith('.pbf')) {
           res.writeHead(204)

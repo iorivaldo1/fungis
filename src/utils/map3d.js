@@ -50,7 +50,7 @@ const isCloudSandboxHost =
   /\.run\.app$/i.test(location.hostname)
 
 const REMOTE_STATIC_ORIGIN = normalizeOrigin(import.meta.env.VITE_API_BASE_URL) || 'https://www.fungis.site'
-const STATIC_ASSET_ORIGIN = isCloudSandboxHost
+export const STATIC_ASSET_ORIGIN = isCloudSandboxHost
   ? REMOTE_STATIC_ORIGIN
   : (typeof location !== 'undefined' ? location.origin : '')
 

@@ -1,5 +1,6 @@
 import L from 'leaflet'
 import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
+import { createLeafletBoundaryShaderLayer } from '@/utils/leafletBoundaryShaderLayer.js'
 
 /**
  * 路网数据加载：路网列表拉取与补全、级别过滤、当前路网元数据/边界流解析与高亮框渲染。
@@ -124,18 +125,7 @@ export function useRoadNetworkData({
         if (prevHighlight) {
           map.removeLayer(prevHighlight)
         }
-        setXzqHighlightLayer(L.geoJSON(boundaryGeo, {
-          renderer: L.svg({ padding: 2.0 }),
-          style: {
-            stroke: true,
-            color: '#38bdf8',
-            weight: 3,
-            opacity: 1.0,
-            dashArray: '8, 8',
-            fill: false,
-            fillOpacity: 0
-          }
-        }).addTo(map))
+        setXzqHighlightLayer(createLeafletBoundaryShaderLayer(boundaryGeo).addTo(map))
       }
     } catch (err) {
       console.error('[PGRB Meta] 服务端元数据或边界加载失败:', err)

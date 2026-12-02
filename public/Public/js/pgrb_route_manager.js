@@ -52,7 +52,7 @@
     // 业务图层白名单：底图显隐只切换底图与官方要素图层，业务图层由各自模块管理
     const CUSTOM_LAYER_IDS = new Set([
         'wmts-roads-layer',
-        'xzq-boundary-fill', 'xzq-boundary-outline',
+        'xzq-boundary-fill', 'xzq-boundary-outline', 'xzq-boundary-shader-layer',
         'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
         'route-dash-casing', 'route-dash-layer',
         'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
@@ -226,6 +226,7 @@
             this.currentRouteCoords = null;
             this.currentRouteData = null;
             this.currentBoundaryGeojson = null;
+            this.boundaryGlowLayer = null;
             this.rollingDashLayer = null;
             this.currentMultiGeojson = { type: 'FeatureCollection', features: [] };
             this.currentMultiRoutesData = [];
@@ -470,25 +471,42 @@
                 }
             }
 
-            // 2. 行政边界虚线框
-            if (!map.getSource('xzq-boundary-source')) {
-                map.addSource('xzq-boundary-source', {
-                    type: 'geojson',
-                    data: this.currentBoundaryGeojson || { type: 'FeatureCollection', features: [] }
-                });
-            }
-            if (!map.getLayer('xzq-boundary-outline')) {
-                map.addLayer({
-                    id: 'xzq-boundary-outline',
-                    type: 'line',
-                    source: 'xzq-boundary-source',
-                    paint: {
-                        'line-color': '#000000',
-                        'line-width': 3,
-                        'line-dasharray': [5, 2],
-                        'line-opacity': 1.0
-                    }
-                });
+            // 2. 区域边界动态发光 WebGL Shader 图层
+            if (window.BoundaryGlowLayer) {
+                if (!this.boundaryGlowLayer) {
+                    this.boundaryGlowLayer = new window.BoundaryGlowLayer({
+                        id: 'xzq-boundary-shader-layer',
+                        lineWidth: 20.0,
+                        speed: 68.0,
+                        haloColor: [0.02, 0.52, 1.0],
+                        coreColor: [0.22, 0.88, 1.0],
+                        geojson: this.currentBoundaryGeojson
+                    });
+                } else {
+                    this.boundaryGlowLayer.setGeoJson(this.currentBoundaryGeojson || null);
+                }
+                if (!map.getLayer('xzq-boundary-shader-layer')) {
+                    map.addLayer(this.boundaryGlowLayer);
+                }
+            } else {
+                if (!map.getSource('xzq-boundary-source')) {
+                    map.addSource('xzq-boundary-source', {
+                        type: 'geojson',
+                        data: this.currentBoundaryGeojson || { type: 'FeatureCollection', features: [] }
+                    });
+                }
+                if (!map.getLayer('xzq-boundary-outline')) {
+                    map.addLayer({
+                        id: 'xzq-boundary-outline',
+                        type: 'line',
+                        source: 'xzq-boundary-source',
+                        paint: {
+                            'line-color': '#38bdf8',
+                            'line-width': 3,
+                            'line-opacity': 0.95
+                        }
+                    });
+                }
             }
 
             // 3. 1:1 单路线图层
@@ -1233,7 +1251,10 @@
         }
 
         setXzqBoundaryData(geojson) {
-            this.currentBoundaryGeojson = geojson;
+            this.currentBoundaryGeojson = geojson || null;
+            if (this.boundaryGlowLayer) {
+                this.boundaryGlowLayer.setGeoJson(this.currentBoundaryGeojson);
+            }
             if (this.map && this.map.getSource('xzq-boundary-source')) {
                 this.map.getSource('xzq-boundary-source').setData(geojson || { type: 'FeatureCollection', features: [] });
             }
