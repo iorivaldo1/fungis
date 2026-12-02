@@ -1,10 +1,13 @@
 import L from 'leaflet'
+import { watch } from 'vue'
+import { portalFeatureFlags, getRouteShaderStyle } from '@/utils/mapConfig.js'
+import { createLeafletRouteShaderLayer } from '@/utils/leafletRouteShaderLayer.js'
 
 /**
- * 路线渲染层：单路线/多路线图层组的绘制、清理、显隐切换与视野聚焦。
+ * 路线渲染层：单路线/多路线 WebGL Shader 动态流光渲染、交互热区绑定、清理、显隐切换与视野聚焦。
  *
- * 图层句柄与当前路线坐标全部收在本 composable 内，父页通过 getRouteCoords() 读取
- * 坐标（导航指引、缩放重绘箭头），规划请求编排（planRoute）仍留在父页。
+ * 图层句柄与当前路线坐标全部收在本 composable 内，父页通过 getRouteCoords() 读取坐标。
+ * 原静态方向箭头图标已全面移除，行进方向由 Shader 单向流光实时表达。
  */
 export function useRouteRendering({
   getMap,
@@ -31,89 +34,92 @@ export function useRouteRendering({
   ROUTE_PALETTE
 }) {
   let routeCasingLayer = null
-  let routeGlowLayer = null
   let routeCoreLayer = null
+  let routeShaderLayer = null
   let startDashLayer = null
   let endDashLayer = null
   let routeArrowLayer = null
   let currentRouteCoords = null
   let multiRouteLayers = []
 
+  // 同步远程配置（若服务端 /config/map_config.json 已配置默认风格）
+  getRouteShaderStyle().then((style) => {
+    if (routeShaderLayer && style) {
+      routeShaderLayer.setEffectMode(style)
+    }
+  }).catch(() => {})
+
+  // 响应式联动后台管理页切换的规划路径 Shader 动效风格
+  watch(() => portalFeatureFlags.routeShaderStyle, (nextStyle) => {
+    if (routeShaderLayer && nextStyle) {
+      routeShaderLayer.setEffectMode(nextStyle)
+    }
+  })
+
+  // 导航抽屉展开时柔和压暗规划路径底线，突出当前高亮导航路段
+  if (isNavDrawerOpen) {
+    watch(isNavDrawerOpen, (open) => {
+      if (routeShaderLayer) {
+        routeShaderLayer.setGlobalOpacity(open ? 0.34 : 1.0)
+      }
+      if (routeCasingLayer && routeCasingLayer.setStyle) {
+        routeCasingLayer.setStyle({ opacity: open ? 0.2 : 0.48 })
+      }
+    })
+  }
+
+  function ensureRouteShaderLayer(map) {
+    if (!map) return null
+    if (!routeShaderLayer) {
+      routeShaderLayer = createLeafletRouteShaderLayer([], {
+        pane: 'routeShaderPane',
+        baseWidth: 20.0,
+        effectMode: portalFeatureFlags.routeShaderStyle || 'flow_pulse',
+        globalOpacity: (isNavDrawerOpen && isNavDrawerOpen.value) ? 0.34 : 1.0
+      })
+    } else {
+      routeShaderLayer.setEffectMode(portalFeatureFlags.routeShaderStyle || 'flow_pulse')
+      routeShaderLayer.setGlobalOpacity((isNavDrawerOpen && isNavDrawerOpen.value) ? 0.34 : 1.0)
+    }
+    if (chkShowRoute.value && !map.hasLayer(routeShaderLayer)) {
+      routeShaderLayer.addTo(map)
+    }
+    return routeShaderLayer
+  }
+
   function getRouteCoords() {
     return currentRouteCoords
   }
 
-  function renderRouteArrows(coords, targetMap) {
-    if (routeArrowLayer) {
+  // 静态方向箭头已移除（方向由 WebGL Shader 单向流光表达），保留空安全函数兼容既有缩放监听调用
+  function renderRouteArrows(_coords, targetMap) {
+    if (routeArrowLayer && targetMap && targetMap.hasLayer(routeArrowLayer)) {
       targetMap.removeLayer(routeArrowLayer)
-      routeArrowLayer = null
     }
-    if (!coords || coords.length < 2) return
-
-    const arrowMarkers = []
-    const minPixelDistance = 75
-    let lastPixelPoint = null
-
-    for (let i = 0; i < coords.length - 1; i++) {
-      const p1LatLng = L.latLng(coords[i][1], coords[i][0])
-      const p2LatLng = L.latLng(coords[i + 1][1], coords[i + 1][0])
-
-      const pt1 = targetMap.latLngToContainerPoint(p1LatLng)
-      const pt2 = targetMap.latLngToContainerPoint(p2LatLng)
-
-      const dx = pt2.x - pt1.x
-      const dy = pt2.y - pt1.y
-      const segLenSq = dx * dx + dy * dy
-
-      if (segLenSq < 100) continue
-
-      if (!lastPixelPoint || Math.pow(pt2.x - lastPixelPoint.x, 2) + Math.pow(pt2.y - lastPixelPoint.y, 2) >= minPixelDistance * minPixelDistance) {
-        const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI)
-        const midLatLng = L.latLng((p1LatLng.lat + p2LatLng.lat) / 2, (p1LatLng.lng + p2LatLng.lng) / 2)
-
-        const arrowIcon = L.divIcon({
-          className: 'route-arrow-icon',
-          html: `<div style="transform: rotate(${angleDeg}deg); width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));">
-                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                   <path d="M4 3L20 12L4 21L8 12L4 3Z" fill="#ffffff" stroke="#f43f5e" stroke-width="2.5" stroke-linejoin="round"/>
-                 </svg>
-               </div>`,
-          iconSize: [22, 22],
-          iconAnchor: [11, 11]
-        })
-
-        const marker = L.marker(midLatLng, { icon: arrowIcon, interactive: false })
-        arrowMarkers.push(marker)
-        lastPixelPoint = pt2
-      }
-    }
-
-    if (arrowMarkers.length > 0) {
-      routeArrowLayer = L.layerGroup(arrowMarkers).addTo(targetMap)
-    }
+    routeArrowLayer = null
   }
 
   function updateRouteVisibility() {
     const map = getMap()
     const isVisible = chkShowRoute.value
-      // 1:1 单路线图层
-      ;[routeCasingLayer, routeGlowLayer, routeCoreLayer, startDashLayer, endDashLayer, routeArrowLayer].forEach(layer => {
-        if (layer && map) {
-          if (isVisible) {
-            if (!map.hasLayer(layer)) map.addLayer(layer)
-          } else {
-            if (map.hasLayer(layer)) map.removeLayer(layer)
-          }
+    // 1:1 单路线图层 + 规划路径 WebGL Shader 图层
+    ;[routeCasingLayer, routeCoreLayer, routeShaderLayer, startDashLayer, endDashLayer, routeArrowLayer].forEach(layer => {
+      if (layer && map) {
+        if (isVisible) {
+          if (!map.hasLayer(layer)) map.addLayer(layer)
+        } else {
+          if (map.hasLayer(layer)) map.removeLayer(layer)
         }
-      })
-    // 1:N 与 N:1 多路线图层
+      }
+    })
+    // 1:N 与 N:1 多路线热区与吸附引线图层
     if (Array.isArray(multiRouteLayers)) {
       multiRouteLayers.forEach(r => {
-        if (r.glowLayer && map) {
+        if (r.casingLayer && map) {
           if (isVisible) {
-            if (!map.hasLayer(r.glowLayer)) map.addLayer(r.glowLayer)
+            if (!map.hasLayer(r.casingLayer)) map.addLayer(r.casingLayer)
           } else {
-            if (map.hasLayer(r.glowLayer)) map.removeLayer(r.glowLayer)
+            if (map.hasLayer(r.casingLayer)) map.removeLayer(r.casingLayer)
           }
         }
         if (r.coreLayer && map) {
@@ -142,11 +148,16 @@ export function useRouteRendering({
     const map = getMap()
     if (map) {
       if (routeCasingLayer) { map.removeLayer(routeCasingLayer); routeCasingLayer = null }
-      if (routeGlowLayer) { map.removeLayer(routeGlowLayer); routeGlowLayer = null }
       if (routeCoreLayer) { map.removeLayer(routeCoreLayer); routeCoreLayer = null }
       if (startDashLayer) { map.removeLayer(startDashLayer); startDashLayer = null }
       if (endDashLayer) { map.removeLayer(endDashLayer); endDashLayer = null }
       if (routeArrowLayer) { map.removeLayer(routeArrowLayer); routeArrowLayer = null }
+    }
+    if (routeShaderLayer) {
+      routeShaderLayer.clear()
+      if (map && map.hasLayer(routeShaderLayer)) {
+        map.removeLayer(routeShaderLayer)
+      }
     }
     currentRouteCoords = null
   }
@@ -155,7 +166,7 @@ export function useRouteRendering({
     const map = getMap()
     if (multiRouteLayers && multiRouteLayers.length > 0) {
       multiRouteLayers.forEach(r => {
-        if (r.glowLayer && map && map.hasLayer(r.glowLayer)) map.removeLayer(r.glowLayer)
+        if (r.casingLayer && map && map.hasLayer(r.casingLayer)) map.removeLayer(r.casingLayer)
         if (r.coreLayer && map && map.hasLayer(r.coreLayer)) map.removeLayer(r.coreLayer)
         if (Array.isArray(r.dashLayers)) {
           r.dashLayers.forEach(d => {
@@ -164,6 +175,12 @@ export function useRouteRendering({
         }
       })
       multiRouteLayers = []
+    }
+    if (routeShaderLayer) {
+      routeShaderLayer.clear()
+      if (map && map.hasLayer(routeShaderLayer)) {
+        map.removeLayer(routeShaderLayer)
+      }
     }
     multiRouteListItems.value = []
     selectedRouteIdx.value = null
@@ -193,19 +210,18 @@ export function useRouteRendering({
         if (e && e.originalEvent) {
           e.originalEvent.stopPropagation()
         }
-        console.log('路线被点击，弹出导航指引')
         if (currentRouteData.value) {
           triggerNavigationGuide(currentRouteData.value)
         }
       }
 
-      // 1. 深色外边框高对比描边层 (Casing Layer, weight 12)
+      // 1. 柔和深色对比衬底描边层（保证浅色/深色底图上流光清晰醒目，同时承载点击交互）
       routeCasingLayer = L.geoJSON(geojson, {
         pane: 'routePane',
         style: {
           color: '#07162c',
           weight: 12,
-          opacity: 0.85,
+          opacity: 0.48,
           lineCap: 'round',
           lineJoin: 'round',
           className: 'route-interactive-line'
@@ -215,29 +231,13 @@ export function useRouteRendering({
         }
       }).addTo(map)
 
-      // 2. 科技蓝柔和流光外晕层 (Glow Layer, weight 16)
-      routeGlowLayer = L.geoJSON(geojson, {
-        pane: 'routePane',
-        style: {
-          color: '#0284c7',
-          weight: 16,
-          opacity: 0.35,
-          lineCap: 'round',
-          lineJoin: 'round',
-          className: 'route-interactive-line'
-        },
-        onEachFeature: function (feat, layer) {
-          layer.on('click', navClickFn)
-        }
-      }).addTo(map)
-
-      // 3. 核心高饱和亮蓝主干层 (Core Layer, weight 6)
+      // 2. 透明宽热区交互层（保留点击弹出导航指引与悬浮指针体验）
       routeCoreLayer = L.geoJSON(geojson, {
         pane: 'routePane',
         style: {
           color: '#38bdf8',
-          weight: 6,
-          opacity: 1.0,
+          weight: 14,
+          opacity: 0.01,
           lineCap: 'round',
           lineJoin: 'round',
           className: 'route-interactive-line'
@@ -249,7 +249,18 @@ export function useRouteRendering({
 
       routeCasingLayer.on('click', navClickFn)
       routeCoreLayer.on('click', navClickFn)
-      routeGlowLayer.on('click', navClickFn)
+
+      // 3. 规划路径动态流光 WebGL Shader 视觉层
+      const shaderLayer = ensureRouteShaderLayer(map)
+      if (shaderLayer && Array.isArray(currentRouteCoords) && currentRouteCoords.length >= 2) {
+        shaderLayer.setRoutes([{
+          coords: currentRouteCoords,
+          color: '#38bdf8',
+          weight: 1.0,
+          opacity: 1.0,
+          selected: true
+        }])
+      }
 
       // 缓存当前路线数据供导航使用
       currentRouteData.value = {
@@ -260,7 +271,7 @@ export function useRouteRendering({
         endNode: res.data.endNode
       }
 
-      // 3. 绘制起止点引线
+      // 4. 绘制起止点吸附引线并聚焦视野
       if (currentRouteCoords && currentRouteCoords.length > 0) {
         const firstCoord = currentRouteCoords[0]
         const lastCoord = currentRouteCoords[currentRouteCoords.length - 1]
@@ -284,10 +295,6 @@ export function useRouteRendering({
           ).addTo(map)
         }
 
-        // 4. 沿路网绘制方向箭头
-        renderRouteArrows(currentRouteCoords, map)
-
-        // 5. 聚焦到规划路径范围
         const allPoints = [[sLatVal, sLngVal], [eLatVal, eLngVal], ...currentRouteCoords.map(c => [c[1], c[0]])]
         const validPoints = allPoints.filter(p => !isNaN(p[0]) && !isNaN(p[1]))
         if (validPoints.length > 0) {
@@ -324,6 +331,7 @@ export function useRouteRendering({
     let maxDist = -Infinity
     let allLatLngs = []
     const listItems = []
+    const shaderRoutes = []
 
     routes.forEach((rt, idx) => {
       const color = rt.color || ROUTE_PALETTE[idx % ROUTE_PALETTE.length]
@@ -350,26 +358,26 @@ export function useRouteRendering({
         })
       }
 
-      // 1. 发光外轮廓
-      const glow = L.geoJSON(geojson, {
+      // 1. 微弱暗色对比描边（提升复杂底图下的线条分离度）
+      const casing = L.geoJSON(geojson, {
         pane: 'routePane',
-        style: { color: color, weight: 14, opacity: 0.35, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
+        style: { color: '#07162c', weight: 10, opacity: 0.34, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
         onEachFeature: (feat, layer) => {
           layer.on('click', handleMultiRouteClick)
         }
       }).addTo(map)
 
-      // 2. 核心流光层
+      // 2. 透明宽热区层（响应点击切换聚焦、导航指引及悬浮 Tooltip）
       const core = L.geoJSON(geojson, {
         pane: 'routePane',
-        style: { color: color, weight: 5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
+        style: { color: color, weight: 14, opacity: 0.01, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
         onEachFeature: (feat, layer) => {
           layer.on('click', handleMultiRouteClick)
         }
       }).addTo(map)
 
       core.on('click', handleMultiRouteClick)
-      glow.on('click', handleMultiRouteClick)
+      casing.on('click', handleMultiRouteClick)
 
       const tooltipText = paradigm === '1_to_n'
         ? `中心起点 ➔ 终点 ${label}: ${distKm} km`
@@ -412,7 +420,25 @@ export function useRouteRendering({
       }
 
       coords.forEach(c => allLatLngs.push([c[1], c[0]]))
-      multiRouteLayers.push({ id: idx, glowLayer: glow, coreLayer: core, dashLayers: dashLayers, coords: coords, totalDistance: rt.totalDistance })
+      multiRouteLayers.push({
+        id: idx,
+        color,
+        casingLayer: casing,
+        coreLayer: core,
+        dashLayers,
+        coords,
+        totalDistance: rt.totalDistance
+      })
+
+      if (coords && coords.length >= 2) {
+        shaderRoutes.push({
+          coords,
+          color,
+          weight: 0.9,
+          opacity: 0.92,
+          selected: false
+        })
+      }
 
       listItems.push({
         id: idx,
@@ -422,6 +448,12 @@ export function useRouteRendering({
         nodeCount: rt.path ? rt.path.length : '-'
       })
     })
+
+    // 3. 合批送入 LeafletRouteShaderLayer 渲染全部多路线动态流光
+    const shaderLayer = ensureRouteShaderLayer(map)
+    if (shaderLayer) {
+      shaderLayer.setRoutes(shaderRoutes)
+    }
 
     const minKm = (minDist / 1000).toFixed(2)
     const maxKm = (maxDist / 1000).toFixed(2)
@@ -453,10 +485,24 @@ export function useRouteRendering({
   function focusRoute(idx) {
     const map = getMap()
     selectedRouteIdx.value = idx
+    const shaderRoutes = []
+
     multiRouteLayers.forEach((r, i) => {
-      if (i === idx) {
-        r.glowLayer.setStyle({ weight: 16, opacity: 0.8 })
-        r.coreLayer.setStyle({ weight: 7, opacity: 1.0 })
+      const isSelected = (i === idx)
+      if (r.casingLayer && r.casingLayer.setStyle) {
+        r.casingLayer.setStyle({ weight: isSelected ? 12 : 8, opacity: isSelected ? 0.5 : 0.18 })
+      }
+      if (r.coords && r.coords.length >= 2) {
+        shaderRoutes.push({
+          coords: r.coords,
+          color: r.color,
+          weight: isSelected ? 1.08 : 0.6,
+          opacity: isSelected ? 1.0 : 0.36,
+          selected: isSelected
+        })
+      }
+
+      if (isSelected) {
         if (Array.isArray(r.dashLayers)) {
           r.dashLayers.forEach(d => { if (d && d.setStyle) d.setStyle({ opacity: 1.0, weight: 3 }) })
         }
@@ -485,13 +531,15 @@ export function useRouteRendering({
           triggerNavigationGuide(currentRouteData.value)
         }
       } else {
-        r.glowLayer.setStyle({ weight: 6, opacity: 0.2 })
-        r.coreLayer.setStyle({ weight: 3, opacity: 0.4 })
         if (Array.isArray(r.dashLayers)) {
           r.dashLayers.forEach(d => { if (d && d.setStyle) d.setStyle({ opacity: 0.25, weight: 1.5 }) })
         }
       }
     })
+
+    if (routeShaderLayer) {
+      routeShaderLayer.setRoutes(shaderRoutes)
+    }
   }
 
   return {

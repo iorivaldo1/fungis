@@ -177,7 +177,10 @@ const initGuestToken = async () => {
   try {
     // 仅在当前未登录/无有效 Token 时才去自动拉取 default 游客 Token，避免覆盖 serverAdmin 等真实登录态
     if (!getToken()) {
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/fungis_user/login`, {
+      const loginUrl = import.meta.env.DEV
+        ? '/get_geo_pg/fungis_user/login'
+        : `${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/fungis_user/login`
+      const response = await fetch(loginUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: 'default', password: 'default' })
@@ -195,7 +198,7 @@ const initGuestToken = async () => {
       console.log('检测到已有有效 Token，跳过默认 Token 自动获取')
     }
   } catch (error) {
-    console.error('Auto login failed:', error)
+    console.warn('自动获取默认 Token 跳过:', error?.message || error)
   } finally {
     isReady.value = true
   }

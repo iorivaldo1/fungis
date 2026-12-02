@@ -2,6 +2,7 @@
  * MapLibre 与门户入口全局配置管理模块
  * 1. 提供本地矢量瓦片切片最大级别（LOCAL_MAX_ZOOM）的动态获取与配置持久化
  * 2. 提供门户「地图工作台 -> 移动端」入口显示开关（showMobileEntry）的响应式状态与持久化
+ * 3. 提供规划路径 WebGL Shader 动态效果风格（routeShaderStyle）的响应式状态、持久化与跨引擎实时联动
  */
 
 import { reactive } from 'vue'
@@ -13,6 +14,38 @@ export const STORAGE_TIME_KEY = 'fungis_maplibre_zoom_updated_at'
 export const DEFAULT_SHOW_MOBILE_ENTRY = false
 export const MOBILE_ENTRY_STORAGE_KEY = 'fungis_show_mobile_entry'
 export const MOBILE_ENTRY_TIME_KEY = 'fungis_show_mobile_entry_updated_at'
+
+export const DEFAULT_ROUTE_SHADER_STYLE = 'flow_pulse'
+export const ROUTE_SHADER_STORAGE_KEY = 'fungis_route_shader_style'
+export const ROUTE_SHADER_TIME_KEY = 'fungis_route_shader_style_updated_at'
+export const ROUTE_SHADER_CHANGE_EVENT = 'fungis:route-shader-change'
+
+export const ROUTE_SHADER_OPTIONS = [
+  {
+    value: 'flow_pulse',
+    modeIndex: 0,
+    label: '方向流光脉冲',
+    badge: '霓虹辉光',
+    desc: '柔和霓虹外光晕叠加方向流光脉冲波，沿起点向终点平滑推进',
+    previewClass: 'preview-flow-pulse'
+  },
+  {
+    value: 'comet_trail',
+    modeIndex: 1,
+    label: '高速彗星光弹',
+    badge: '极速穿梭',
+    desc: '半透明底光轨道上高亮光头拖出渐隐光尾疾驰，行进方向高对比醒目',
+    previewClass: 'preview-comet-trail'
+  },
+  {
+    value: 'chevron_ribbon',
+    modeIndex: 2,
+    label: '节奏光带波纹',
+    badge: '航道光纹',
+    desc: '沿路径程序化合成 V 形方向光纹与节奏能量波，呈现清晰动态航道感',
+    previewClass: 'preview-chevron-ribbon'
+  }
+]
 
 let cachedMaxZoom = null
 
@@ -26,6 +59,24 @@ const parseBoolFlag = (val) => {
   return null
 }
 
+export const normalizeRouteShaderStyle = (val) => {
+  if (typeof val !== 'string') return null
+  const normalized = val.trim().toLowerCase()
+  const matched = ROUTE_SHADER_OPTIONS.find(opt => opt.value === normalized)
+  return matched ? matched.value : null
+}
+
+export const getRouteShaderModeIndex = (style) => {
+  const normalized = normalizeRouteShaderStyle(style) || DEFAULT_ROUTE_SHADER_STYLE
+  const matched = ROUTE_SHADER_OPTIONS.find(opt => opt.value === normalized)
+  return matched ? matched.modeIndex : 0
+}
+
+export const getRouteShaderOption = (style) => {
+  const normalized = normalizeRouteShaderStyle(style) || DEFAULT_ROUTE_SHADER_STYLE
+  return ROUTE_SHADER_OPTIONS.find(opt => opt.value === normalized) || ROUTE_SHADER_OPTIONS[0]
+}
+
 const readLocalMobileEntryFlag = () => {
   try {
     const raw = localStorage.getItem(MOBILE_ENTRY_STORAGE_KEY)
@@ -37,11 +88,42 @@ const readLocalMobileEntryFlag = () => {
   return DEFAULT_SHOW_MOBILE_ENTRY
 }
 
+const readLocalRouteShaderStyle = () => {
+  try {
+    const raw = localStorage.getItem(ROUTE_SHADER_STORAGE_KEY)
+    const parsed = normalizeRouteShaderStyle(raw)
+    if (parsed !== null) return parsed
+  } catch (e) {
+    console.warn('[mapConfig] 读取规划路径 Shader 风格 localStorage 失败:', e)
+  }
+  return DEFAULT_ROUTE_SHADER_STYLE
+}
+
+const dispatchRouteShaderChange = (style) => {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+  try {
+    window.dispatchEvent(new CustomEvent(ROUTE_SHADER_CHANGE_EVENT, {
+      detail: {
+        style,
+        modeIndex: getRouteShaderModeIndex(style)
+      }
+    }))
+  } catch (e) {
+    // 忽略事件广播异常
+  }
+}
+
+const getConfigApiEndpoint = () => {
+  const base = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || '')
+  return `${base}/get_geo_pg/api/maplibre/config`
+}
+
 /**
- * 响应式门户功能开关状态（供侧边栏、首页卡片、后台配置页实时联动）
+ * 响应式门户功能开关与可视化配置状态（供侧边栏、首页卡片、后台配置页、地图引擎实时联动）
  */
 export const portalFeatureFlags = reactive({
-  showMobileEntry: readLocalMobileEntryFlag()
+  showMobileEntry: readLocalMobileEntryFlag(),
+  routeShaderStyle: readLocalRouteShaderStyle()
 })
 
 export const isFeatureEnabled = (flagKey) => {
@@ -49,12 +131,16 @@ export const isFeatureEnabled = (flagKey) => {
   return Boolean(portalFeatureFlags[flagKey])
 }
 
-// 跨标签页同步：后台页切换开关后，已打开的主站标签页立即生效
+// 跨标签页同步：后台页切换配置后，已打开的地图页与主站标签页立即生效
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (event) => {
     if (event.key === MOBILE_ENTRY_STORAGE_KEY) {
       const parsed = parseBoolFlag(event.newValue)
       portalFeatureFlags.showMobileEntry = parsed !== null ? parsed : DEFAULT_SHOW_MOBILE_ENTRY
+    } else if (event.key === ROUTE_SHADER_STORAGE_KEY) {
+      const parsed = normalizeRouteShaderStyle(event.newValue) || DEFAULT_ROUTE_SHADER_STYLE
+      portalFeatureFlags.routeShaderStyle = parsed
+      dispatchRouteShaderChange(parsed)
     }
   })
 }
@@ -176,6 +262,90 @@ export const getMobileEntryVisibleSync = () => {
 }
 
 /**
+ * 异步获取规划路径 Shader 动态效果风格
+ * 优先级：
+ * 1. 当前浏览器 localStorage 配置
+ * 2. 服务端静态配置文件 (/config/map_config.json 中的 routeShaderStyle)
+ * 3. 兜底默认值 ('flow_pulse')
+ *
+ * @returns {Promise<string>}
+ */
+export const getRouteShaderStyle = async () => {
+  try {
+    const raw = localStorage.getItem(ROUTE_SHADER_STORAGE_KEY)
+    const parsed = normalizeRouteShaderStyle(raw)
+    if (parsed !== null) {
+      portalFeatureFlags.routeShaderStyle = parsed
+      return parsed
+    }
+  } catch (e) {
+    console.warn('[mapConfig] 读取规划路径 Shader 风格失败:', e)
+  }
+
+  const data = await fetchRemoteMapConfig()
+  if (data) {
+    const remoteStyle = normalizeRouteShaderStyle(data.routeShaderStyle)
+    if (remoteStyle !== null) {
+      portalFeatureFlags.routeShaderStyle = remoteStyle
+      return remoteStyle
+    }
+  }
+
+  portalFeatureFlags.routeShaderStyle = DEFAULT_ROUTE_SHADER_STYLE
+  return DEFAULT_ROUTE_SHADER_STYLE
+}
+
+/**
+ * 同步获取当前规划路径 Shader 动态效果风格
+ * @returns {string}
+ */
+export const getRouteShaderStyleSync = () => {
+  return normalizeRouteShaderStyle(portalFeatureFlags.routeShaderStyle) || DEFAULT_ROUTE_SHADER_STYLE
+}
+
+/**
+ * 保存规划路径 Shader 动态效果风格并广播至所有已挂载地图引擎
+ * @param {string} style - 'flow_pulse' | 'comet_trail' | 'chevron_ribbon'
+ * @returns {Promise<string>}
+ */
+export const saveRouteShaderStyle = async (style) => {
+  const nextStyle = normalizeRouteShaderStyle(style)
+  if (!nextStyle) {
+    throw new Error('无效的规划路径 Shader 风格选项')
+  }
+
+  const updateTime = new Date().toLocaleString()
+  try {
+    localStorage.setItem(ROUTE_SHADER_STORAGE_KEY, nextStyle)
+    localStorage.setItem(ROUTE_SHADER_TIME_KEY, updateTime)
+  } catch (e) {
+    console.error('[mapConfig] 写入规划路径 Shader 风格 localStorage 失败:', e)
+  }
+
+  portalFeatureFlags.routeShaderStyle = nextStyle
+  dispatchRouteShaderChange(nextStyle)
+
+  try {
+    const authority = sessionStorage.getItem('authority') || 'serverAdmin'
+    await fetch(getConfigApiEndpoint(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': authority
+      },
+      body: JSON.stringify({
+        localMaxZoom: getLocalMaxZoomSync(),
+        showMobileEntry: getMobileEntryVisibleSync(),
+        routeShaderStyle: nextStyle,
+        updatedAt: updateTime
+      })
+    }).catch(() => {})
+  } catch (e) {}
+
+  return nextStyle
+}
+
+/**
  * 保存「地图工作台 -> 移动端」入口显示开关状态
  * @param {boolean} visible
  * @returns {Promise<boolean>}
@@ -196,7 +366,7 @@ export const saveMobileEntryVisible = async (visible) => {
   // 静默尝试调用后端可能存在的配置保存接口
   try {
     const authority = sessionStorage.getItem('authority') || 'serverAdmin'
-    await fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/api/maplibre/config`, {
+    await fetch(getConfigApiEndpoint(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -205,6 +375,7 @@ export const saveMobileEntryVisible = async (visible) => {
       body: JSON.stringify({
         localMaxZoom: getLocalMaxZoomSync(),
         showMobileEntry: nextVal,
+        routeShaderStyle: getRouteShaderStyleSync(),
         updatedAt: updateTime
       })
     }).catch(() => {})
@@ -237,7 +408,7 @@ export const saveLocalMaxZoom = async (newZoom) => {
   // 静默尝试调用后端可能存在的接口（若后端后续扩展了相应保存路由）
   try {
     const authority = sessionStorage.getItem('authority') || 'serverAdmin'
-    await fetch(`${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/api/maplibre/config`, {
+    await fetch(getConfigApiEndpoint(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -246,6 +417,7 @@ export const saveLocalMaxZoom = async (newZoom) => {
       body: JSON.stringify({
         localMaxZoom: val,
         showMobileEntry: getMobileEntryVisibleSync(),
+        routeShaderStyle: getRouteShaderStyleSync(),
         updatedAt: updateTime
       })
     }).catch(() => {})
@@ -271,15 +443,21 @@ export const getZoomDescription = (zoom) => {
 }
 
 /**
- * 生成可在服务器上一键执行的全局同步命令（同时保留 localMaxZoom 与 showMobileEntry）
+ * 生成可在服务器上一键执行的全局同步命令（同时保留 localMaxZoom、showMobileEntry 与 routeShaderStyle）
  * @param {number} [zoom]
  * @param {boolean} [showMobileEntry]
+ * @param {string} [routeShaderStyle]
  * @returns {string}
  */
-export const generateServerSyncCommand = (zoom = getLocalMaxZoomSync(), showMobileEntry = getMobileEntryVisibleSync()) => {
+export const generateServerSyncCommand = (
+  zoom = getLocalMaxZoomSync(),
+  showMobileEntry = getMobileEntryVisibleSync(),
+  routeShaderStyle = getRouteShaderStyleSync()
+) => {
   const payload = JSON.stringify({
     localMaxZoom: Number(zoom) || DEFAULT_LOCAL_MAX_ZOOM,
     showMobileEntry: Boolean(showMobileEntry),
+    routeShaderStyle: normalizeRouteShaderStyle(routeShaderStyle) || DEFAULT_ROUTE_SHADER_STYLE,
     updatedAt: new Date().toISOString()
   })
   return `mkdir -p /etc/nginx/html/fungis/config && echo '${payload}' > /etc/nginx/html/fungis/config/map_config.json`

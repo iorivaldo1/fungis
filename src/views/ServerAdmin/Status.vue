@@ -257,6 +257,90 @@
         <div class="skeleton-loader" v-else></div>
       </div>
 
+      <!-- 规划路径 Shader 动效配置卡片 -->
+      <div class="metric-card route-shader-card">
+        <div class="card-header">
+          <div class="service-info">
+            <div class="service-icon route-shader-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 18c4 0 4-12 8-12s4 12 8 12"></path>
+                <circle cx="4" cy="18" r="2"></circle>
+                <circle cx="20" cy="18" r="2"></circle>
+              </svg>
+            </div>
+            <h3>规划路径 Shader 动效配置</h3>
+          </div>
+          <span class="status-badge online">
+            <span class="pulse-dot"></span>
+            {{ activeRouteShaderMeta.label }}
+          </span>
+        </div>
+        <div class="card-body" v-if="!loadingRouteShader">
+          <div class="token-info-box">
+            <div class="stat-row">
+              <span>当前生效风格</span>
+              <span class="route-shader-badge">
+                {{ activeRouteShaderMeta.label }} · {{ activeRouteShaderMeta.badge }}
+              </span>
+            </div>
+            <div class="stat-row mt">
+              <span>覆盖地图引擎</span>
+              <span class="stat-value" style="width: auto; font-size: 12px; color: #cbd5e1;">
+                MapLibre &amp; Leaflet（单路线 / 多路线）
+              </span>
+            </div>
+            <div class="stat-row mt" v-if="routeShaderUpdatedAt">
+              <span>配置更新时间</span>
+              <span class="stat-value" style="width: auto; font-size: 12px; color: #94a3b8;">{{ routeShaderUpdatedAt }}</span>
+            </div>
+          </div>
+
+          <div class="token-edit-form">
+            <div class="shader-option-list">
+              <button
+                v-for="opt in routeShaderOptions"
+                :key="opt.value"
+                type="button"
+                class="shader-option-card"
+                :class="{ active: currentRouteShaderStyle === opt.value }"
+                :disabled="!isAdmin || updatingRouteShader"
+                @click="handleSelectRouteShaderStyle(opt.value)"
+              >
+                <div class="shader-option-top">
+                  <span class="shader-option-name">{{ opt.label }}</span>
+                  <span class="shader-option-tag" :class="{ active: currentRouteShaderStyle === opt.value }">
+                    {{ currentRouteShaderStyle === opt.value ? '当前生效' : opt.badge }}
+                  </span>
+                </div>
+                <div class="shader-preview-track" :class="opt.previewClass" aria-hidden="true">
+                  <span class="shader-preview-beam"></span>
+                  <span class="shader-preview-beam secondary"></span>
+                </div>
+                <p class="shader-option-desc">{{ opt.desc }}</p>
+              </button>
+            </div>
+
+            <div class="permission-tip" v-if="!isAdmin">
+              🔒 只有后台管理员 (serverAdmin 权限) 可以切换规划路径 Shader 动态效果。
+            </div>
+            <div class="token-msg" :class="routeShaderMsgType" v-if="routeShaderMsg">
+              {{ routeShaderMsg }}
+            </div>
+
+            <div class="server-sync-hint route-shader-sync-hint" v-if="showRouteShaderSyncCommand">
+              <div class="hint-title">💡 服务端全局同步命令 (选填，多终端/访客统一生效)：</div>
+              <div class="command-box">
+                <code>{{ routeShaderSyncCommand }}</code>
+                <button class="copy-cmd-btn route-shader-copy-btn" @click="copyRouteShaderSyncCommand" :title="'点击复制命令'">
+                  {{ copiedRouteShaderCmd ? '已复制 ✔️' : '复制命令' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-loader" v-else></div>
+      </div>
+
       <!-- 整体服务器状态 -->
       <div class="metric-card server-card">
         <div class="card-header">
@@ -424,7 +508,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { setToken, api } from '@/utils/request.js'
 import { getTiandituToken, switchTiandituToken } from '@/utils/tiandituToken.js'
@@ -436,7 +520,12 @@ import {
   STORAGE_TIME_KEY,
   getMobileEntryVisible,
   saveMobileEntryVisible,
-  MOBILE_ENTRY_TIME_KEY
+  MOBILE_ENTRY_TIME_KEY,
+  ROUTE_SHADER_OPTIONS,
+  ROUTE_SHADER_TIME_KEY,
+  getRouteShaderStyle,
+  saveRouteShaderStyle,
+  getRouteShaderOption
 } from '@/utils/mapConfig.js'
 
 const router = useRouter()
@@ -642,6 +731,79 @@ const copyMobileSyncCommand = async () => {
   }
 }
 
+// 规划路径 Shader 动态效果配置
+const routeShaderOptions = ROUTE_SHADER_OPTIONS
+const currentRouteShaderStyle = ref('flow_pulse')
+const routeShaderUpdatedAt = ref('')
+const loadingRouteShader = ref(true)
+const updatingRouteShader = ref(false)
+const routeShaderMsg = ref('')
+const routeShaderMsgType = ref('success')
+const showRouteShaderSyncCommand = ref(false)
+const routeShaderSyncCommand = ref('')
+const copiedRouteShaderCmd = ref(false)
+
+const activeRouteShaderMeta = computed(() => getRouteShaderOption(currentRouteShaderStyle.value))
+
+const fetchRouteShaderData = async () => {
+  loadingRouteShader.value = true
+  try {
+    const style = await getRouteShaderStyle()
+    currentRouteShaderStyle.value = style
+    routeShaderUpdatedAt.value = localStorage.getItem(ROUTE_SHADER_TIME_KEY) || ''
+    routeShaderSyncCommand.value = generateServerSyncCommand(currentMaxZoom.value, showMobileEntry.value, style)
+  } catch (e) {
+    console.error('加载规划路径 Shader 动效配置失败:', e)
+  } finally {
+    loadingRouteShader.value = false
+  }
+}
+
+const handleSelectRouteShaderStyle = async (styleValue) => {
+  if (!isAdmin.value || updatingRouteShader.value || styleValue === currentRouteShaderStyle.value) return
+  updatingRouteShader.value = true
+  routeShaderMsg.value = ''
+  try {
+    const nextStyle = await saveRouteShaderStyle(styleValue)
+    currentRouteShaderStyle.value = nextStyle
+    routeShaderUpdatedAt.value = new Date().toLocaleString()
+    const syncCmd = generateServerSyncCommand(currentMaxZoom.value, showMobileEntry.value, nextStyle)
+    routeShaderSyncCommand.value = syncCmd
+    serverSyncCommand.value = syncCmd
+    mobileSyncCommand.value = syncCmd
+    showRouteShaderSyncCommand.value = true
+    const meta = getRouteShaderOption(nextStyle)
+    routeShaderMsg.value = `✅ 已切换为「${meta.label}」，MapLibre 与 Leaflet 规划路径已即时生效。`
+    routeShaderMsgType.value = 'success'
+  } catch (err) {
+    routeShaderMsg.value = '❌ ' + (err.message || '切换规划路径 Shader 动效失败')
+    routeShaderMsgType.value = 'error'
+  } finally {
+    updatingRouteShader.value = false
+  }
+}
+
+const copyRouteShaderSyncCommand = async () => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(routeShaderSyncCommand.value)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = routeShaderSyncCommand.value
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    copiedRouteShaderCmd.value = true
+    setTimeout(() => {
+      copiedRouteShaderCmd.value = false
+    }, 2500)
+  } catch (e) {
+    console.error('复制命令失败:', e)
+  }
+}
+
 const status = ref({
   server: { state: 'online', cpu: 0, memory: 0, uptime: '0天 0小时', totalMemoryStr: '0 GB', usedMemoryStr: '0 GB' },
   springboot: { state: 'online', latency: 0, connections: 0, memory: 0, processes: [] },
@@ -656,6 +818,7 @@ const handleRefresh = async () => {
   await fetchTokenData();
   await fetchZoomData();
   await fetchMobileEntryData();
+  await fetchRouteShaderData();
   loading.value = false;
 }
 
@@ -697,6 +860,7 @@ onMounted(() => {
   fetchTokenData()
   fetchZoomData()
   fetchMobileEntryData()
+  fetchRouteShaderData()
 })
 </script>
 
@@ -1501,6 +1665,191 @@ onMounted(() => {
 
 .mobile-copy-btn:hover {
   background: rgba(16, 185, 129, 0.35);
+  color: #fff;
+}
+
+/* 规划路径 Shader 动效配置卡片样式 */
+.route-shader-card {
+  grid-column: span 1;
+}
+
+.route-shader-icon {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.route-shader-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+.shader-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shader-option-card {
+  width: 100%;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.shader-option-card:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.shader-option-card.active {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(14, 116, 144, 0.16);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 6px 16px -6px rgba(14, 165, 233, 0.35);
+}
+
+.shader-option-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.shader-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shader-option-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.shader-option-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+.shader-option-tag.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.shader-option-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.shader-preview-track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.shader-preview-beam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+}
+
+.shader-preview-track.preview-flow-pulse {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.35), rgba(56, 189, 248, 0.55), rgba(2, 132, 199, 0.35));
+}
+
+.shader-preview-track.preview-flow-pulse .shader-preview-beam {
+  width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.9), #f0f9ff, rgba(56, 189, 248, 0.7), transparent);
+  animation: routeShaderPreviewFlow 2.2s linear infinite;
+}
+
+.shader-preview-track.preview-flow-pulse .shader-preview-beam.secondary {
+  animation-delay: -1.1s;
+}
+
+.shader-preview-track.preview-comet-trail {
+  background: rgba(30, 64, 175, 0.35);
+}
+
+.shader-preview-track.preview-comet-trail .shader-preview-beam {
+  width: 34%;
+  background: linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.25) 45%, rgba(125, 211, 252, 0.9) 84%, #ffffff 96%, transparent 100%);
+  animation: routeShaderPreviewFlow 1.45s linear infinite;
+}
+
+.shader-preview-track.preview-comet-trail .shader-preview-beam.secondary {
+  animation-delay: -0.72s;
+}
+
+.shader-preview-track.preview-chevron-ribbon {
+  background: repeating-linear-gradient(
+    120deg,
+    rgba(14, 116, 144, 0.35) 0px,
+    rgba(14, 116, 144, 0.35) 8px,
+    rgba(56, 189, 248, 0.75) 8px,
+    rgba(224, 249, 255, 0.92) 13px,
+    rgba(14, 116, 144, 0.35) 16px
+  );
+  background-size: 32px 100%;
+  animation: routeShaderChevronScroll 1.1s linear infinite;
+}
+
+.shader-preview-track.preview-chevron-ribbon .shader-preview-beam {
+  display: none;
+}
+
+@keyframes routeShaderPreviewFlow {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+
+@keyframes routeShaderChevronScroll {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 32px 0;
+  }
+}
+
+.route-shader-sync-hint {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.route-shader-copy-btn {
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.route-shader-copy-btn:hover {
+  background: rgba(56, 189, 248, 0.35);
   color: #fff;
 }
 

@@ -53,9 +53,10 @@
     const CUSTOM_LAYER_IDS = new Set([
         'wmts-roads-layer',
         'xzq-boundary-fill', 'xzq-boundary-outline', 'xzq-boundary-shader-layer',
-        'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
+        'route-single-casing', 'route-single-glow', 'route-single-core',
+        'route-flow-shader-layer', 'route-rolling-dash-layer',
         'route-dash-casing', 'route-dash-layer',
-        'route-multi-casing', 'route-multi-glow', 'route-multi-core', 'route-multi-arrows',
+        'route-multi-casing', 'route-multi-glow', 'route-multi-core',
         'nav-segment-halo', 'nav-segment-casing', 'nav-segment-core', 'nav-segment-pulse',
         'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
         'anim-edges-layer', 'anim-nodes-layer',
@@ -227,6 +228,22 @@
             this.currentRouteData = null;
             this.currentBoundaryGeojson = null;
             this.boundaryGlowLayer = null;
+            this.routeFlowShaderLayer = null;
+            this.currentRouteShaderRoutes = [];
+            this.routeShaderStyle = this.readRouteShaderStyle();
+            this._routeShaderSyncBound = false;
+            this._boundSingleRouteClick = this.onSingleRouteClick.bind(this);
+            this._boundMultiRouteClick = this.onMultiRouteClick.bind(this);
+            this._boundRouteMouseEnter = () => {
+                if (this.map && !this.pickingMode && !this.isContinuousPicking) {
+                    this.map.getCanvas().style.cursor = 'pointer';
+                }
+            };
+            this._boundRouteMouseLeave = () => {
+                if (this.map && !this.pickingMode && !this.isContinuousPicking) {
+                    this.map.getCanvas().style.cursor = '';
+                }
+            };
             this.rollingDashLayer = null;
             this.currentMultiGeojson = { type: 'FeatureCollection', features: [] };
             this.currentMultiRoutesData = [];
@@ -403,7 +420,8 @@
                 this.selectedNetworkId = localStorage.getItem('pgrb_last_network_id') || '';
             } catch (e) { }
 
-            this.registerArrowIcon();
+            this.routeShaderStyle = this.readRouteShaderStyle();
+            this.bindRouteShaderStyleSync();
             this.setupAppSourcesAndLayers();
             this.bindDOMEvents();
             this.bindMapEvents();
@@ -416,30 +434,48 @@
             console.log('[PgrbRouteManager] 模块初始化完成 (全异步双轨架构)');
         }
 
-        registerArrowIcon() {
-            if (!this.map || this.map.hasImage('route-arrow-icon')) return;
-            const arrowSvg = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M6 5L26 16L6 27L11 16L6 5Z" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" stroke-linejoin="round"/>
-            </svg>`;
-            const img = new Image();
-            const svgBlob = new Blob([arrowSvg], { type: 'image/svg+xml;charset=utf-8' });
-            const url = URL.createObjectURL(svgBlob);
-            img.onload = () => {
-                try {
-                    if (this.map && !this.map.hasImage('route-arrow-icon')) {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = 32;
-                        canvas.height = 32;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0);
-                        const imageData = ctx.getImageData(0, 0, 32, 32);
-                        this.map.addImage('route-arrow-icon', imageData);
-                    }
-                } catch (e) { }
-                URL.revokeObjectURL(url);
-            };
-            img.src = url;
+        readRouteShaderStyle() {
+            try {
+                const raw = localStorage.getItem('fungis_route_shader_style');
+                if (raw === 'flow_pulse' || raw === 'comet_trail' || raw === 'chevron_ribbon') {
+                    return raw;
+                }
+            } catch (e) { }
+            return 'flow_pulse';
         }
+
+        setRouteShaderStyle(style) {
+            const normalized = (style === 'comet_trail' || style === 'chevron_ribbon') ? style : 'flow_pulse';
+            this.routeShaderStyle = normalized;
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.setEffectMode(normalized);
+            }
+        }
+
+        bindRouteShaderStyleSync() {
+            if (this._routeShaderSyncBound || typeof window === 'undefined') return;
+            this._routeShaderSyncBound = true;
+            window.addEventListener('fungis:route-shader-change', (event) => {
+                const nextStyle = event && event.detail && event.detail.style;
+                if (nextStyle) this.setRouteShaderStyle(nextStyle);
+            });
+            window.addEventListener('storage', (event) => {
+                if (event && event.key === 'fungis_route_shader_style') {
+                    this.setRouteShaderStyle(event.newValue || 'flow_pulse');
+                }
+            });
+        }
+
+        syncRouteFlowShader(routes) {
+            this.currentRouteShaderRoutes = Array.isArray(routes) ? routes : [];
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.setEffectMode(this.routeShaderStyle);
+                this.routeFlowShaderLayer.setRoutes(this.currentRouteShaderRoutes);
+            }
+        }
+
+        // 静态箭头图标已由规划路径动态 Shader 替代，保留空方法兼容底图主题切换回调
+        registerArrowIcon() { }
 
         setupAppSourcesAndLayers() {
             const map = this.map;
@@ -509,7 +545,9 @@
                 }
             }
 
-            // 3. 1:1 单路线图层
+            const useRouteShader = Boolean(window.RouteFlowShaderLayer);
+
+            // 3. 1:1 单路线数据源与交互热区图层（视觉由 RouteFlowShaderLayer 承担，保留微弱暗色描边与点击热区）
             if (!map.getSource('route-single-source')) {
                 map.addSource('route-single-source', {
                     type: 'geojson',
@@ -521,11 +559,15 @@
                     id: 'route-single-casing',
                     type: 'line',
                     source: 'route-single-source',
-                    paint: { 'line-color': '#07162c', 'line-width': 12, 'line-opacity': 0.85 },
+                    paint: {
+                        'line-color': '#07162c',
+                        'line-width': 12,
+                        'line-opacity': useRouteShader ? 0.52 : 0.85
+                    },
                     layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
             }
-            if (!map.getLayer('route-single-glow')) {
+            if (!useRouteShader && !map.getLayer('route-single-glow')) {
                 map.addLayer({
                     id: 'route-single-glow',
                     type: 'line',
@@ -539,53 +581,23 @@
                     id: 'route-single-core',
                     type: 'line',
                     source: 'route-single-source',
-                    paint: { 'line-color': '#38bdf8', 'line-width': 8, 'line-opacity': 1.0 },
+                    paint: {
+                        'line-color': '#38bdf8',
+                        'line-width': useRouteShader ? 14 : 8,
+                        'line-opacity': useRouteShader ? 0.01 : 1.0
+                    },
                     layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
             }
-            if (!map.getLayer('route-single-arrows')) {
-                map.addLayer({
-                    id: 'route-single-arrows',
-                    type: 'symbol',
-                    source: 'route-single-source',
-                    layout: {
-                        'symbol-placement': 'line',
-                        'symbol-spacing': 80,
-                        'icon-image': 'route-arrow-icon',
-                        'icon-size': 0.85,
-                        'icon-rotation-alignment': 'map',
-                        'icon-allow-overlap': true,
-                        'icon-ignore-placement': true
-                    }
-                });
-            }
 
-            // 4. 吸附虚线图层 (采用 WebGL CustomLayer vs5/fs5 滚动发光虚线)
-            if (window.RollingDashLineLayer) {
-                if (!this.rollingDashLayer) {
-                    this.rollingDashLayer = new window.RollingDashLineLayer({
-                        id: 'route-rolling-dash-layer',
-                        vs: window.vs5,
-                        fs: window.fs5,
-                        width: 5.0,
-                        dashLength: 22.0,
-                        dashRatio: 0.6,
-                        speed: 40.0
-                    });
-                }
-                if (!map.getLayer('route-rolling-dash-layer')) {
-                    map.addLayer(this.rollingDashLayer);
-                }
-            }
-
-            // 5. 1:N / N:1 多路线图层
+            // 4. 1:N / N:1 多路线数据源与交互热区图层（静态箭头已移除，点击切换聚焦与导航仍由热区响应）
             if (!map.getSource('route-multi-source')) {
                 map.addSource('route-multi-source', {
                     type: 'geojson',
                     data: this.currentMultiGeojson
                 });
             }
-            if (!map.getLayer('route-multi-glow')) {
+            if (!useRouteShader && !map.getLayer('route-multi-glow')) {
                 map.addLayer({
                     id: 'route-multi-glow',
                     type: 'line',
@@ -605,27 +617,53 @@
                     source: 'route-multi-source',
                     paint: {
                         'line-color': ['get', 'color'],
-                        'line-width': ['case', ['boolean', ['get', 'selected'], false], 7, 5],
-                        'line-opacity': ['case', ['boolean', ['get', 'selected'], false], 1.0, 0.7]
+                        'line-width': useRouteShader
+                            ? 14
+                            : ['case', ['boolean', ['get', 'selected'], false], 7, 5],
+                        'line-opacity': useRouteShader
+                            ? 0.01
+                            : ['case', ['boolean', ['get', 'selected'], false], 1.0, 0.7]
                     },
                     layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
             }
-            if (!map.getLayer('route-multi-arrows')) {
-                map.addLayer({
-                    id: 'route-multi-arrows',
-                    type: 'symbol',
-                    source: 'route-multi-source',
-                    layout: {
-                        'symbol-placement': 'line',
-                        'symbol-spacing': 90,
-                        'icon-image': 'route-arrow-icon',
-                        'icon-size': 0.75,
-                        'icon-rotation-alignment': 'map',
-                        'icon-allow-overlap': true,
-                        'icon-ignore-placement': true
-                    }
-                });
+
+            // 4.5 规划路径动态流光 WebGL Shader 图层（统一覆盖 1:1 单路线与 1:N / N:1 多路线）
+            if (useRouteShader) {
+                if (!this.routeFlowShaderLayer) {
+                    this.routeFlowShaderLayer = new window.RouteFlowShaderLayer({
+                        id: 'route-flow-shader-layer',
+                        baseWidth: 20.0,
+                        effectMode: this.routeShaderStyle,
+                        globalOpacity: 1.0
+                    });
+                } else {
+                    this.routeFlowShaderLayer.setEffectMode(this.routeShaderStyle);
+                }
+                if (this.currentRouteShaderRoutes && this.currentRouteShaderRoutes.length > 0) {
+                    this.routeFlowShaderLayer.setRoutes(this.currentRouteShaderRoutes);
+                }
+                if (!map.getLayer('route-flow-shader-layer')) {
+                    map.addLayer(this.routeFlowShaderLayer);
+                }
+            }
+
+            // 5. 吸附虚线图层 (采用 WebGL CustomLayer vs5/fs5 滚动发光虚线)
+            if (window.RollingDashLineLayer) {
+                if (!this.rollingDashLayer) {
+                    this.rollingDashLayer = new window.RollingDashLineLayer({
+                        id: 'route-rolling-dash-layer',
+                        vs: window.vs5,
+                        fs: window.fs5,
+                        width: 5.0,
+                        dashLength: 22.0,
+                        dashRatio: 0.6,
+                        speed: 40.0
+                    });
+                }
+                if (!map.getLayer('route-rolling-dash-layer')) {
+                    map.addLayer(this.rollingDashLayer);
+                }
             }
 
             // 6. 导航当前段发光动画路径与节点 WebGL CustomLayer 图层 (纯 WebGL Shader 硬件加速)
@@ -835,6 +873,12 @@
                 map.getSource('route-multi-source').setData(this.currentMultiGeojson);
             }
 
+            // 5.5 恢复规划路径动态流光 Shader 数据
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.setEffectMode(this.routeShaderStyle);
+                this.routeFlowShaderLayer.setRoutes(this.currentRouteShaderRoutes || []);
+            }
+
             // 6. 恢复导航高亮路段
             if (this.currentNavSegmentGeojson && map.getSource('nav-segment-source')) {
                 map.getSource('nav-segment-source').setData(this.currentNavSegmentGeojson);
@@ -857,18 +901,21 @@
             const map = this.map;
             if (!map) return;
 
-            map.off('click', 'route-single-core', this.onSingleRouteClick.bind(this));
-            map.on('click', 'route-single-core', this.onSingleRouteClick.bind(this));
+            map.off('click', 'route-single-core', this._boundSingleRouteClick);
+            map.on('click', 'route-single-core', this._boundSingleRouteClick);
 
-            map.off('click', 'route-multi-core', this.onMultiRouteClick.bind(this));
-            map.on('click', 'route-multi-core', this.onMultiRouteClick.bind(this));
+            map.off('click', 'route-multi-core', this._boundMultiRouteClick);
+            map.on('click', 'route-multi-core', this._boundMultiRouteClick);
 
-            map.on('mouseenter', 'route-single-core', () => {
-                if (!this.pickingMode && !this.isContinuousPicking) map.getCanvas().style.cursor = 'pointer';
-            });
-            map.on('mouseleave', 'route-single-core', () => {
-                if (!this.pickingMode && !this.isContinuousPicking) map.getCanvas().style.cursor = '';
-            });
+            map.off('mouseenter', 'route-single-core', this._boundRouteMouseEnter);
+            map.on('mouseenter', 'route-single-core', this._boundRouteMouseEnter);
+            map.off('mouseleave', 'route-single-core', this._boundRouteMouseLeave);
+            map.on('mouseleave', 'route-single-core', this._boundRouteMouseLeave);
+
+            map.off('mouseenter', 'route-multi-core', this._boundRouteMouseEnter);
+            map.on('mouseenter', 'route-multi-core', this._boundRouteMouseEnter);
+            map.off('mouseleave', 'route-multi-core', this._boundRouteMouseLeave);
+            map.on('mouseleave', 'route-multi-core', this._boundRouteMouseLeave);
         }
 
         onSingleRouteClick(e) {
@@ -901,15 +948,19 @@
             const isVisible = this.routeVisible !== false;
             const visibility = isVisible ? 'visible' : 'none';
             const routeLayers = [
-                'route-single-casing', 'route-single-glow', 'route-single-core', 'route-single-arrows',
+                'route-single-casing', 'route-single-glow', 'route-single-core',
                 'route-rolling-dash-layer',
-                'route-multi-glow', 'route-multi-core', 'route-multi-arrows'
+                'route-multi-glow', 'route-multi-core'
             ];
             routeLayers.forEach(id => {
                 if (this.map && this.map.getLayer(id)) {
                     this.map.setLayoutProperty(id, 'visibility', visibility);
                 }
             });
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.visible = isVisible;
+                if (this.map) this.map.triggerRepaint();
+            }
             if (this.navSegmentLineLayer) {
                 this.navSegmentLineLayer.visible = isVisible;
                 if (this.map) this.map.triggerRepaint();
@@ -1637,6 +1688,7 @@
             if (this.map && this.map.getSource('route-single-source')) {
                 this.map.getSource('route-single-source').setData({ type: 'FeatureCollection', features: [] });
             }
+            this.syncRouteFlowShader([]);
             if (this.rollingDashLayer) {
                 this.rollingDashLayer.clear();
             }
@@ -1649,6 +1701,7 @@
             if (this.map && this.map.getSource('route-multi-source')) {
                 this.map.getSource('route-multi-source').setData({ type: 'FeatureCollection', features: [] });
             }
+            this.syncRouteFlowShader([]);
             if (this.rollingDashLayer) {
                 this.rollingDashLayer.clear();
             }
@@ -1860,6 +1913,14 @@
                     this.map.getSource('route-single-source').setData(geojson);
                 }
 
+                this.syncRouteFlowShader(coords && coords.length >= 2 ? [{
+                    coords: coords,
+                    color: '#38bdf8',
+                    weight: 1.0,
+                    opacity: 1.0,
+                    selected: true
+                }] : []);
+
                 this.setRouteResult({ navActionVisible: true });
 
                 // 渲染起终点吸附引线并自动居中
@@ -1957,6 +2018,13 @@
             if (this.map && this.map.getSource('route-multi-source')) {
                 this.map.getSource('route-multi-source').setData(this.currentMultiGeojson);
             }
+            this.syncRouteFlowShader(multiFeatures.map((feat, i) => ({
+                coords: feat.geometry.coordinates,
+                color: feat.properties.color,
+                weight: i === 0 ? 1.05 : 0.65,
+                opacity: i === 0 ? 1.0 : 0.44,
+                selected: i === 0
+            })));
             if (this.rollingDashLayer) {
                 this.rollingDashLayer.setLines(rollingLines);
             }
@@ -1984,6 +2052,13 @@
                 if (this.map && this.map.getSource('route-multi-source')) {
                     this.map.getSource('route-multi-source').setData(this.currentMultiGeojson);
                 }
+                this.syncRouteFlowShader(this.currentMultiGeojson.features.map(f => ({
+                    coords: f.geometry.coordinates,
+                    color: f.properties.color,
+                    weight: f.properties.routeIdx === idx ? 1.05 : 0.62,
+                    opacity: f.properties.routeIdx === idx ? 1.0 : 0.38,
+                    selected: f.properties.routeIdx === idx
+                })));
             }
 
             const targetData = this.currentMultiRoutesData[idx];
@@ -2129,12 +2204,20 @@
         highlightNavSegment(step) {
             if (!this.map || !step) return;
 
+            const useRouteShader = Boolean(this.routeFlowShaderLayer);
             // 1. 弱化全路线以突出当前聚焦的导航路段与转向节点
-            if (this.map.getLayer('route-single-casing')) this.map.setPaintProperty('route-single-casing', 'line-opacity', 0.35);
-            if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.12);
-            if (this.map.getLayer('route-single-core')) this.map.setPaintProperty('route-single-core', 'line-opacity', 0.28);
-            if (this.map.getLayer('route-multi-glow')) this.map.setPaintProperty('route-multi-glow', 'line-opacity', 0.12);
-            if (this.map.getLayer('route-multi-core')) this.map.setPaintProperty('route-multi-core', 'line-opacity', 0.25);
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.setGlobalOpacity(0.28);
+            }
+            if (this.map.getLayer('route-single-casing')) {
+                this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.2 : 0.35);
+            }
+            if (!useRouteShader) {
+                if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.12);
+                if (this.map.getLayer('route-single-core')) this.map.setPaintProperty('route-single-core', 'line-opacity', 0.28);
+                if (this.map.getLayer('route-multi-glow')) this.map.setPaintProperty('route-multi-glow', 'line-opacity', 0.12);
+                if (this.map.getLayer('route-multi-core')) this.map.setPaintProperty('route-multi-core', 'line-opacity', 0.25);
+            }
 
             // 2. 提取当前步骤折线坐标 (优先兼容 step.coords, step.segmentCoords, step.geometry)
             const coords = step.coords || step.segmentCoords || step.geometry || [];
@@ -2182,13 +2265,22 @@
                 this.navHighlightMarker = null;
             }
 
+            const useRouteShader = Boolean(this.routeFlowShaderLayer);
+            if (this.routeFlowShaderLayer) {
+                this.routeFlowShaderLayer.setGlobalOpacity(1.0);
+            }
+
             // 退出导航单步聚焦时，恢复主路线的饱满展示
             if (this.map) {
-                if (this.map.getLayer('route-single-casing')) this.map.setPaintProperty('route-single-casing', 'line-opacity', 0.85);
-                if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.35);
-                if (this.map.getLayer('route-single-core')) this.map.setPaintProperty('route-single-core', 'line-opacity', 1.0);
-                if (this.map.getLayer('route-multi-glow')) this.map.setPaintProperty('route-multi-glow', 'line-opacity', 0.35);
-                if (this.map.getLayer('route-multi-core')) this.map.setPaintProperty('route-multi-core', 'line-opacity', 0.95);
+                if (this.map.getLayer('route-single-casing')) {
+                    this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.52 : 0.85);
+                }
+                if (!useRouteShader) {
+                    if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.35);
+                    if (this.map.getLayer('route-single-core')) this.map.setPaintProperty('route-single-core', 'line-opacity', 1.0);
+                    if (this.map.getLayer('route-multi-glow')) this.map.setPaintProperty('route-multi-glow', 'line-opacity', 0.35);
+                    if (this.map.getLayer('route-multi-core')) this.map.setPaintProperty('route-multi-core', 'line-opacity', 0.95);
+                }
             }
         }
 
