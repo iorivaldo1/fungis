@@ -14,6 +14,8 @@ const VS_LEAFLET_ROUTE_FLOW = `
   uniform vec2 u_origin_px;
   uniform float u_scale;
   uniform float u_base_width;
+  uniform float u_lift_px;
+  uniform float u_pass_type;
 
   varying vec2 v_uv;
   varying float v_progress;
@@ -22,8 +24,15 @@ const VS_LEAFLET_ROUTE_FLOW = `
 
   void main() {
     vec2 basePx = u_origin_px + a_delta * u_scale;
-    float halfWidthPx = u_base_width * a_weight * 0.5;
-    vec2 finalPx = basePx + a_normal * (a_side * halfWidthPx);
+    float widthScale = (u_pass_type < 0.5) ? 0.72 : 1.0;
+    float halfWidthPx = u_base_width * a_weight * 0.5 * widthScale;
+
+    // 2.5D 适中悬浮抬升：首尾 4% 平滑斜坡接地，聚焦路线高于未聚焦路线
+    float endRamp = smoothstep(0.0, 0.04, a_progress) * smoothstep(1.0, 0.96, a_progress);
+    float layerFactor = mix(0.62, 1.0, clamp(a_weight, 0.0, 1.15));
+    float liftY = (u_pass_type < 0.5) ? 0.0 : (-u_lift_px * endRamp * layerFactor);
+
+    vec2 finalPx = basePx + vec2(0.0, liftY) + a_normal * (a_side * halfWidthPx);
     vec2 clipPos = vec2(
       (finalPx.x / u_viewport.x) * 2.0 - 1.0,
       1.0 - (finalPx.y / u_viewport.y) * 2.0
@@ -48,14 +57,29 @@ const FS_LEAFLET_ROUTE_FLOW = `
   uniform float u_scale;
   uniform float u_effect_mode;
   uniform float u_global_opacity;
+  uniform float u_pass_type;
 
   void main() {
     float absSide = abs(v_uv.y);
     float edgeMask = 1.0 - smoothstep(0.66, 1.0, absSide);
     if (edgeMask <= 0.002) discard;
 
+    // Pass 0: 地面柔和投影与精准道路对齐基准细线（高度通透，不遮挡底层道路与路名）
+    if (u_pass_type < 0.5) {
+      float softShadow = exp(-absSide * 3.1) * edgeMask * 0.22;
+      float anchorHairline = (1.0 - smoothstep(0.0, 0.16, absSide)) * 0.34;
+      vec3 shadowRgb = vec3(0.02, 0.06, 0.14);
+      vec3 anchorRgb = mix(v_color, vec3(0.92, 0.98, 1.0), 0.35);
+      vec3 colGround = mix(shadowRgb, anchorRgb, clamp(anchorHairline * 2.2, 0.0, 1.0));
+      float alphaGround = clamp((softShadow + anchorHairline) * v_opacity * u_global_opacity, 0.0, 0.42);
+      if (alphaGround <= 0.002) discard;
+      gl_FragColor = vec4(colGround * alphaGround, alphaGround);
+      return;
+    }
+
+    // Pass 1: 2.5D 悬浮半透明动态流光光带
     float pixelDist = v_uv.x * u_scale;
-    float outerGlow = exp(-absSide * 3.4) * edgeMask;
+    float outerGlow = exp(-absSide * 3.5) * edgeMask;
     float tube = 1.0 - smoothstep(0.14, 0.42, absSide);
     float core = 1.0 - smoothstep(0.0, 0.20, absSide);
     vec3 brightTint = mix(v_color, vec3(0.95, 0.99, 1.0), 0.78);
@@ -89,11 +113,12 @@ const FS_LEAFLET_ROUTE_FLOW = `
       col = mix(col, vec3(1.0), clamp(sweepBeam * (core * 0.85 + tube * 0.45), 0.0, 1.0));
 
       alpha = clamp(
-        outerGlow * (0.58 * breathe + 0.26 * dirPulse) +
-        tube * 0.92 +
-        sweepBeam * edgeMask * 0.38,
+        outerGlow * (0.40 * breathe + 0.22 * dirPulse) +
+        tube * 0.62 +
+        dirPulse * tube * 0.24 +
+        sweepBeam * edgeMask * 0.34,
         0.0,
-        1.0
+        0.94
       );
     } else if (u_effect_mode < 1.5) {
       // 模式 1: 高速彗星光弹穿梭 (comet_trail)
@@ -121,11 +146,11 @@ const FS_LEAFLET_ROUTE_FLOW = `
       col = mix(col, vec3(1.0), clamp((headSpot * lateralCore + exp(-expFront * 52.0) * core) * 0.95, 0.0, 1.0));
 
       alpha = clamp(
-        outerGlow * 0.42 +
-        tube * 0.68 +
-        cometEnergy * edgeMask * 0.92,
+        outerGlow * 0.30 +
+        tube * 0.44 +
+        cometEnergy * edgeMask * 0.88,
         0.0,
-        1.0
+        0.95
       );
     } else {
       // 模式 2: 节奏光带与能量波纹 (chevron_ribbon)
@@ -145,11 +170,11 @@ const FS_LEAFLET_ROUTE_FLOW = `
       col = mix(col, vec3(1.0), clamp(chevronSharp * ribbonMask * 0.85, 0.0, 1.0));
 
       alpha = clamp(
-        outerGlow * (0.48 + 0.25 * ripple) +
-        tube * 0.84 +
-        chevron * 0.55,
+        outerGlow * (0.34 + 0.18 * ripple) +
+        tube * 0.56 +
+        chevron * 0.44,
         0.0,
-        1.0
+        0.92
       );
     }
 
@@ -406,6 +431,8 @@ const LeafletRouteShaderLayer = L.Layer.extend({
       originPx: gl.getUniformLocation(program, 'u_origin_px'),
       scale: gl.getUniformLocation(program, 'u_scale'),
       baseWidth: gl.getUniformLocation(program, 'u_base_width'),
+      liftPx: gl.getUniformLocation(program, 'u_lift_px'),
+      passType: gl.getUniformLocation(program, 'u_pass_type'),
       time: gl.getUniformLocation(program, 'u_time'),
       effectMode: gl.getUniformLocation(program, 'u_effect_mode'),
       globalOpacity: gl.getUniformLocation(program, 'u_global_opacity')
@@ -676,12 +703,14 @@ const LeafletRouteShaderLayer = L.Layer.extend({
     const originPt = map.latLngToContainerPoint(this._refLatLng)
     const scale = Math.pow(2.0, map.getZoom())
     const elapsed = (performance.now() - this._startTime) / 1000.0
+    const liftPx = this.options.liftPx !== undefined ? Number(this.options.liftPx) : 8.5
 
     gl.useProgram(this._program)
     gl.uniform2f(this._uniforms.viewport, this._viewportWidth, this._viewportHeight)
     gl.uniform2f(this._uniforms.originPx, originPt.x, originPt.y)
     gl.uniform1f(this._uniforms.scale, scale)
     gl.uniform1f(this._uniforms.baseWidth, this.options.baseWidth)
+    gl.uniform1f(this._uniforms.liftPx, liftPx)
     gl.uniform1f(this._uniforms.time, elapsed)
     gl.uniform1f(this._uniforms.effectMode, this._effectMode)
     gl.uniform1f(this._uniforms.globalOpacity, this._globalOpacity)
@@ -716,6 +745,12 @@ const LeafletRouteShaderLayer = L.Layer.extend({
     gl.enableVertexAttribArray(this._attribs.opacity)
     gl.vertexAttribPointer(this._attribs.opacity, 1, gl.FLOAT, false, stride, 11 * 4)
 
+    // Pass 0: 地面柔和投影与对齐基准细线
+    gl.uniform1f(this._uniforms.passType, 0.0)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, this._vertexCount)
+
+    // Pass 1: 2.5D 适中抬升半透流光光带
+    gl.uniform1f(this._uniforms.passType, 1.0)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, this._vertexCount)
   },
 
@@ -728,6 +763,7 @@ const LeafletRouteShaderLayer = L.Layer.extend({
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     const elapsed = (performance.now() - this._startTime) / 1000.0
+    const liftPx = this.options.liftPx !== undefined ? Number(this.options.liftPx) : 8.5
 
     const orderedRoutes = [
       ...this._routes.filter(r => r && !r.selected),
@@ -743,13 +779,26 @@ const LeafletRouteShaderLayer = L.Layer.extend({
       const b = Math.round(rgb[2] * 255)
       const weight = route.weight !== undefined ? Number(route.weight) : 1.0
       const opacity = (route.opacity !== undefined ? Number(route.opacity) : 1.0) * this._globalOpacity
+      const screenPts = coords.map(c => map.latLngToContainerPoint([c[1], c[0]]))
 
-      const tracePath = () => {
+      const traceGround = () => {
         ctx.beginPath()
-        for (let i = 0; i < coords.length; i++) {
-          const pt = map.latLngToContainerPoint([coords[i][1], coords[i][0]])
-          if (i === 0) ctx.moveTo(pt.x, pt.y)
-          else ctx.lineTo(pt.x, pt.y)
+        for (let i = 0; i < screenPts.length; i++) {
+          if (i === 0) ctx.moveTo(screenPts[i].x, screenPts[i].y)
+          else ctx.lineTo(screenPts[i].x, screenPts[i].y)
+        }
+      }
+
+      const traceLifted = () => {
+        const lastIdx = Math.max(1, screenPts.length - 1)
+        const layerLift = liftPx * (0.62 + 0.38 * Math.min(1.15, weight))
+        ctx.beginPath()
+        for (let i = 0; i < screenPts.length; i++) {
+          const prog = i / lastIdx
+          const ramp = Math.min(1, prog / 0.04) * Math.min(1, (1 - prog) / 0.04)
+          const y = screenPts[i].y - layerLift * ramp
+          if (i === 0) ctx.moveTo(screenPts[i].x, y)
+          else ctx.lineTo(screenPts[i].x, y)
         }
       }
 
@@ -758,11 +807,21 @@ const LeafletRouteShaderLayer = L.Layer.extend({
       ctx.lineJoin = 'round'
       ctx.lineCap = 'round'
 
-      tracePath()
-      ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.9)`
-      ctx.shadowBlur = 12 * weight
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.72)`
+      // Pass 0: 地面柔和投影与对齐细线
+      traceGround()
+      ctx.strokeStyle = 'rgba(5, 14, 34, 0.22)'
       ctx.lineWidth = 6 * weight
+      ctx.stroke()
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.34)`
+      ctx.lineWidth = 1.6 * weight
+      ctx.stroke()
+
+      // Pass 1: 2.5D 轻度抬升半透光带
+      traceLifted()
+      ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.85)`
+      ctx.shadowBlur = 10 * weight
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.56)`
+      ctx.lineWidth = 5.5 * weight
       ctx.stroke()
 
       if (this._effectMode === 1) {
@@ -776,9 +835,9 @@ const LeafletRouteShaderLayer = L.Layer.extend({
         ctx.lineDashOffset = -(elapsed * 74) % 70
       }
 
-      ctx.shadowBlur = 8
-      ctx.strokeStyle = 'rgba(240, 249, 255, 0.95)'
-      ctx.lineWidth = 3 * weight
+      ctx.shadowBlur = 7
+      ctx.strokeStyle = 'rgba(240, 249, 255, 0.9)'
+      ctx.lineWidth = 2.8 * weight
       ctx.stroke()
       ctx.restore()
     })

@@ -816,23 +816,56 @@ onUnmounted(() => {
 </style>
 
 <style>
-/* 全局覆盖 Leaflet 标注和 Popup 样式 */
-.pin-start {
-  width: 20px;
-  height: 20px;
-  background: #10b981;
-  border: 3px solid #ffffff;
-  border-radius: 50%;
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.9);
+/* 全局覆盖 Leaflet 3D 模型透明交互热区、悬浮编号标签与 Popup 样式 */
+.pin-3d-hit-target {
+  background: transparent;
+  border: none;
+  cursor: grab;
 }
 
-.pin-end {
-  width: 20px;
-  height: 20px;
-  background: #ef4444;
-  border: 3px solid #ffffff;
-  border-radius: 50%;
-  box-shadow: 0 0 14px rgba(239, 68, 68, 0.9);
+.pin-3d-hit-target:active {
+  cursor: grabbing;
+}
+
+.pin-3d-hit-area {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pin-3d-multi-hit {
+  background: transparent;
+  border: none;
+}
+
+.pin-3d-multi-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.pin-3d-floating-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  margin-top: -12px;
+  border-radius: 4px;
+  background: rgba(7, 15, 32, 0.86);
+  border: 1px solid var(--pin-accent, #38bdf8);
+  color: #f8fafc;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 
 .leaflet-popup.boundary-warning-popup {

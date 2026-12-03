@@ -33,6 +33,11 @@ export function useMapCamera({ getMap, routeDataRef }) {
       navPane.style.zIndex = '550'
       navPane.style.pointerEvents = 'none'
     }
+    if (!map.getPane('pinShaderPane')) {
+      const pinPane = map.createPane('pinShaderPane')
+      pinPane.style.zIndex = '580'
+      pinPane.style.pointerEvents = 'none'
+    }
   }
 
   function flyMapToBounds(bounds, options = { padding: [50, 50], duration: 0.8, maxZoom: 17 }) {

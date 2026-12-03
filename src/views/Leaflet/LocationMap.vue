@@ -8,50 +8,72 @@
     </template>
 
     <template #panel-layer>
-      <!-- 图层控制面板（参考 Cesium 页面设计） -->
-      <div class="layer-control" :class="{ collapsed: isLayerCollapsed }">
-        <div class="info-title" @click="toggleLayerCollapse">
-          <span>图层控制</span>
-          <IconChevronDown class="collapse-icon" :class="{ rotated: isLayerCollapsed }" width="20" height="20" />
-        </div>
-        <transition name="slide-fade">
-          <div v-show="!isLayerCollapsed" class="info-content layer-content">
-            <div class="layer-section-title">专题图层</div>
-            <div class="layer-item">
-              <label class="layer-label">
-                <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver">
-                雅安河流
-              </label>
-            </div>
-            <div class="layer-item">
-              <label class="layer-label">
-                <input type="checkbox" v-model="showScPeak" @change="toggleScPeak">
-                四川山峰
-              </label>
-            </div>
-
-            <div class="layer-divider"></div>
-            <div class="layer-section-title">底图图层</div>
-            <div class="layer-item">
-              <label class="layer-label">
-                <input type="radio" value="dom" v-model="activeBaseLayer" @change="switchBaseLayer">
-                TooMap 影像底图
-              </label>
-            </div>
-            <div class="layer-item">
-              <label class="layer-label">
-                <input type="checkbox" v-model="showZj" @change="toggleZj">
-                (注记)
-              </label>
-            </div>
-            <div class="layer-item">
-              <label class="layer-label">
-                <input type="radio" value="dlg" v-model="activeBaseLayer" @change="switchBaseLayer">
-                TooMap 矢量底图
-              </label>
-            </div>
+      <!-- 图层控制面板（专业深灰精密风，嵌入式无外框） -->
+      <div class="hud-panel layer-control-hud">
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">底图图层</span>
           </div>
-        </transition>
+          <div class="hud-segmented" role="radiogroup" aria-label="选择底图">
+            <button
+              type="button"
+              class="hud-seg-btn"
+              role="radio"
+              :aria-checked="activeBaseLayer === 'dom'"
+              :class="{ active: activeBaseLayer === 'dom' }"
+              @click="selectBaseLayer('dom')"
+            >
+              影像底图
+            </button>
+            <button
+              type="button"
+              class="hud-seg-btn"
+              role="radio"
+              :aria-checked="activeBaseLayer === 'dlg'"
+              :class="{ active: activeBaseLayer === 'dlg' }"
+              @click="selectBaseLayer('dlg')"
+            >
+              矢量底图
+            </button>
+          </div>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">影像注记叠加</span>
+              <span class="hud-switch-desc">显示地名、路网文字注记</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showZj" @change="toggleZj" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">专题图层</span>
+          </div>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">雅安河流</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">四川山峰</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showScPeak" @change="toggleScPeak" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+        </div>
       </div>
     </template>
 
@@ -161,7 +183,13 @@ const dockTools = computed(() => [
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
   { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
-  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 }
+  {
+    key: 'points',
+    label: '定位结果列表',
+    short: '点位',
+    disabled: locationList.value.length === 0,
+    badge: locationList.value.length || null
+  }
 ])
 const selectedPointId = ref(null)
 const locationTablePanelRef = ref(null)
@@ -169,7 +197,12 @@ const shpPanelRef = ref(null)
 const jsonPanelRef = ref(null)
 
 // 图层控制状态
-const isLayerCollapsed = ref(true)
+const isLayerCollapsed = ref(false)
+const selectBaseLayer = (mode) => {
+  if (activeBaseLayer.value === mode) return
+  activeBaseLayer.value = mode
+  switchBaseLayer()
+}
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const activeBaseLayer = ref('dom')
@@ -776,117 +809,9 @@ const handleJsonClearAll = () => {
   font-size: 15px;
 }
 
-/* 面板进右侧工具坞后占满抽屉宽度（覆盖各自自带的 min-width / max-width） */
-.layer-control,
-.click-info-panel,
-.locate-control-panel,
-.shp-control-panel,
-.json-control-panel,
-.location-table-panel {
-  min-width: 0;
-  max-width: none;
+/* 嵌入式面板在抽屉内占满宽度 */
+.layer-control-hud {
   width: 100%;
-}
-
-/* 图层控制面板（暗色玻璃拟态风格，与 Cesium 页面保持统一） */
-.layer-control {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.layer-control.collapsed {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-
-.info-title {
-  color: white;
-  font-size: 15px;
-  font-weight: 600;
-  text-align: center;
-  padding: 10px 16px;
-  background: linear-gradient(135deg, rgba(60, 60, 60, 0.6) 0%, rgba(80, 80, 80, 0.5) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: background 0.3s ease;
-}
-
-.info-title:hover {
-  background: linear-gradient(135deg, rgba(70, 70, 70, 0.7) 0%, rgba(90, 90, 90, 0.6) 100%);
-}
-
-.collapse-icon {
-  transition: transform 0.3s ease;
-  flex-shrink: 0;
-}
-
-.collapse-icon.rotated {
-  transform: rotate(-180deg);
-}
-
-.layer-content {
-  padding: 8px 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.layer-section-title {
-  padding: 4px 16px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.layer-divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.1);
-  margin: 6px 0;
-}
-
-.layer-item {
-  padding: 6px 16px;
-  transition: background-color 0.2s ease;
-}
-
-.layer-item:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-.layer-label {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  user-select: none;
-}
-
-.layer-label input[type="checkbox"],
-.layer-label input[type="radio"] {
-  cursor: pointer;
-  accent-color: #3b82f6;
-  width: 14px;
-  height: 14px;
 }
 
 /* 定位点复合标记样式 */

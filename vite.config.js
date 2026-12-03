@@ -321,7 +321,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
-      outDir: 'fungis',
+      outDir: env.VITE_OUT_DIR || (process.env.GITHUB_ACTIONS ? 'fungis' : 'dist'),
       assetsDir: 'assets',
       rollupOptions: {
         input: {

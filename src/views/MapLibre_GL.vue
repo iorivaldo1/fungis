@@ -179,7 +179,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { getLocalMaxZoom, getLocalMaxZoomSync, getRouteShaderStyle } from '@/utils/mapConfig.js'
+import { getLocalMaxZoom, getLocalMaxZoomSync, getRouteShaderStyle, getPinShaderStyle } from '@/utils/mapConfig.js'
 import { useFungisPanels } from '@/composables/maplibre/useFungisPanels.js'
 import { useClickInfo } from '@/composables/maplibre/useClickInfo.js'
 import { useLocateForm } from '@/composables/maplibre/useLocateForm.js'
@@ -490,6 +490,11 @@ function toggleRoutePanel() {
       getRouteShaderStyle().then((style) => {
         if (window.PgrbRouteManager && typeof window.PgrbRouteManager.setRouteShaderStyle === 'function') {
           window.PgrbRouteManager.setRouteShaderStyle(style)
+        }
+      })
+      getPinShaderStyle().then((style) => {
+        if (window.PgrbRouteManager && typeof window.PgrbRouteManager.setPinShaderStyle === 'function') {
+          window.PgrbRouteManager.setPinShaderStyle(style)
         }
       })
       // 管理器就绪后建立快照桥：模板纯渲染，事件只调管理器方法

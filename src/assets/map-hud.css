@@ -1,0 +1,655 @@
+/* ==========================================================================
+   FUNGIS 专业 GIS 深灰精密 HUD 统一设计令牌与控件库
+   适用于 MapWorkspaceShell 及其内部全部嵌入式地图工具面板
+   ========================================================================== */
+
+.workspace-shell {
+  --hud-bg: rgba(15, 23, 42, 0.90);
+  --hud-bg-solid: #0f172a;
+  --hud-bg-elevated: rgba(20, 29, 48, 0.96);
+  --hud-surface: rgba(30, 41, 59, 0.70);
+  --hud-surface-strong: rgba(30, 41, 59, 0.92);
+  --hud-hover: rgba(51, 65, 85, 0.62);
+  --hud-border: rgba(148, 163, 184, 0.16);
+  --hud-border-strong: rgba(148, 163, 184, 0.28);
+  --hud-divider: rgba(148, 163, 184, 0.12);
+
+  --hud-text: #f8fafc;
+  --hud-text-secondary: #cbd5e1;
+  --hud-text-muted: #94a3b8;
+  --hud-text-subtle: #64748b;
+
+  --hud-accent: #38bdf8;
+  --hud-accent-strong: #0ea5e9;
+  --hud-accent-soft: rgba(56, 189, 248, 0.14);
+  --hud-accent-border: rgba(56, 189, 248, 0.36);
+
+  --hud-success: #10b981;
+  --hud-success-soft: rgba(16, 185, 129, 0.16);
+  --hud-warning: #f59e0b;
+  --hud-danger: #ef4444;
+  --hud-danger-soft: rgba(239, 68, 68, 0.14);
+  --hud-danger-border: rgba(239, 68, 68, 0.34);
+
+  --hud-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --hud-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --hud-radius-lg: 12px;
+  --hud-radius-md: 8px;
+  --hud-radius-sm: 6px;
+  --hud-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ---------- 通用嵌入式面板排版 ---------- */
+.hud-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  color: var(--hud-text);
+  font-family: var(--hud-font);
+}
+
+.hud-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-section + .hud-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--hud-divider);
+}
+
+.hud-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hud-text-muted);
+  letter-spacing: 0.04em;
+}
+
+.hud-divider {
+  height: 1px;
+  background: var(--hud-divider);
+  border: 0;
+  margin: 0;
+}
+
+/* ---------- 现代滑动开关 (Toggle Switch) ---------- */
+.hud-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: var(--hud-radius-md);
+  background: var(--hud-surface);
+  border: 1px solid var(--hud-border);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s var(--hud-ease), border-color 0.15s var(--hud-ease);
+}
+
+.hud-switch-row:hover {
+  background: var(--hud-hover);
+  border-color: var(--hud-border-strong);
+}
+
+.hud-switch-row.is-plain {
+  background: transparent;
+  border-color: transparent;
+  padding: 7px 6px;
+  border-radius: var(--hud-radius-sm);
+}
+
+.hud-switch-row.is-plain:hover {
+  background: rgba(148, 163, 184, 0.08);
+  border-color: transparent;
+}
+
+.hud-switch-row.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.hud-switch-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hud-switch-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hud-text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-switch-desc {
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  line-height: 1.35;
+}
+
+.hud-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 19px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hud-switch.sm {
+  width: 28px;
+  height: 16px;
+}
+
+.hud-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.hud-switch-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  transition: background-color 0.16s var(--hud-ease), border-color 0.16s var(--hud-ease);
+}
+
+.hud-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.16s var(--hud-ease), background-color 0.16s var(--hud-ease);
+}
+
+.hud-switch.sm .hud-switch-track::after {
+  width: 10px;
+  height: 10px;
+}
+
+.hud-switch input:checked + .hud-switch-track {
+  background: var(--hud-accent-strong);
+  border-color: var(--hud-accent);
+}
+
+.hud-switch.is-success input:checked + .hud-switch-track {
+  background: var(--hud-success);
+  border-color: #34d399;
+}
+
+.hud-switch input:checked + .hud-switch-track::after {
+  transform: translateX(15px);
+  background: #ffffff;
+}
+
+.hud-switch.sm input:checked + .hud-switch-track::after {
+  transform: translateX(12px);
+}
+
+.hud-switch input:focus-visible + .hud-switch-track {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 2px;
+}
+
+.hud-switch input:disabled + .hud-switch-track {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---------- 分段控制器 (Segmented Control) ---------- */
+.hud-segmented {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--hud-radius-md);
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--hud-border);
+}
+
+.hud-seg-btn {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hud-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 0.15s var(--hud-ease), color 0.15s var(--hud-ease), border-color 0.15s var(--hud-ease);
+}
+
+.hud-seg-btn:hover:not(:disabled):not(.active) {
+  color: var(--hud-text);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.hud-seg-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: var(--hud-accent-border);
+  color: #e0f2fe;
+  font-weight: 600;
+}
+
+.hud-seg-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.hud-segmented.sm {
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.hud-segmented.sm .hud-seg-btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+
+/* ---------- 等宽键值读数列表 (Coordinate / Telemetry KV Rows) ---------- */
+.hud-kv-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--hud-radius-md);
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid var(--hud-border);
+  overflow: hidden;
+}
+
+.hud-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--hud-divider);
+  transition: background-color 0.14s var(--hud-ease);
+}
+
+.hud-kv-row:last-child {
+  border-bottom: 0;
+}
+
+.hud-kv-row:hover {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.hud-kv-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hud-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hud-kv-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hud-kv-value {
+  font-family: var(--hud-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--hud-text);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-kv-value.is-empty {
+  color: var(--hud-text-subtle);
+}
+
+.hud-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hud-text-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s var(--hud-ease), background-color 0.14s var(--hud-ease), border-color 0.14s var(--hud-ease);
+}
+
+.hud-kv-row:hover .hud-copy-btn:not(:disabled) {
+  color: var(--hud-text-secondary);
+}
+
+.hud-copy-btn:hover:not(:disabled) {
+  color: var(--hud-accent);
+  background: var(--hud-accent-soft);
+  border-color: var(--hud-accent-border);
+}
+
+.hud-copy-btn.copied {
+  color: var(--hud-success);
+  background: var(--hud-success-soft);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.hud-copy-btn:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/* ---------- 精密表单输入与下拉 ---------- */
+.hud-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hud-field-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--hud-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hud-input,
+.hud-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--hud-radius-sm);
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid var(--hud-border-strong);
+  color: var(--hud-text);
+  font-family: var(--hud-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s var(--hud-ease), background-color 0.15s var(--hud-ease), box-shadow 0.15s var(--hud-ease);
+}
+
+.hud-select {
+  font-family: var(--hud-font);
+  font-size: 12.5px;
+  cursor: pointer;
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+
+.hud-select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.hud-input::placeholder {
+  color: var(--hud-text-subtle);
+  font-family: var(--hud-font);
+  font-size: 12px;
+}
+
+.hud-input:focus,
+.hud-select:focus {
+  border-color: var(--hud-accent);
+  background: rgba(15, 23, 42, 0.94);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.hud-input::-webkit-outer-spin-button,
+.hud-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.hud-input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* ---------- 精密按钮系统 ---------- */
+.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--hud-radius-sm);
+  border: 1px solid var(--hud-border-strong);
+  background: var(--hud-surface);
+  color: var(--hud-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s var(--hud-ease), border-color 0.15s var(--hud-ease), color 0.15s var(--hud-ease), transform 0.12s var(--hud-ease);
+}
+
+.hud-btn:hover:not(:disabled) {
+  background: var(--hud-hover);
+  border-color: rgba(148, 163, 184, 0.42);
+}
+
+.hud-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.hud-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hud-btn-primary {
+  background: var(--hud-accent-strong);
+  border-color: var(--hud-accent);
+  color: #082f49;
+  font-weight: 600;
+}
+
+.hud-btn-primary:hover:not(:disabled) {
+  background: var(--hud-accent);
+  border-color: #7dd3fc;
+  color: #082f49;
+}
+
+.hud-btn-ghost-danger {
+  background: transparent;
+  border-color: var(--hud-border);
+  color: var(--hud-text-muted);
+}
+
+.hud-btn-ghost-danger:hover:not(:disabled) {
+  background: var(--hud-danger-soft);
+  border-color: var(--hud-danger-border);
+  color: #fca5a5;
+}
+
+.hud-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hud-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s var(--hud-ease), color 0.14s var(--hud-ease), border-color 0.14s var(--hud-ease);
+}
+
+.hud-icon-btn:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--hud-text);
+}
+
+.hud-icon-btn.active {
+  background: var(--hud-accent-soft);
+  border-color: var(--hud-accent-border);
+  color: var(--hud-accent);
+}
+
+.hud-icon-btn.danger:hover:not(:disabled) {
+  background: var(--hud-danger-soft);
+  border-color: var(--hud-danger-border);
+  color: #f87171;
+}
+
+.hud-icon-btn.is-dim {
+  opacity: 0.45;
+}
+
+/* ---------- 精密范围滑块 ---------- */
+.hud-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.24);
+  outline: none;
+  cursor: pointer;
+}
+
+.hud-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--hud-accent);
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.5);
+  cursor: pointer;
+  transition: transform 0.12s var(--hud-ease);
+}
+
+.hud-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.hud-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--hud-accent);
+  border: 2px solid #0f172a;
+  cursor: pointer;
+}
+
+.hud-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ---------- 提示条 / 空状态 ---------- */
+.hud-notice {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: var(--hud-radius-sm);
+  color: var(--hud-text-muted);
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px dashed var(--hud-border-strong);
+}
+
+.hud-notice.is-info {
+  border-style: solid;
+  border-color: var(--hud-accent-border);
+  background: var(--hud-accent-soft);
+  color: #bae6fd;
+}
+
+.hud-notice.is-error {
+  border-style: solid;
+  border-color: var(--hud-danger-border);
+  background: var(--hud-danger-soft);
+  color: #fecaca;
+}
+
+.hud-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--hud-text-muted);
+  line-height: 1.5;
+  border-radius: var(--hud-radius-md);
+  background: rgba(15, 23, 42, 0.4);
+  border: 1px dashed var(--hud-border);
+}
+
+/* ---------- 精细暗色滚动条 ---------- */
+.hud-scroll::-webkit-scrollbar,
+.workspace-drawer-body::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.hud-scroll::-webkit-scrollbar-track,
+.workspace-drawer-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.hud-scroll::-webkit-scrollbar-thumb,
+.workspace-drawer-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+}
+
+.hud-scroll::-webkit-scrollbar-thumb:hover,
+.workspace-drawer-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
+}

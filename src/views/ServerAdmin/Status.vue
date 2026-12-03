@@ -341,6 +341,96 @@
         <div class="skeleton-loader" v-else></div>
       </div>
 
+      <!-- 起终点 3D 立体模型 Shader 风格配置 -->
+      <div class="metric-card pin-shader-card">
+        <div class="card-header">
+          <div class="service-info">
+            <div class="service-icon pin-shader-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 20 8.5 12 15 4 8.5 12 2"></polygon>
+                <polyline points="4 14 12 20.5 20 14"></polyline>
+                <line x1="12" y1="15" x2="12" y2="20.5"></line>
+              </svg>
+            </div>
+            <h3>起终点 3D 模型 Shader 配置</h3>
+          </div>
+          <span class="status-badge online">
+            {{ activePinShaderMeta.label }}
+          </span>
+        </div>
+        <div class="card-body" v-if="!loadingPinShader">
+          <div class="token-info-box">
+            <div class="stat-row">
+              <span>当前生效造型</span>
+              <span class="pin-shader-status-text">
+                {{ activePinShaderMeta.label }} · {{ activePinShaderMeta.badge }}
+              </span>
+            </div>
+            <div class="stat-row mt">
+              <span>覆盖标记范围</span>
+              <span class="stat-value" style="width: auto; font-size: 12px; color: #cbd5e1;">
+                MapLibre &amp; Leaflet（起终点 / D1·S1 多点）
+              </span>
+            </div>
+            <div class="stat-row mt" v-if="pinShaderUpdatedAt">
+              <span>配置更新时间</span>
+              <span class="stat-value" style="width: auto; font-size: 12px; color: #94a3b8;">{{ pinShaderUpdatedAt }}</span>
+            </div>
+          </div>
+
+          <div class="token-edit-form">
+            <div class="shader-option-list">
+              <button
+                v-for="opt in pinShaderOptions"
+                :key="opt.value"
+                type="button"
+                class="shader-option-card pin-option-card"
+                :class="{ active: currentPinShaderStyle === opt.value }"
+                :disabled="!isAdmin || updatingPinShader"
+                @click="handleSelectPinShaderStyle(opt.value)"
+              >
+                <div class="shader-option-top">
+                  <span class="shader-option-name">{{ opt.label }}</span>
+                  <span class="pin-option-meta" :class="{ active: currentPinShaderStyle === opt.value }">
+                    {{ currentPinShaderStyle === opt.value ? '当前生效' : opt.badge }}
+                  </span>
+                </div>
+                <div class="pin-preview-stage" :class="opt.previewClass" aria-hidden="true">
+                  <div class="pin-preview-unit origin">
+                    <span class="pin-preview-body"></span>
+                    <span class="pin-preview-ring"></span>
+                  </div>
+                  <div class="pin-preview-link"></div>
+                  <div class="pin-preview-unit dest">
+                    <span class="pin-preview-body"></span>
+                    <span class="pin-preview-ring"></span>
+                  </div>
+                </div>
+                <p class="shader-option-desc">{{ opt.desc }}</p>
+              </button>
+            </div>
+
+            <div class="permission-tip" v-if="!isAdmin">
+              只有后台管理员 (serverAdmin 权限) 可以切换起终点 3D 模型风格。
+            </div>
+            <div class="token-msg" :class="pinShaderMsgType" v-if="pinShaderMsg">
+              {{ pinShaderMsg }}
+            </div>
+
+            <div class="server-sync-hint pin-shader-sync-hint" v-if="showPinShaderSyncCommand">
+              <div class="hint-title">服务端全局同步命令 (选填，多终端/访客统一生效)：</div>
+              <div class="command-box">
+                <code>{{ pinShaderSyncCommand }}</code>
+                <button class="copy-cmd-btn pin-shader-copy-btn" @click="copyPinShaderSyncCommand" :title="'点击复制命令'">
+                  {{ copiedPinShaderCmd ? '已复制' : '复制命令' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="skeleton-loader" v-else></div>
+      </div>
+
       <!-- 整体服务器状态 -->
       <div class="metric-card server-card">
         <div class="card-header">
@@ -525,7 +615,12 @@ import {
   ROUTE_SHADER_TIME_KEY,
   getRouteShaderStyle,
   saveRouteShaderStyle,
-  getRouteShaderOption
+  getRouteShaderOption,
+  PIN_SHADER_OPTIONS,
+  PIN_SHADER_TIME_KEY,
+  getPinShaderStyle,
+  savePinShaderStyle,
+  getPinShaderOption
 } from '@/utils/mapConfig.js'
 
 const router = useRouter()
@@ -767,8 +862,9 @@ const handleSelectRouteShaderStyle = async (styleValue) => {
     const nextStyle = await saveRouteShaderStyle(styleValue)
     currentRouteShaderStyle.value = nextStyle
     routeShaderUpdatedAt.value = new Date().toLocaleString()
-    const syncCmd = generateServerSyncCommand(currentMaxZoom.value, showMobileEntry.value, nextStyle)
+    const syncCmd = generateServerSyncCommand(currentMaxZoom.value, showMobileEntry.value, nextStyle, currentPinShaderStyle.value)
     routeShaderSyncCommand.value = syncCmd
+    pinShaderSyncCommand.value = syncCmd
     serverSyncCommand.value = syncCmd
     mobileSyncCommand.value = syncCmd
     showRouteShaderSyncCommand.value = true
@@ -804,6 +900,90 @@ const copyRouteShaderSyncCommand = async () => {
   }
 }
 
+// 起终点 3D 立体模型 Shader 风格配置
+const pinShaderOptions = PIN_SHADER_OPTIONS
+const currentPinShaderStyle = ref('crystal_beacon')
+const pinShaderUpdatedAt = ref('')
+const loadingPinShader = ref(true)
+const updatingPinShader = ref(false)
+const pinShaderMsg = ref('')
+const pinShaderMsgType = ref('success')
+const showPinShaderSyncCommand = ref(false)
+const pinShaderSyncCommand = ref('')
+const copiedPinShaderCmd = ref(false)
+
+const activePinShaderMeta = computed(() => getPinShaderOption(currentPinShaderStyle.value))
+
+const fetchPinShaderData = async () => {
+  loadingPinShader.value = true
+  try {
+    const style = await getPinShaderStyle()
+    currentPinShaderStyle.value = style
+    pinShaderUpdatedAt.value = localStorage.getItem(PIN_SHADER_TIME_KEY) || ''
+    pinShaderSyncCommand.value = generateServerSyncCommand(
+      currentMaxZoom.value,
+      showMobileEntry.value,
+      currentRouteShaderStyle.value,
+      style
+    )
+  } catch (e) {
+    console.error('加载起终点 3D 模型 Shader 配置失败:', e)
+  } finally {
+    loadingPinShader.value = false
+  }
+}
+
+const handleSelectPinShaderStyle = async (styleValue) => {
+  if (!isAdmin.value || updatingPinShader.value || styleValue === currentPinShaderStyle.value) return
+  updatingPinShader.value = true
+  pinShaderMsg.value = ''
+  try {
+    const nextStyle = await savePinShaderStyle(styleValue)
+    currentPinShaderStyle.value = nextStyle
+    pinShaderUpdatedAt.value = new Date().toLocaleString()
+    const syncCmd = generateServerSyncCommand(
+      currentMaxZoom.value,
+      showMobileEntry.value,
+      currentRouteShaderStyle.value,
+      nextStyle
+    )
+    pinShaderSyncCommand.value = syncCmd
+    routeShaderSyncCommand.value = syncCmd
+    serverSyncCommand.value = syncCmd
+    mobileSyncCommand.value = syncCmd
+    showPinShaderSyncCommand.value = true
+    const meta = getPinShaderOption(nextStyle)
+    pinShaderMsg.value = `已切换为「${meta.label}」，MapLibre 与 Leaflet 起终点及多点 3D 模型已即时生效。`
+    pinShaderMsgType.value = 'success'
+  } catch (err) {
+    pinShaderMsg.value = err.message || '切换起终点 3D 模型风格失败'
+    pinShaderMsgType.value = 'error'
+  } finally {
+    updatingPinShader.value = false
+  }
+}
+
+const copyPinShaderSyncCommand = async () => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(pinShaderSyncCommand.value)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = pinShaderSyncCommand.value
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    copiedPinShaderCmd.value = true
+    setTimeout(() => {
+      copiedPinShaderCmd.value = false
+    }, 2500)
+  } catch (e) {
+    console.error('复制命令失败:', e)
+  }
+}
+
 const status = ref({
   server: { state: 'online', cpu: 0, memory: 0, uptime: '0天 0小时', totalMemoryStr: '0 GB', usedMemoryStr: '0 GB' },
   springboot: { state: 'online', latency: 0, connections: 0, memory: 0, processes: [] },
@@ -819,6 +999,7 @@ const handleRefresh = async () => {
   await fetchZoomData();
   await fetchMobileEntryData();
   await fetchRouteShaderData();
+  await fetchPinShaderData();
   loading.value = false;
 }
 
@@ -861,6 +1042,7 @@ onMounted(() => {
   fetchZoomData()
   fetchMobileEntryData()
   fetchRouteShaderData()
+  fetchPinShaderData()
 })
 </script>
 
@@ -1851,6 +2033,207 @@ onMounted(() => {
 .route-shader-copy-btn:hover {
   background: rgba(56, 189, 248, 0.35);
   color: #fff;
+}
+
+/* 起终点 3D 立体模型 Shader 配置卡片样式 */
+.pin-shader-card {
+  grid-column: span 1;
+}
+
+.pin-shader-icon {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.pin-shader-status-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #34d399;
+}
+
+.pin-option-card:hover:not(:disabled) {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.pin-option-card.active {
+  border-color: rgba(52, 211, 153, 0.8);
+  background: rgba(6, 95, 70, 0.18);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.25), 0 6px 16px -6px rgba(16, 185, 129, 0.35);
+}
+
+.pin-option-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.pin-option-meta.active {
+  color: #34d399;
+  font-weight: 600;
+}
+
+.pin-preview-stage {
+  position: relative;
+  height: 44px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 28px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 110%, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.96) 72%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.pin-preview-link {
+  flex: 1;
+  height: 2px;
+  margin: 14px 12px 0;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.7), rgba(56, 189, 248, 0.5), rgba(239, 68, 68, 0.7));
+  opacity: 0.65;
+}
+
+.pin-preview-unit {
+  position: relative;
+  width: 24px;
+  height: 36px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  --pin-primary: #10b981;
+  --pin-bright: #a7f3d0;
+  --pin-glow: rgba(16, 185, 129, 0.55);
+}
+
+.pin-preview-unit.dest {
+  --pin-primary: #ef4444;
+  --pin-bright: #fecaca;
+  --pin-glow: rgba(239, 68, 68, 0.55);
+}
+
+.pin-preview-ring {
+  position: absolute;
+  bottom: 3px;
+  width: 20px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--pin-primary);
+  box-shadow: 0 0 8px var(--pin-glow);
+  animation: pinPreviewRadar 2.1s ease-out infinite;
+}
+
+/* 预览 1：悬浮棱晶信标 */
+.pin-preview-stage.preview-crystal-beacon .pin-preview-body {
+  width: 12px;
+  height: 18px;
+  margin-bottom: 10px;
+  background: linear-gradient(135deg, var(--pin-bright) 0%, var(--pin-primary) 55%, rgba(15, 23, 42, 0.85) 100%);
+  clip-path: polygon(50% 0%, 100% 48%, 50% 100%, 0% 48%);
+  filter: drop-shadow(0 0 6px var(--pin-glow));
+  animation: pinPreviewFloat 2s ease-in-out infinite;
+}
+
+/* 预览 2：立体光柱定位塔 */
+.pin-preview-stage.preview-holo-pillar .pin-preview-body {
+  position: relative;
+  width: 9px;
+  height: 22px;
+  margin-bottom: 5px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, var(--pin-bright) 0%, var(--pin-primary) 45%, rgba(15, 23, 42, 0.15) 100%);
+  box-shadow: 0 0 10px var(--pin-glow);
+  animation: pinPreviewPillar 1.8s ease-in-out infinite;
+}
+
+.pin-preview-stage.preview-holo-pillar .pin-preview-body::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(circle at 35% 35%, #ffffff, var(--pin-primary));
+  box-shadow: 0 0 8px var(--pin-bright);
+}
+
+/* 预览 3：3D 科技图钉 */
+.pin-preview-stage.preview-cyber-pin .pin-preview-body {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  margin-bottom: 13px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--pin-bright) 28%, var(--pin-primary) 78%, #0f172a 100%);
+  box-shadow: 0 0 8px var(--pin-glow);
+  animation: pinPreviewFloat 2.4s ease-in-out infinite;
+}
+
+.pin-preview-stage.preview-cyber-pin .pin-preview-body::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 10px solid var(--pin-primary);
+}
+
+@keyframes pinPreviewFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes pinPreviewPillar {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scaleY(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.06);
+  }
+}
+
+@keyframes pinPreviewRadar {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.pin-shader-sync-hint {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.pin-shader-copy-btn {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.pin-shader-copy-btn:hover {
+  background: rgba(16, 185, 129, 0.35);
+  color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-preview-body,
+  .pin-preview-ring {
+    animation: none !important;
+  }
 }
 
 @media (min-width: 1200px) {

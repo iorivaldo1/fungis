@@ -61,7 +61,7 @@
         'nav-segment-line-shader-layer', 'nav-node-beacon-shader-layer',
         'anim-edges-layer', 'anim-nodes-layer',
         'anim-optimal-glow', 'anim-optimal-core', 'anim-optimal-dash',
-        'route-pins-glow', 'route-pins-halo', 'route-pins-core', 'route-pins-dot', 'route-pins-label'
+        'route-pins-3d-shader-layer', 'route-pins-halo', 'route-pins-core', 'route-pins-label'
     ]);
 
     /**
@@ -231,6 +231,9 @@
             this.routeFlowShaderLayer = null;
             this.currentRouteShaderRoutes = [];
             this.routeShaderStyle = this.readRouteShaderStyle();
+            this.pinModel3DLayer = null;
+            this.currentPin3DItems = [];
+            this.pinShaderStyle = this.readPinShaderStyle();
             this._routeShaderSyncBound = false;
             this._boundSingleRouteClick = this.onSingleRouteClick.bind(this);
             this._boundMultiRouteClick = this.onMultiRouteClick.bind(this);
@@ -421,11 +424,12 @@
             } catch (e) { }
 
             this.routeShaderStyle = this.readRouteShaderStyle();
+            this.pinShaderStyle = this.readPinShaderStyle();
             this.bindRouteShaderStyleSync();
             this.setupAppSourcesAndLayers();
             this.bindDOMEvents();
             this.bindMapEvents();
-            this.updateMarkers(); // 初始如有预设坐标立即渲染 WebGL 图钉
+            this.updateMarkers(); // 初始如有预设坐标立即渲染 3D WebGL 模型图钉
             this._emitUi();
 
             // 全异步拉取路网数据，不阻塞主线程
@@ -452,6 +456,24 @@
             }
         }
 
+        readPinShaderStyle() {
+            try {
+                const raw = localStorage.getItem('fungis_pin_shader_style');
+                if (raw === 'crystal_beacon' || raw === 'holo_pillar' || raw === 'cyber_pin') {
+                    return raw;
+                }
+            } catch (e) { }
+            return 'crystal_beacon';
+        }
+
+        setPinShaderStyle(style) {
+            const normalized = (style === 'holo_pillar' || style === 'cyber_pin') ? style : 'crystal_beacon';
+            this.pinShaderStyle = normalized;
+            if (this.pinModel3DLayer) {
+                this.pinModel3DLayer.setModelMode(normalized);
+            }
+        }
+
         bindRouteShaderStyleSync() {
             if (this._routeShaderSyncBound || typeof window === 'undefined') return;
             this._routeShaderSyncBound = true;
@@ -459,9 +481,15 @@
                 const nextStyle = event && event.detail && event.detail.style;
                 if (nextStyle) this.setRouteShaderStyle(nextStyle);
             });
+            window.addEventListener('fungis:pin-shader-change', (event) => {
+                const nextStyle = event && event.detail && event.detail.style;
+                if (nextStyle) this.setPinShaderStyle(nextStyle);
+            });
             window.addEventListener('storage', (event) => {
                 if (event && event.key === 'fungis_route_shader_style') {
                     this.setRouteShaderStyle(event.newValue || 'flow_pulse');
+                } else if (event && event.key === 'fungis_pin_shader_style') {
+                    this.setPinShaderStyle(event.newValue || 'crystal_beacon');
                 }
             });
         }
@@ -562,7 +590,7 @@
                     paint: {
                         'line-color': '#07162c',
                         'line-width': 12,
-                        'line-opacity': useRouteShader ? 0.52 : 0.85
+                        'line-opacity': useRouteShader ? 0.01 : 0.85
                     },
                     layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
@@ -634,6 +662,7 @@
                     this.routeFlowShaderLayer = new window.RouteFlowShaderLayer({
                         id: 'route-flow-shader-layer',
                         baseWidth: 20.0,
+                        elevationPx: 14.0,
                         effectMode: this.routeShaderStyle,
                         globalOpacity: 1.0
                     });
@@ -672,6 +701,7 @@
                     this.navSegmentLineLayer = new window.NavSegmentLineLayer({
                         id: 'nav-segment-line-shader-layer',
                         lineWidth: 14.0,
+                        elevationPx: 17.5,
                         speed: 52.0,
                         baseColor: [0.96, 0.62, 0.04, 0.95],
                         pulseColor: [1.0, 0.98, 0.75, 1.0]
@@ -758,68 +788,58 @@
                 });
             }
 
-            // 7. 起终点与途径点 WebGL 原生图层 (GeoJSON Source + Circle/Symbol Layer)
+            // 7. 起终点与多点 3D 立体模型 WebGL2 着色器图层 + 透明交互热区 + 悬浮编号标签
             if (!map.getSource('route-pins-source')) {
                 map.addSource('route-pins-source', {
                     type: 'geojson',
                     data: this.currentPinsGeojson
                 });
             }
-            // (1) 外层呼吸发光晕圈 (Circle Blur)
-            if (!map.getLayer('route-pins-glow')) {
-                map.addLayer({
-                    id: 'route-pins-glow',
-                    type: 'circle',
-                    source: 'route-pins-source',
-                    paint: {
-                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 8, 14, 13, 18, 16],
-                        'circle-color': ['coalesce', ['get', 'color'], '#ef4444'],
-                        'circle-blur': 0.75,
-                        'circle-opacity': 0.75
-                    }
-                });
-            }
-            // (2) 白色立体描边外环 (Circle Halo)
+            // (1) 透明大热区环 (仅供鼠标悬停手势与拖拽拾取，不产生平面视觉干扰)
             if (!map.getLayer('route-pins-halo')) {
                 map.addLayer({
                     id: 'route-pins-halo',
                     type: 'circle',
                     source: 'route-pins-source',
                     paint: {
-                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6.5, 14, 9, 18, 11],
-                        'circle-color': '#ffffff',
-                        'circle-opacity': 1.0
+                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 16, 14, 22, 18, 26],
+                        'circle-color': ['coalesce', ['get', 'color'], '#ef4444'],
+                        'circle-opacity': 0.01
                     }
                 });
             }
-            // (3) 彩色内芯 (Circle Core)
+            // (2) 透明中心拖拽热区 (与拖拽 queryRenderedFeatures 保持兼容)
             if (!map.getLayer('route-pins-core')) {
                 map.addLayer({
                     id: 'route-pins-core',
                     type: 'circle',
                     source: 'route-pins-source',
                     paint: {
-                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 4.5, 14, 7, 18, 9],
+                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 12, 14, 18, 18, 22],
                         'circle-color': ['coalesce', ['get', 'color'], '#ef4444'],
-                        'circle-opacity': 1.0
+                        'circle-opacity': 0.01
                     }
                 });
             }
-            // (4) 起终点中心白点 (Circle Dot)
-            if (!map.getLayer('route-pins-dot')) {
-                map.addLayer({
-                    id: 'route-pins-dot',
-                    type: 'circle',
-                    source: 'route-pins-source',
-                    filter: ['in', ['get', 'type'], ['literal', ['start', 'end']]],
-                    paint: {
-                        'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 14, 2.5, 18, 3.2],
-                        'circle-color': '#ffffff',
-                        'circle-opacity': 1.0
-                    }
-                });
+            // (3) 3D 立体模型程序化 WebGL2 图层 (renderingMode: '3d')
+            if (typeof window.PinModel3DShaderLayer === 'function') {
+                if (!this.pinModel3DLayer) {
+                    this.pinModel3DLayer = new window.PinModel3DShaderLayer({
+                        id: 'route-pins-3d-shader-layer',
+                        baseRadiusPx: 15.0,
+                        modelMode: this.pinShaderStyle
+                    });
+                } else {
+                    this.pinModel3DLayer.setModelMode(this.pinShaderStyle);
+                }
+                if (this.currentPin3DItems && this.currentPin3DItems.length > 0) {
+                    this.pinModel3DLayer.setPins(this.currentPin3DItems);
+                }
+                if (!map.getLayer('route-pins-3d-shader-layer')) {
+                    map.addLayer(this.pinModel3DLayer);
+                }
             }
-            // (5) 途径点文本标签 (Symbol Layer: D1, S1 等)
+            // (4) 多点模式悬浮编号标签 (Symbol Layer: D1, S1 等，抬升至 3D 模型顶端上方)
             if (!map.getLayer('route-pins-label')) {
                 map.addLayer({
                     id: 'route-pins-label',
@@ -828,13 +848,18 @@
                     filter: ['!', ['in', ['get', 'type'], ['literal', ['start', 'end']]]],
                     layout: {
                         'text-field': ['get', 'label'],
-                        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 9, 14, 10, 18, 11],
+                        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 10.5, 14, 11.5, 18, 13],
                         'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold', 'sans-serif'],
+                        'text-offset': [0, -2.5],
+                        'text-anchor': 'bottom',
                         'text-allow-overlap': true,
                         'text-ignore-placement': true
                     },
                     paint: {
-                        'text-color': '#ffffff'
+                        'text-color': '#f8fafc',
+                        'text-halo-color': 'rgba(7, 15, 32, 0.92)',
+                        'text-halo-width': 2.0,
+                        'text-halo-blur': 0.4
                     }
                 });
             }
@@ -884,7 +909,10 @@
                 map.getSource('nav-segment-source').setData(this.currentNavSegmentGeojson);
             }
 
-            // 7. 恢复起终点与多点图钉 WebGL 数据
+            // 7. 恢复起终点与多点 3D 模型 WebGL 数据
+            if (this.pinModel3DLayer) {
+                this.pinModel3DLayer.setModelMode(this.pinShaderStyle);
+            }
             this.updateMarkers();
 
             // 8. 恢复路线可见性
@@ -1038,8 +1066,8 @@
                 }
             });
 
-            // WebGL 模式图钉悬浮光标与拖拽交互 (逐个图层准确绑定)
-            const pinInteractiveLayers = ['route-pins-core', 'route-pins-halo', 'route-pins-glow'];
+            // WebGL 3D 模型图钉悬浮光标与拖拽交互 (通过透明热区精准命中)
+            const pinInteractiveLayers = ['route-pins-core', 'route-pins-halo'];
             pinInteractiveLayers.forEach(layerId => {
                 map.on('mouseenter', layerId, () => {
                     if (!this.pickingMode && !this.isContinuousPicking && !this.draggedPinId) {
@@ -1520,11 +1548,22 @@
             const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
 
             const features = [];
+            const pin3DItems = [];
             if (!isNaN(sLng) && !isNaN(sLat)) {
                 features.push({
                     type: 'Feature',
                     properties: { id: 'start', type: 'start', color: '#10b981', label: '起' },
                     geometry: { type: 'Point', coordinates: [sLng, sLat] }
+                });
+                pin3DItems.push({
+                    id: 'start',
+                    type: 'start',
+                    lng: sLng,
+                    lat: sLat,
+                    color: '#10b981',
+                    label: '起',
+                    scale: 1.08,
+                    phase: 0.0
                 });
             }
             if (!isNaN(eLng) && !isNaN(eLat)) {
@@ -1533,12 +1572,32 @@
                     properties: { id: 'end', type: 'end', color: '#ef4444', label: '终' },
                     geometry: { type: 'Point', coordinates: [eLng, eLat] }
                 });
+                pin3DItems.push({
+                    id: 'end',
+                    type: 'end',
+                    lng: eLng,
+                    lat: eLat,
+                    color: '#ef4444',
+                    label: '终',
+                    scale: 1.08,
+                    phase: 1.55
+                });
             }
             this.multiDestPoints.forEach((pt, idx) => {
                 features.push({
                     type: 'Feature',
                     properties: { id: `dest_${idx + 1}`, type: 'dest', color: pt.color, label: `D${idx + 1}` },
                     geometry: { type: 'Point', coordinates: [pt.lng, pt.lat] }
+                });
+                pin3DItems.push({
+                    id: `dest_${idx + 1}`,
+                    type: 'dest',
+                    lng: pt.lng,
+                    lat: pt.lat,
+                    color: pt.color,
+                    label: `D${idx + 1}`,
+                    scale: 0.88,
+                    phase: 0.9 + idx * 0.75
                 });
             });
             this.multiOrigPoints.forEach((pt, idx) => {
@@ -1547,11 +1606,26 @@
                     properties: { id: `orig_${idx + 1}`, type: 'orig', color: pt.color, label: `S${idx + 1}` },
                     geometry: { type: 'Point', coordinates: [pt.lng, pt.lat] }
                 });
+                pin3DItems.push({
+                    id: `orig_${idx + 1}`,
+                    type: 'orig',
+                    lng: pt.lng,
+                    lat: pt.lat,
+                    color: pt.color,
+                    label: `S${idx + 1}`,
+                    scale: 0.88,
+                    phase: 0.9 + idx * 0.75
+                });
             });
 
             this.currentPinsGeojson = { type: 'FeatureCollection', features };
+            this.currentPin3DItems = pin3DItems;
             if (this.map && this.map.getSource('route-pins-source')) {
                 this.map.getSource('route-pins-source').setData(this.currentPinsGeojson);
+            }
+            if (this.pinModel3DLayer) {
+                this.pinModel3DLayer.setModelMode(this.pinShaderStyle);
+                this.pinModel3DLayer.setPins(pin3DItems);
             }
             // 面板文本、has-coord 样式与多点列表全部由 Vue 从该快照派生
             this._emitUi();
@@ -2210,7 +2284,7 @@
                 this.routeFlowShaderLayer.setGlobalOpacity(0.28);
             }
             if (this.map.getLayer('route-single-casing')) {
-                this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.2 : 0.35);
+                this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.01 : 0.35);
             }
             if (!useRouteShader) {
                 if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.12);
@@ -2273,7 +2347,7 @@
             // 退出导航单步聚焦时，恢复主路线的饱满展示
             if (this.map) {
                 if (this.map.getLayer('route-single-casing')) {
-                    this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.52 : 0.85);
+                    this.map.setPaintProperty('route-single-casing', 'line-opacity', useRouteShader ? 0.01 : 0.85);
                 }
                 if (!useRouteShader) {
                     if (this.map.getLayer('route-single-glow')) this.map.setPaintProperty('route-single-glow', 'line-opacity', 0.35);

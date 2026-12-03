@@ -63,7 +63,7 @@ export function useRouteRendering({
         routeShaderLayer.setGlobalOpacity(open ? 0.34 : 1.0)
       }
       if (routeCasingLayer && routeCasingLayer.setStyle) {
-        routeCasingLayer.setStyle({ opacity: open ? 0.2 : 0.48 })
+        routeCasingLayer.setStyle({ opacity: 0.01 })
       }
     })
   }
@@ -74,6 +74,7 @@ export function useRouteRendering({
       routeShaderLayer = createLeafletRouteShaderLayer([], {
         pane: 'routeShaderPane',
         baseWidth: 20.0,
+        liftPx: 8.5,
         effectMode: portalFeatureFlags.routeShaderStyle || 'flow_pulse',
         globalOpacity: (isNavDrawerOpen && isNavDrawerOpen.value) ? 0.34 : 1.0
       })
@@ -215,13 +216,13 @@ export function useRouteRendering({
         }
       }
 
-      // 1. 柔和深色对比衬底描边层（保证浅色/深色底图上流光清晰醒目，同时承载点击交互）
+      // 1. 透明点击热区底线（地面投影锚线已由 2.5D Shader Pass 0 负责，避免暗色描边遮挡底层道路）
       routeCasingLayer = L.geoJSON(geojson, {
         pane: 'routePane',
         style: {
           color: '#07162c',
           weight: 12,
-          opacity: 0.48,
+          opacity: 0.01,
           lineCap: 'round',
           lineJoin: 'round',
           className: 'route-interactive-line'
@@ -358,10 +359,10 @@ export function useRouteRendering({
         })
       }
 
-      // 1. 微弱暗色对比描边（提升复杂底图下的线条分离度）
+      // 1. 透明热区底线（地面投影锚线由 2.5D Shader Pass 0 绘制，保持底层道路清晰可见）
       const casing = L.geoJSON(geojson, {
         pane: 'routePane',
-        style: { color: '#07162c', weight: 10, opacity: 0.34, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
+        style: { color: '#07162c', weight: 10, opacity: 0.01, lineCap: 'round', lineJoin: 'round', className: 'route-interactive-line' },
         onEachFeature: (feat, layer) => {
           layer.on('click', handleMultiRouteClick)
         }
@@ -490,7 +491,7 @@ export function useRouteRendering({
     multiRouteLayers.forEach((r, i) => {
       const isSelected = (i === idx)
       if (r.casingLayer && r.casingLayer.setStyle) {
-        r.casingLayer.setStyle({ weight: isSelected ? 12 : 8, opacity: isSelected ? 0.5 : 0.18 })
+        r.casingLayer.setStyle({ weight: isSelected ? 12 : 8, opacity: 0.01 })
       }
       if (r.coords && r.coords.length >= 2) {
         shaderRoutes.push({

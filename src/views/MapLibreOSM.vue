@@ -210,7 +210,7 @@
  * 本页由 osmStyle.js 生成样式，主题按钮切换的是 OSM 风格而非 SMGI 主题。
  */
 import { ref, onMounted, onUnmounted } from 'vue'
-import { getRouteShaderStyle } from '@/utils/mapConfig.js'
+import { getRouteShaderStyle, getPinShaderStyle } from '@/utils/mapConfig.js'
 import { useFungisPanels } from '@/composables/maplibre/useFungisPanels.js'
 import { useClickInfo } from '@/composables/maplibre/useClickInfo.js'
 import { useLocateForm } from '@/composables/maplibre/useLocateForm.js'
@@ -595,6 +595,11 @@ function toggleRoutePanel() {
         getRouteShaderStyle().then((style) => {
           if (window.PgrbRouteManager && typeof window.PgrbRouteManager.setRouteShaderStyle === 'function') {
             window.PgrbRouteManager.setRouteShaderStyle(style)
+          }
+        })
+        getPinShaderStyle().then((style) => {
+          if (window.PgrbRouteManager && typeof window.PgrbRouteManager.setPinShaderStyle === 'function') {
+            window.PgrbRouteManager.setPinShaderStyle(style)
           }
         })
         attachRoutePanel()

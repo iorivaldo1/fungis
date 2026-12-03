@@ -92,7 +92,13 @@ const dockTools = computed(() => [
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
   { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
-  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 }
+  {
+    key: 'points',
+    label: '定位结果列表',
+    short: '点位',
+    disabled: locationList.value.length === 0,
+    badge: locationList.value.length || null
+  }
 ])
 
 let map = null

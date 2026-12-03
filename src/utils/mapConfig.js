@@ -3,6 +3,7 @@
  * 1. 提供本地矢量瓦片切片最大级别（LOCAL_MAX_ZOOM）的动态获取与配置持久化
  * 2. 提供门户「地图工作台 -> 移动端」入口显示开关（showMobileEntry）的响应式状态与持久化
  * 3. 提供规划路径 WebGL Shader 动态效果风格（routeShaderStyle）的响应式状态、持久化与跨引擎实时联动
+ * 4. 提供起终点及多点 3D 立体模型 Shader 风格（pinShaderStyle）的响应式状态、持久化与跨引擎实时联动
  */
 
 import { reactive } from 'vue'
@@ -47,6 +48,38 @@ export const ROUTE_SHADER_OPTIONS = [
   }
 ]
 
+export const DEFAULT_PIN_SHADER_STYLE = 'crystal_beacon'
+export const PIN_SHADER_STORAGE_KEY = 'fungis_pin_shader_style'
+export const PIN_SHADER_TIME_KEY = 'fungis_pin_shader_style_updated_at'
+export const PIN_SHADER_CHANGE_EVENT = 'fungis:pin-shader-change'
+
+export const PIN_SHADER_OPTIONS = [
+  {
+    value: 'crystal_beacon',
+    modeIndex: 0,
+    label: '悬浮棱晶信标',
+    badge: '八面棱晶',
+    desc: '立体切面八面体棱晶悬浮自转，配倾斜能量环与地面雷达脉冲波',
+    previewClass: 'preview-crystal-beacon'
+  },
+  {
+    value: 'holo_pillar',
+    modeIndex: 1,
+    label: '立体光柱定位塔',
+    badge: '全息光柱',
+    desc: '六角基座升起上升流光半透明光柱，顶端悬浮高亮呼吸脉冲光球',
+    previewClass: 'preview-holo-pillar'
+  },
+  {
+    value: 'cyber_pin',
+    modeIndex: 2,
+    label: '3D 科技图钉',
+    badge: '金属质感',
+    desc: '经典立体锥针与斜角金属徽章头部结合，内嵌脉动核心与地面投影',
+    previewClass: 'preview-cyber-pin'
+  }
+]
+
 let cachedMaxZoom = null
 
 const parseBoolFlag = (val) => {
@@ -77,6 +110,24 @@ export const getRouteShaderOption = (style) => {
   return ROUTE_SHADER_OPTIONS.find(opt => opt.value === normalized) || ROUTE_SHADER_OPTIONS[0]
 }
 
+export const normalizePinShaderStyle = (val) => {
+  if (typeof val !== 'string') return null
+  const normalized = val.trim().toLowerCase()
+  const matched = PIN_SHADER_OPTIONS.find(opt => opt.value === normalized)
+  return matched ? matched.value : null
+}
+
+export const getPinShaderModeIndex = (style) => {
+  const normalized = normalizePinShaderStyle(style) || DEFAULT_PIN_SHADER_STYLE
+  const matched = PIN_SHADER_OPTIONS.find(opt => opt.value === normalized)
+  return matched ? matched.modeIndex : 0
+}
+
+export const getPinShaderOption = (style) => {
+  const normalized = normalizePinShaderStyle(style) || DEFAULT_PIN_SHADER_STYLE
+  return PIN_SHADER_OPTIONS.find(opt => opt.value === normalized) || PIN_SHADER_OPTIONS[0]
+}
+
 const readLocalMobileEntryFlag = () => {
   try {
     const raw = localStorage.getItem(MOBILE_ENTRY_STORAGE_KEY)
@@ -99,6 +150,17 @@ const readLocalRouteShaderStyle = () => {
   return DEFAULT_ROUTE_SHADER_STYLE
 }
 
+const readLocalPinShaderStyle = () => {
+  try {
+    const raw = localStorage.getItem(PIN_SHADER_STORAGE_KEY)
+    const parsed = normalizePinShaderStyle(raw)
+    if (parsed !== null) return parsed
+  } catch (e) {
+    console.warn('[mapConfig] 读取起终点 3D 模型 Shader 风格 localStorage 失败:', e)
+  }
+  return DEFAULT_PIN_SHADER_STYLE
+}
+
 const dispatchRouteShaderChange = (style) => {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
   try {
@@ -106,6 +168,20 @@ const dispatchRouteShaderChange = (style) => {
       detail: {
         style,
         modeIndex: getRouteShaderModeIndex(style)
+      }
+    }))
+  } catch (e) {
+    // 忽略事件广播异常
+  }
+}
+
+const dispatchPinShaderChange = (style) => {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+  try {
+    window.dispatchEvent(new CustomEvent(PIN_SHADER_CHANGE_EVENT, {
+      detail: {
+        style,
+        modeIndex: getPinShaderModeIndex(style)
       }
     }))
   } catch (e) {
@@ -123,7 +199,8 @@ const getConfigApiEndpoint = () => {
  */
 export const portalFeatureFlags = reactive({
   showMobileEntry: readLocalMobileEntryFlag(),
-  routeShaderStyle: readLocalRouteShaderStyle()
+  routeShaderStyle: readLocalRouteShaderStyle(),
+  pinShaderStyle: readLocalPinShaderStyle()
 })
 
 export const isFeatureEnabled = (flagKey) => {
@@ -141,6 +218,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
       const parsed = normalizeRouteShaderStyle(event.newValue) || DEFAULT_ROUTE_SHADER_STYLE
       portalFeatureFlags.routeShaderStyle = parsed
       dispatchRouteShaderChange(parsed)
+    } else if (event.key === PIN_SHADER_STORAGE_KEY) {
+      const parsed = normalizePinShaderStyle(event.newValue) || DEFAULT_PIN_SHADER_STYLE
+      portalFeatureFlags.pinShaderStyle = parsed
+      dispatchPinShaderChange(parsed)
     }
   })
 }
@@ -337,6 +418,92 @@ export const saveRouteShaderStyle = async (style) => {
         localMaxZoom: getLocalMaxZoomSync(),
         showMobileEntry: getMobileEntryVisibleSync(),
         routeShaderStyle: nextStyle,
+        pinShaderStyle: getPinShaderStyleSync(),
+        updatedAt: updateTime
+      })
+    }).catch(() => {})
+  } catch (e) {}
+
+  return nextStyle
+}
+
+/**
+ * 异步获取起终点 3D 立体模型 Shader 风格
+ * 优先级：
+ * 1. 当前浏览器 localStorage 配置
+ * 2. 服务端静态配置文件 (/config/map_config.json 中的 pinShaderStyle)
+ * 3. 兜底默认值 ('crystal_beacon')
+ *
+ * @returns {Promise<string>}
+ */
+export const getPinShaderStyle = async () => {
+  try {
+    const raw = localStorage.getItem(PIN_SHADER_STORAGE_KEY)
+    const parsed = normalizePinShaderStyle(raw)
+    if (parsed !== null) {
+      portalFeatureFlags.pinShaderStyle = parsed
+      return parsed
+    }
+  } catch (e) {
+    console.warn('[mapConfig] 读取起终点 3D 模型 Shader 风格失败:', e)
+  }
+
+  const data = await fetchRemoteMapConfig()
+  if (data) {
+    const remoteStyle = normalizePinShaderStyle(data.pinShaderStyle)
+    if (remoteStyle !== null) {
+      portalFeatureFlags.pinShaderStyle = remoteStyle
+      return remoteStyle
+    }
+  }
+
+  portalFeatureFlags.pinShaderStyle = DEFAULT_PIN_SHADER_STYLE
+  return DEFAULT_PIN_SHADER_STYLE
+}
+
+/**
+ * 同步获取当前起终点 3D 立体模型 Shader 风格
+ * @returns {string}
+ */
+export const getPinShaderStyleSync = () => {
+  return normalizePinShaderStyle(portalFeatureFlags.pinShaderStyle) || DEFAULT_PIN_SHADER_STYLE
+}
+
+/**
+ * 保存起终点 3D 立体模型 Shader 风格并广播至所有已挂载地图引擎
+ * @param {string} style - 'crystal_beacon' | 'holo_pillar' | 'cyber_pin'
+ * @returns {Promise<string>}
+ */
+export const savePinShaderStyle = async (style) => {
+  const nextStyle = normalizePinShaderStyle(style)
+  if (!nextStyle) {
+    throw new Error('无效的起终点 3D 模型 Shader 风格选项')
+  }
+
+  const updateTime = new Date().toLocaleString()
+  try {
+    localStorage.setItem(PIN_SHADER_STORAGE_KEY, nextStyle)
+    localStorage.setItem(PIN_SHADER_TIME_KEY, updateTime)
+  } catch (e) {
+    console.error('[mapConfig] 写入起终点 3D 模型 Shader 风格 localStorage 失败:', e)
+  }
+
+  portalFeatureFlags.pinShaderStyle = nextStyle
+  dispatchPinShaderChange(nextStyle)
+
+  try {
+    const authority = sessionStorage.getItem('authority') || 'serverAdmin'
+    await fetch(getConfigApiEndpoint(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': authority
+      },
+      body: JSON.stringify({
+        localMaxZoom: getLocalMaxZoomSync(),
+        showMobileEntry: getMobileEntryVisibleSync(),
+        routeShaderStyle: getRouteShaderStyleSync(),
+        pinShaderStyle: nextStyle,
         updatedAt: updateTime
       })
     }).catch(() => {})
@@ -376,6 +543,7 @@ export const saveMobileEntryVisible = async (visible) => {
         localMaxZoom: getLocalMaxZoomSync(),
         showMobileEntry: nextVal,
         routeShaderStyle: getRouteShaderStyleSync(),
+        pinShaderStyle: getPinShaderStyleSync(),
         updatedAt: updateTime
       })
     }).catch(() => {})
@@ -418,6 +586,7 @@ export const saveLocalMaxZoom = async (newZoom) => {
         localMaxZoom: val,
         showMobileEntry: getMobileEntryVisibleSync(),
         routeShaderStyle: getRouteShaderStyleSync(),
+        pinShaderStyle: getPinShaderStyleSync(),
         updatedAt: updateTime
       })
     }).catch(() => {})
@@ -443,21 +612,24 @@ export const getZoomDescription = (zoom) => {
 }
 
 /**
- * 生成可在服务器上一键执行的全局同步命令（同时保留 localMaxZoom、showMobileEntry 与 routeShaderStyle）
+ * 生成可在服务器上一键执行的全局同步命令（保留全部全局可视化配置项）
  * @param {number} [zoom]
  * @param {boolean} [showMobileEntry]
  * @param {string} [routeShaderStyle]
+ * @param {string} [pinShaderStyle]
  * @returns {string}
  */
 export const generateServerSyncCommand = (
   zoom = getLocalMaxZoomSync(),
   showMobileEntry = getMobileEntryVisibleSync(),
-  routeShaderStyle = getRouteShaderStyleSync()
+  routeShaderStyle = getRouteShaderStyleSync(),
+  pinShaderStyle = getPinShaderStyleSync()
 ) => {
   const payload = JSON.stringify({
     localMaxZoom: Number(zoom) || DEFAULT_LOCAL_MAX_ZOOM,
     showMobileEntry: Boolean(showMobileEntry),
     routeShaderStyle: normalizeRouteShaderStyle(routeShaderStyle) || DEFAULT_ROUTE_SHADER_STYLE,
+    pinShaderStyle: normalizePinShaderStyle(pinShaderStyle) || DEFAULT_PIN_SHADER_STYLE,
     updatedAt: new Date().toISOString()
   })
   return `mkdir -p /etc/nginx/html/fungis/config && echo '${payload}' > /etc/nginx/html/fungis/config/map_config.json`

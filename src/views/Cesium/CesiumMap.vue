@@ -2,56 +2,85 @@
   <MapWorkspaceShell :tools="dockTools">
     <!-- 面板插槽：右侧工具坞互斥展开，同一时刻只显示一个 -->
     <template #panel-camera>
-        <div class="camera-info" :class="{ collapsed: isCollapsed }">
-          <div class="info-title" @click="toggleCollapse">
-            <span>镜头信息</span>
-            <IconChevronDown class="collapse-icon" :class="{ rotated: isCollapsed }" width="20" height="20" />
+      <div class="hud-panel">
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">实时镜头遥测</span>
           </div>
-          <transition name="slide-fade">
-            <div v-show="!isCollapsed" class="info-content">
-              <div class="info-item">heading: {{ cameraInfo.heading }}</div>
-              <div class="info-item">pitch: {{ cameraInfo.pitch }}</div>
-              <div class="info-item">视角经度: {{ cameraInfo.longitude }}</div>
-              <div class="info-item">视角纬度: {{ cameraInfo.latitude }}</div>
-              <div class="info-item">视角高度: {{ cameraInfo.height }}</div>
+          <div class="hud-kv-list">
+            <div v-for="row in cameraRows" :key="row.key" class="hud-kv-row">
+              <span class="hud-kv-label">{{ row.label }}</span>
+              <div class="hud-kv-right">
+                <span class="hud-kv-value">{{ row.value }}</span>
+                <button
+                  type="button"
+                  class="hud-copy-btn"
+                  :class="{ copied: copiedCamKey === row.key }"
+                  :title="copiedCamKey === row.key ? '已复制' : `复制${row.label}`"
+                  @click="copyCameraRow(row)"
+                >
+                  <svg v-if="copiedCamKey === row.key" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                </button>
+              </div>
             </div>
-          </transition>
+          </div>
         </div>
+
+        <button
+          type="button"
+          class="hud-btn cam-copy-all"
+          :class="{ 'is-copied': copiedCamKey === '__all__' }"
+          @click="copyAllCamera"
+        >
+          <span>{{ copiedCamKey === '__all__' ? '已复制全部镜头参数' : '复制全部镜头参数' }}</span>
+        </button>
+      </div>
     </template>
 
     <template #panel-click>
-        <ClickInfoPanel 
-          :point="clickPoint" 
-          v-model:checked="isClickChecked" 
-          @change="handleClickCheckedChange" 
-          crs="wgs84" 
-          theme="dark" 
+        <ClickInfoPanel
+          :point="clickPoint"
+          v-model:checked="isClickChecked"
+          @change="handleClickCheckedChange"
+          crs="wgs84"
+          theme="dark"
         />
     </template>
 
     <template #panel-layer>
-        <div class="layer-control" :class="{ collapsed: isLayerCollapsed }">
-          <div class="info-title" @click="toggleLayerCollapse">
-            <span>图层控制</span>
-            <IconChevronDown class="collapse-icon" :class="{ rotated: isLayerCollapsed }" width="20" height="20" />
+      <div class="hud-panel">
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">三维专题图层</span>
           </div>
-          <transition name="slide-fade">
-            <div v-show="!isLayerCollapsed" class="info-content layer-content">
-              <div class="layer-item">
-                <label class="layer-label">
-                  <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver">
-                  雅安河流
-                </label>
-              </div>
-              <div class="layer-item">
-                <label class="layer-label">
-                  <input type="checkbox" v-model="showScPeak" @change="toggleScPeak">
-                  四川山峰
-                </label>
-              </div>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">雅安河流</span>
             </div>
-          </transition>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">四川山峰</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showScPeak" @change="toggleScPeak" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
         </div>
+      </div>
     </template>
 
     <template #panel-locate>
@@ -99,25 +128,28 @@
     </template>
 
     <template #panel-dmal>
-        <div class="layer-control dmal-result-panel"
-          :class="{ collapsed: isDmalResultCollapsed }">
-          <div class="info-title" @click="isDmalResultCollapsed = !isDmalResultCollapsed">
-            <span>查询结果</span>
-            <IconChevronDown class="collapse-icon" :class="{ rotated: isDmalResultCollapsed }" width="20" height="20" />
-          </div>
-          <transition name="slide-fade">
-            <div v-show="!isDmalResultCollapsed" class="info-content layer-content"
-              style="max-height: 400px; overflow-y: auto;">
-              <div v-for="item in dmalResults" :key="item.id" class="layer-item">
-                <label class="layer-label">
-                  <input type="checkbox" v-model="item.show" @change="toggleDmalEntity(item)">
-                  {{ item.name }}
-                </label>
-              </div>
-              <div v-if="dmalResults.length === 0" class="layer-item" style="color:#aaa;">暂无数据</div>
-            </div>
-          </transition>
+      <div class="hud-panel">
+        <div v-if="dmalResults.length === 0" class="hud-empty">
+          暂无范围查询结果。
         </div>
+        <div v-else class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">管理范围线结果</span>
+            <span class="dmal-count">{{ dmalResults.length }} 条</span>
+          </div>
+          <div class="dmal-list hud-scroll">
+            <label v-for="item in dmalResults" :key="item.id" class="hud-switch-row is-plain">
+              <div class="hud-switch-meta">
+                <span class="hud-switch-label" :title="item.name">{{ item.name }}</span>
+              </div>
+              <span class="hud-switch sm">
+                <input type="checkbox" v-model="item.show" @change="toggleDmalEntity(item)" />
+                <span class="hud-switch-track"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
     </template>
     
     <!-- 地图舞台：引擎容器 + 右下角悬浮按钮 -->
@@ -165,6 +197,7 @@ import LocationTablePanel from '@/components/LocationTablePanel.vue'
 import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
 import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
+import { copyText } from '@/utils/clipboard'
 import { renderGeoJsonToCesium, flashFeatureCesium, clearCesiumHighlight, renderGeoJsonLabelsCesium, clearGeoJsonLabelsCesium } from '@/utils/shpMapRenderer.js'
 
 
@@ -178,6 +211,34 @@ const cameraInfo = ref({
   latitude: '0.00',
   height: '0.00'
 })
+
+const cameraRows = computed(() => [
+  { key: 'heading', label: '航向角 (Heading)', value: cameraInfo.value.heading },
+  { key: 'pitch', label: '俯仰角 (Pitch)', value: cameraInfo.value.pitch },
+  { key: 'longitude', label: '视角经度', value: cameraInfo.value.longitude },
+  { key: 'latitude', label: '视角纬度', value: cameraInfo.value.latitude },
+  { key: 'height', label: '视角高度', value: cameraInfo.value.height }
+])
+
+const copiedCamKey = ref(null)
+let camCopyTimer = null
+
+const markCamCopied = (key) => {
+  copiedCamKey.value = key
+  if (camCopyTimer) clearTimeout(camCopyTimer)
+  camCopyTimer = setTimeout(() => { copiedCamKey.value = null }, 1500)
+}
+
+const copyCameraRow = async (row) => {
+  const ok = await copyText(row.value)
+  if (ok) markCamCopied(row.key)
+}
+
+const copyAllCamera = async () => {
+  const txt = cameraRows.value.map(r => `${r.label}: ${r.value}`).join('\n')
+  const ok = await copyText(txt)
+  if (ok) markCamCopied('__all__')
+}
 
 const clickPoint = ref(null)
 const isClickChecked = ref(false)
@@ -252,8 +313,20 @@ const dockTools = computed(() => [
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
   { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
-  { key: 'points', label: '定位结果列表', short: '点位', disabled: locationList.value.length === 0 },
-  { key: 'dmal', label: '查询结果', short: '查询', disabled: !dmalResultVisible.value }
+  {
+    key: 'points',
+    label: '定位结果列表',
+    short: '点位',
+    disabled: locationList.value.length === 0,
+    badge: locationList.value.length || null
+  },
+  {
+    key: 'dmal',
+    label: '查询结果',
+    short: '查询',
+    disabled: !dmalResultVisible.value,
+    badge: dmalResults.value.length || null
+  }
 ])
 
 const showYaRiver = ref(false)
@@ -988,162 +1061,29 @@ onUnmounted(() => {
   width: 100%;
 }
 
-.camera-info {
+.cam-copy-all {
+  width: 100%;
+}
+
+.cam-copy-all.is-copied {
+  background: var(--hud-success-soft);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+
+.dmal-count {
+  font-family: var(--hud-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--hud-text-subtle);
+}
+
+.dmal-list {
+  max-height: 360px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.click-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.layer-control {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.locate-control {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 240px;
-  transition: all 0.3s ease;
-}
-
-.camera-info.collapsed,
-.click-info.collapsed,
-.layer-control.collapsed,
-.locate-control.collapsed {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-
-.info-title {
-  color: white;
-  font-size: 16px;
-  font-weight: 600;
-  text-align: center;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, rgba(60, 60, 60, 0.6) 0%, rgba(80, 80, 80, 0.5) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: background 0.3s ease;
-}
-
-.info-title:hover {
-  background: linear-gradient(135deg, rgba(70, 70, 70, 0.7) 0%, rgba(90, 90, 90, 0.6) 100%);
-}
-
-.collapse-icon {
-  transition: transform 0.3s ease;
-  flex-shrink: 0;
-}
-
-.collapse-icon.rotated {
-  transform: rotate(-180deg);
-}
-
-.info-content {
-  display: flex;
-  flex-direction: column;
-}
-
-.info-item {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  line-height: 1.4;
-  padding: 8px 16px;
-  transition: background-color 0.2s ease;
-}
-
-.info-item:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-.layer-content {
-  padding: 10px 0;
-}
-
-.layer-item {
-  padding: 8px 16px;
-  transition: background-color 0.2s ease;
-}
-
-.layer-item:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-}
-
-.layer-label {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.layer-label input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #3085d6;
-}
-
-.locate-content {
-  padding: 15px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: 2px;
 }
 
 .locate-item {
@@ -1154,153 +1094,87 @@ onUnmounted(() => {
 }
 
 .locate-item label {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 13px;
+  color: #cbd5e1;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
-.locate-select,
 .locate-input {
-  width: 145px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: white;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 13px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
   outline: none;
 }
 
-.locate-select option {
-  background: #333;
-}
-
-.dms-inputs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  color: white;
-  font-size: 13px;
-}
-
-.dms-input {
-  width: 36px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: white;
-  padding: 4px;
-  border-radius: 4px;
-  font-size: 13px;
-  outline: none;
-  text-align: center;
-}
-
-.dms-input[placeholder="秒"] {
-  width: 48px;
-}
-
-.dms-input::-webkit-outer-spin-button,
-.dms-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-.dms-input[type=number] {
-  -moz-appearance: textfield;
-}
-
-.locate-actions {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 5px;
-  gap: 10px;
+.locate-input:focus {
+  border-color: #38bdf8;
 }
 
 .locate-btn {
   flex: 1;
-  background: #3085d6;
-  color: white;
-  border: none;
-  padding: 6px 0;
-  border-radius: 4px;
+  background: #0ea5e9;
+  color: #082f49;
+  border: 1px solid #38bdf8;
+  padding: 7px 0;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 13px;
-  transition: background 0.2s;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 0.16s ease;
 }
 
-.locate-btn:hover {
-  background: #256bb1;
+.locate-btn:hover:not(:disabled) {
+  background: #38bdf8;
 }
 
-.clear-btn {
-  background: #d33;
+.locate-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-
-.clear-btn:hover {
-  background: #b32a2a;
-}
-
-/* 过渡动画 */
-.slide-fade-enter-active {
-  transition: all 0.01s ease;
-}
-
-.slide-fade-leave-active {
-  transition: all 0.01s ease;
-}
-
-.slide-fade-enter-from {
-  transform: translateY(-5px);
-  opacity: 0;
-}
-
-.slide-fade-leave-to {
-  transform: translateY(-5px);
-  opacity: 0;
-}
-
-
-
 
 .close-btn {
   cursor: pointer;
-  font-size: 20px;
-  color: #999;
+  font-size: 18px;
+  color: #94a3b8;
   line-height: 1;
-  padding: 0 5px;
-  transition: color 0.2s;
+  padding: 2px 6px;
+  border-radius: 5px;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .close-btn:hover {
-  color: #333;
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.14);
 }
-
-
 
 .dmal-tool-popup {
   position: absolute;
   z-index: 500;
-  background: rgba(30, 30, 30, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 8px;
-  padding: 10px;
-  color: white;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(10px);
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 12px;
+  color: #f8fafc;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.6);
+  backdrop-filter: blur(14px);
+  min-width: 210px;
 }
 
 .dmal-tool-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 14px;
-  font-weight: bold;
+  font-size: 13px;
+  font-weight: 600;
   margin-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  padding-bottom: 8px;
 }
 
 .dmal-tool-body {
-  font-size: 13px;
+  font-size: 12.5px;
 }
 </style>
