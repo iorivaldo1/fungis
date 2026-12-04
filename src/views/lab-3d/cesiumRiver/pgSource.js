@@ -5,7 +5,13 @@
  * 调 /get_geo_pg/geo/ya_rivers_bbox 增量拉取河流要素（已加载的河道不再重复请求）。
  */
 import { api } from '@/utils/request.js'
-import { setRiverWidth, createWaterAppearance } from './shared.js'
+import {
+  setRiverWidth,
+  calculateCartesianLength,
+  computeRiverPhaseOffset,
+  createRiverFlowController,
+  createWaterAppearance
+} from './shared.js'
 
 export const meta = {
   // key 沿用旧路由的 ?tab=db，保证书签与 redirect 落地值不变
@@ -16,7 +22,7 @@ export const meta = {
   logPicked: true,
   infoLines: [
     '1. 加载数据库河流数据 (API)',
-    '2. 使用自定义Shader实现动态水流效果',
+    '2. 使用按真实河长归一化的物理等速 Shader 与独立时间驱动水流',
     '3. 自动计算河流中心点添加标签',
     '4. 显示相机参数（Heading, Pitch, Height等）和点击位置经纬度'
   ]
@@ -25,6 +31,7 @@ export const meta = {
 export function setup({ Cesium, viewer }) {
   const primitives = []
   const loadedRiverIds = new Set()
+  const flowController = createRiverFlowController(viewer)
   let currentFetchId = 0
   let disposed = false
   let initialTimer = null
@@ -63,41 +70,87 @@ export function setup({ Cesium, viewer }) {
 
     try {
       const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
-      const result = await api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`)
-      if (fetchId !== currentFetchId || disposed) return;
+      const result = await api.get(
+        `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`,
+        { allowUnauthorized: true }
+      )
+      if (fetchId !== currentFetchId || disposed || !result || result.unauthorized) return;
 
       const rivers = result.data || []
-      const appearance = createWaterAppearance(Cesium)
 
       rivers.forEach(riv => {
         if (!riv.geometry) return;
         if (loadedRiverIds.has(riv.id)) return;
         loadedRiverIds.add(riv.id);
 
-        const geom = JSON.parse(riv.geometry);
+        let geom
+        try {
+          geom = typeof riv.geometry === 'string' ? JSON.parse(riv.geometry) : riv.geometry
+        } catch {
+          return
+        }
+        if (!geom || !Array.isArray(geom.coordinates)) return
+
         const coordJson = geom.coordinates;
         const lineStrings = geom.type === 'MultiLineString' ? coordJson : [coordJson];
         const rivLevel = riv.level || 2;
         const rivName = riv.name || 'Unknown';
 
+        // 先汇总同一条河所有子段的总弧长与起始偏移，让 MultiLineString 接力传递同一道移动光
+        const preparedSegments = []
+        let totalLength = 0
         lineStrings.forEach((pls) => {
-          let pts = [];
+          if (!Array.isArray(pls) || pls.length < 2) return;
+          const pts = [];
+          let prevLng = Number.NaN;
+          let prevLat = Number.NaN;
           pls.forEach(pl => {
-            pts.push(Number(pl[0]));
-            pts.push(Number(pl[1]));
+            const lng = Number(pl[0]);
+            const lat = Number(pl[1]);
+            if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+            if (lng === prevLng && lat === prevLat) return;
+            pts.push(lng, lat);
+            prevLng = lng;
+            prevLat = lat;
+          });
+          if (pts.length < 4) return;
+
+          const positions = Cesium.Cartesian3.fromDegreesArray(pts);
+          const segmentLength = calculateCartesianLength(positions, Cesium);
+          if (segmentLength < 1e-3) return;
+
+          preparedSegments.push({
+            positions,
+            segmentOffset: totalLength,
+            segmentLength,
+          });
+          totalLength += segmentLength;
+        });
+
+        if (preparedSegments.length === 0) return;
+
+        const phaseOffset = computeRiverPhaseOffset(riv.id);
+
+        preparedSegments.forEach(({ positions, segmentOffset, segmentLength }, segIndex) => {
+          const appearance = createWaterAppearance(Cesium, {
+            totalLength,
+            segmentOffset,
+            segmentLength,
+            phaseOffset,
+            flowController,
           });
 
           const instance = new Cesium.GeometryInstance({
             geometry: new Cesium.GroundPolylineGeometry({
-              positions: Cesium.Cartesian3.fromDegreesArray(pts),
+              positions,
               width: setRiverWidth(rivLevel, 15)
             }),
-            id: rivName + "_" + riv.id
+            id: `${rivName}_${riv.id}_${segIndex}`
           });
 
           const primitive = new Cesium.GroundPolylinePrimitive({
             geometryInstances: instance,
-            appearance: appearance,
+            appearance,
           })
           viewer.scene.primitives.add(primitive);
           primitives.push(primitive);
@@ -130,6 +183,7 @@ export function setup({ Cesium, viewer }) {
         clearTimeout(initialTimer)
         initialTimer = null
       }
+      flowController.dispose()
       viewer.camera.moveEnd.removeEventListener(fetchRiversInView)
       viewer.imageryLayers.remove(labelLayer, true)
       primitives.forEach(p => viewer.scene.primitives.remove(p))

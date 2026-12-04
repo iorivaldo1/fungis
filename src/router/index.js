@@ -30,22 +30,30 @@ const router = createRouter({
 let cesiumLoadPromise = null
 
 function loadCesium() {
+  // 开发模式下 vite-plugin-cesium 不做外部化，组件直接走 Vite ESM `import * as Cesium from 'cesium'`，
+  // 无需再通过 <script> 额外拉取 15MB+ 的未压缩 UMD /cesium/Cesium.js（避免重复下载及代理超时报错）
+  if (import.meta.env.DEV || (typeof window !== 'undefined' && window.Cesium)) {
+    return Promise.resolve()
+  }
   if (cesiumLoadPromise) return cesiumLoadPromise
 
   cesiumLoadPromise = new Promise((resolve, reject) => {
-    // 注入 widgets.css（非阻塞）
-    const cssLink = document.createElement('link')
-    cssLink.rel = 'stylesheet'
-    cssLink.href = '/cesium/Widgets/widgets.css'
-    document.head.appendChild(cssLink)
+    // 注入 widgets.css（去重且非阻塞）
+    if (!document.querySelector('link[href="/cesium/Widgets/widgets.css"]')) {
+      const cssLink = document.createElement('link')
+      cssLink.rel = 'stylesheet'
+      cssLink.href = '/cesium/Widgets/widgets.css'
+      document.head.appendChild(cssLink)
+    }
 
     // 注入 Cesium.js（等 onload 完成后才 resolve）
     const script = document.createElement('script')
     script.src = '/cesium/Cesium.js'
     script.onload = () => resolve()
     script.onerror = (e) => {
+      script.remove()
       cesiumLoadPromise = null  // 失败时重置，允许重试
-      reject(new Error('Cesium.js 加载失败: ' + e))
+      reject(new Error('Cesium.js 加载失败: ' + (e?.type || e)))
     }
     document.head.appendChild(script)
   })
@@ -95,5 +103,40 @@ router.beforeEach(async (to, from, next) => {
 
   next()
 })
+
+// 路由动态分块加载失败兜底（应对 Vite 依赖重优化 504 或版本更新后的旧 chunk 404）
+const CHUNK_RELOAD_KEY = '__fungis_chunk_reload_at__'
+const recoverChunkLoadError = (targetPath) => {
+  if (typeof window === 'undefined') return
+  const now = Date.now()
+  const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+  // 15 秒内仅自动恢复一次，避免网络彻底断开时无限刷新
+  if (now - lastReload < 15000) return
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now))
+  if (targetPath && targetPath !== window.location.pathname + window.location.search + window.location.hash) {
+    window.location.assign(targetPath)
+  } else {
+    window.location.reload()
+  }
+}
+
+router.onError((error, to) => {
+  const msg = String(error?.message || error || '')
+  const isDynamicImportError =
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('error loading dynamically imported module') ||
+    msg.includes('Loading chunk')
+  if (isDynamicImportError) {
+    recoverChunkLoadError(to?.fullPath)
+  }
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault()
+    recoverChunkLoadError()
+  })
+}
 
 export default router

@@ -129,7 +129,12 @@
       />
     </template>
 
-    <!-- 地图舞台：地图容器 + Zoom 徽章 + 右下角悬浮按钮 -->
+    <template #dock-actions>
+      <UploadBtn variant="dock" :map="mapInstance" map-type="leaflet" crs="wgs84" />
+      <LocationBtn variant="dock" :map="mapInstance" map-type="leaflet" crs="wgs84" />
+    </template>
+
+    <!-- 地图舞台：地图容器 + Zoom 徽章 -->
     <div class="location-page">
       <!-- Leaflet 地图容器 -->
       <div id="map" ref="mapContainer"></div>
@@ -139,9 +144,6 @@
         <span class="zoom-label">Zoom Level</span>
         <span class="zoom-num">{{ zoomValue }}</span>
       </div>
-
-      <UploadBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="100" />
-      <LocationBtn :map="mapInstance" map-type="leaflet" crs="wgs84" :bottom="75" :right="30" />
     </div>
   </MapWorkspaceShell>
 </template>
@@ -178,7 +180,7 @@ const locationList = ref([])
 
 // 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
 const dockTools = computed(() => [
-  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'click', label: '点击查询', short: '查询' },
   { key: 'layer', label: '图层控制', short: '图层' },
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },

@@ -1,5 +1,32 @@
 <template>
   <button
+    v-if="variant === 'dock'"
+    type="button"
+    class="dock-btn dock-location-btn"
+    :class="{
+      active: isActive,
+      loading: isLocating
+    }"
+    :title="buttonTitle"
+    :aria-pressed="isActive"
+    @click="handleLocationToggle"
+  >
+    <span class="dock-active-bar" aria-hidden="true"></span>
+    <span class="dock-icon" aria-hidden="true">
+      <svg v-if="isLocating" class="dock-spin-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+      </svg>
+      <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+        <circle cx="12" cy="12" r="8" stroke-opacity="0.45" />
+      </svg>
+    </span>
+    <span class="dock-label">{{ label }}</span>
+  </button>
+
+  <button
+    v-else
     id="locationBtn"
     class="location-btn"
     :class="{ 
@@ -66,6 +93,15 @@ const props = defineProps({
   modelValue: {
     type: Boolean,
     default: undefined
+  },
+  variant: {
+    type: String,
+    default: 'floating', // 'floating' | 'dock'
+    validator: (v) => ['floating', 'dock'].includes(v)
+  },
+  label: {
+    type: String,
+    default: '位置'
   }
 })
 
@@ -617,6 +653,14 @@ defineExpose({
     filter: drop-shadow(0 0 10px rgba(37, 99, 235, 0.85));
     opacity: 0.82;
   }
+}
+
+.dock-location-btn.loading .dock-icon {
+  color: var(--hud-accent, #38bdf8);
+}
+
+.dock-spin-icon {
+  animation: spin-icon 0.9s infinite linear;
 }
 
 @keyframes spin-icon {

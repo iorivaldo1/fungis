@@ -27,10 +27,10 @@
       >
         <span class="dock-active-bar" aria-hidden="true"></span>
         <span class="dock-icon" aria-hidden="true">
-          <!-- 点击拾取 -->
+          <!-- 点击查询 -->
           <svg v-if="t.key === 'click'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+            <circle cx="11" cy="11" r="7" />
+            <path d="m21 21-4.3-4.3" />
           </svg>
           <!-- 图层控制 -->
           <svg v-else-if="t.key === 'layer'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -74,7 +74,12 @@
             <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
             <circle cx="12" cy="13" r="3" />
           </svg>
-          <!-- 查询结果 / 通用回退 -->
+          <!-- 管理范围线查询结果 -->
+          <svg v-else-if="t.key === 'dmal'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2" />
+            <circle cx="12" cy="12" r="2.5" />
+          </svg>
+          <!-- 通用回退 -->
           <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="7" />
             <path d="m21 21-4.3-4.3" />
@@ -83,6 +88,7 @@
         <span class="dock-label">{{ t.short || t.label }}</span>
         <span v-if="t.badge" class="dock-badge">{{ t.badge > 99 ? '99+' : t.badge }}</span>
       </button>
+      <slot name="dock-actions" />
     </nav>
 
     <!-- 单层级精密抽屉：v-show 常驻保活，确保切换工具不丢失面板状态 -->
@@ -218,7 +224,7 @@ defineExpose({
   user-select: none;
 }
 
-.dock-btn {
+.workspace-dock :deep(.dock-btn) {
   position: relative;
   width: 48px;
   height: 46px;
@@ -237,7 +243,7 @@ defineExpose({
   transition: background-color 0.16s var(--hud-ease), color 0.16s var(--hud-ease), border-color 0.16s var(--hud-ease);
 }
 
-.dock-active-bar {
+.workspace-dock :deep(.dock-active-bar) {
   position: absolute;
   left: -5px;
   top: 10px;
@@ -250,14 +256,14 @@ defineExpose({
   transition: opacity 0.16s var(--hud-ease), transform 0.16s var(--hud-ease);
 }
 
-.dock-icon {
+.workspace-dock :deep(.dock-icon) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
 }
 
-.dock-label {
+.workspace-dock :deep(.dock-label) {
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1;
@@ -265,7 +271,7 @@ defineExpose({
   white-space: nowrap;
 }
 
-.dock-badge {
+.workspace-dock :deep(.dock-badge) {
   position: absolute;
   top: 3px;
   right: 3px;
@@ -283,36 +289,36 @@ defineExpose({
   text-align: center;
 }
 
-.dock-btn:hover:not(:disabled):not(.active) {
+.workspace-dock :deep(.dock-btn:hover:not(:disabled):not(.active)) {
   background: rgba(148, 163, 184, 0.12);
   color: var(--hud-text);
 }
 
-.dock-btn.active {
+.workspace-dock :deep(.dock-btn.active) {
   background: var(--hud-accent-soft);
   border-color: var(--hud-accent-border);
   color: #e0f2fe;
 }
 
-.dock-btn.active .dock-icon {
+.workspace-dock :deep(.dock-btn.active .dock-icon) {
   color: var(--hud-accent);
 }
 
-.dock-btn.active .dock-label {
+.workspace-dock :deep(.dock-btn.active .dock-label) {
   font-weight: 600;
 }
 
-.dock-btn.active .dock-active-bar {
+.workspace-dock :deep(.dock-btn.active .dock-active-bar) {
   opacity: 1;
   transform: scaleY(1);
 }
 
-.dock-btn:focus-visible {
+.workspace-dock :deep(.dock-btn:focus-visible) {
   outline: 2px solid var(--hud-accent);
   outline-offset: 1px;
 }
 
-.dock-btn:disabled {
+.workspace-dock :deep(.dock-btn:disabled) {
   opacity: 0.3;
   cursor: not-allowed;
 }

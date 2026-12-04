@@ -52,6 +52,214 @@
             </button>
           </div>
 
+          <div class="effect-group">
+            <div class="group-title">拟真河流</div>
+            <button class="effect-btn" :class="{ active: activeEffects.includes('realisticRiver') }"
+              @click="toggleEffect('realisticRiver')">
+              {{ riverLoading ? '流场烘焙中...' : '大渡河拟真水面' }}
+            </button>
+
+            <div v-if="activeEffects.includes('realisticRiver')" class="river-subpanel">
+              <div class="river-control-block">
+                <div class="river-label">河流数据</div>
+                <div class="river-seg">
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: riverParams.dataset === 'single' }"
+                    :disabled="riverLoading"
+                    @click="handleRiverDatasetChange('single')"
+                  >
+                    单条河流
+                  </button>
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: riverParams.dataset === 'multi' }"
+                    :disabled="riverLoading"
+                    @click="handleRiverDatasetChange('multi')"
+                  >
+                    多条河流
+                  </button>
+                </div>
+              </div>
+
+              <div class="river-control-block">
+                <div class="river-label">水面模式</div>
+                <div class="river-seg">
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: riverParams.surfaceMode === 0 }"
+                    @click="handleRiverSurfaceModeChange(0)"
+                  >
+                    贴图驱动
+                  </button>
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: riverParams.surfaceMode === 1 }"
+                    @click="handleRiverSurfaceModeChange(1)"
+                  >
+                    纯程序化
+                  </button>
+                </div>
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>水流速度</span>
+                  <span class="river-val">{{ riverParams.flowSpeed.toFixed(2) }}x</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0"
+                  max="3"
+                  step="0.05"
+                  :value="riverParams.flowSpeed"
+                  @input="handleRiverParamInput('flowSpeed', $event)"
+                />
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>河宽倍率</span>
+                  <span class="river-val">{{ riverParams.widthScale.toFixed(2) }}x</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0.6"
+                  max="2.2"
+                  step="0.05"
+                  :value="riverParams.widthScale"
+                  @input="handleRiverParamInput('widthScale', $event)"
+                />
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>波纹强度</span>
+                  <span class="river-val">{{ riverParams.waveStrength.toFixed(2) }}</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0.2"
+                  max="2"
+                  step="0.05"
+                  :value="riverParams.waveStrength"
+                  @input="handleRiverParamInput('waveStrength', $event)"
+                />
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>岸线泡沫</span>
+                  <span class="river-val">{{ riverParams.foamIntensity.toFixed(2) }}</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0"
+                  max="1.6"
+                  step="0.05"
+                  :value="riverParams.foamIntensity"
+                  @input="handleRiverParamInput('foamIntensity', $event)"
+                />
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>水面透明</span>
+                  <span class="river-val">{{ Math.round(riverParams.waterOpacity * 100) }}%</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0.35"
+                  max="1"
+                  step="0.02"
+                  :value="riverParams.waterOpacity"
+                  @input="handleRiverParamInput('waterOpacity', $event)"
+                />
+              </div>
+
+              <button type="button" class="river-reset-btn" @click="resetRiverParams">
+                恢复默认参数
+              </button>
+            </div>
+
+            <button
+              class="effect-btn"
+              :class="{ active: activeEffects.includes('yanchangRiver') }"
+              @click="toggleEffect('yanchangRiver')"
+            >
+              {{ yanchangLoading ? '流场烘焙中...' : '晏场河' }}
+            </button>
+
+            <div v-if="activeEffects.includes('yanchangRiver')" class="river-subpanel">
+              <div class="river-control-block">
+                <div class="river-label">渲染模式</div>
+                <div class="river-seg">
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: yanchangParams.debugMode === 0 }"
+                    @click="handleYanchangDebugModeChange(0)"
+                  >
+                    双相位水面
+                  </button>
+                  <button
+                    type="button"
+                    class="river-seg-btn"
+                    :class="{ active: yanchangParams.debugMode === 1 }"
+                    @click="handleYanchangDebugModeChange(1)"
+                  >
+                    流场调试
+                  </button>
+                </div>
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>水流速度</span>
+                  <span class="river-val">{{ yanchangParams.flowSpeed.toFixed(2) }}</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="0.1"
+                  max="2.0"
+                  step="0.05"
+                  :value="yanchangParams.flowSpeed"
+                  @input="handleYanchangParamInput('flowSpeed', $event)"
+                />
+              </div>
+
+              <div class="river-slider-row">
+                <div class="river-slider-head">
+                  <span>波浪尺度</span>
+                  <span class="river-val">{{ Math.round(yanchangParams.waveScale) }}m</span>
+                </div>
+                <input
+                  class="river-range"
+                  type="range"
+                  min="12"
+                  max="80"
+                  step="2"
+                  :value="yanchangParams.waveScale"
+                  @input="handleYanchangParamInput('waveScale', $event)"
+                />
+              </div>
+
+              <button type="button" class="river-reset-btn" @click="resetYanchangParams">
+                恢复默认参数
+              </button>
+            </div>
+          </div>
+
           <button class="clear-btn" @click="clearAllEffects">清除所有特效</button>
         </div>
       </transition>
@@ -96,7 +304,7 @@
           <div class="close-btn" @click="showPageInfo = false" title="收起">×</div>
         </div>
         <div class="info-item">1. 展示多种Cesium Shader特效</div>
-        <div class="info-item">2. 包含扩散圆环、流动线条、轨迹球体、渐变几何体等效果</div>
+        <div class="info-item">2. 包含扩散圆环、流动线条、轨迹球体、渐变几何体、大渡河拟真水面及晏场河拟真水面</div>
         <div class="info-item">3. 可通过右侧面板控制特效的开启与关闭</div>
         <div class="info-item">4. 点击特效按钮会自动定位到最佳观测视角</div>
         <div class="info-item">5. 显示相机参数（Heading, Pitch, Height等）和点击位置经纬度</div>
@@ -109,11 +317,20 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import IconChevronDown from '../../components/icons/IconChevronDown.vue'
 import * as Cesium from 'cesium'
 import { getTiandituToken } from '@/utils/tiandituToken.js'
+import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
+import {
+  createCesiumRealisticRiverEffect,
+  DEFAULT_REALISTIC_RIVER_PARAMS,
+} from './realisticRiverEffect.js'
+import {
+  createCesiumYanchangRiverEffect,
+  DEFAULT_YANCHANG_RIVER_PARAMS,
+} from './yanchangRiverEffect.js'
 
 
 const isControlCollapsed = ref(false)
@@ -121,9 +338,18 @@ const isControlCollapsed = ref(false)
 const activeEffects = ref([])
 const showPageInfo = ref(true)
 
+const riverLoading = ref(false)
+const riverParams = reactive({ ...DEFAULT_REALISTIC_RIVER_PARAMS })
+const yanchangLoading = ref(false)
+const yanchangParams = reactive({ ...DEFAULT_YANCHANG_RIVER_PARAMS })
+
 let viewer = null
 let primitives = {}
 let handler = null
+let riverEffectController = null
+let riverActivationToken = 0
+let yanchangEffectController = null
+let yanchangActivationToken = 0
 
 // Camera and Click Info Refs
 const isCollapsed = ref(true)
@@ -242,7 +468,7 @@ const initCesium = () => {
   viewer = new Cesium.Viewer("cesiumContainer", {
     infoBox: false,
     animation: false,
-    terrain: Cesium.Terrain.fromWorldTerrain(),
+    terrain: createResilientWorldTerrain(Cesium),
     geocoder: false,
     homeButton: true,
     sceneModePicker: false,
@@ -258,10 +484,9 @@ const initCesium = () => {
   // 初始化时立即更新一次
   updateCameraInfo()
 
-  // 处理点击事件
+  // 处理点击事件获取经纬度
   handler = new Cesium.ScreenSpaceEventHandler(viewer.canvas)
   handler.setInputAction((click) => {
-    // 更新点击位置的经纬度
     const cartesian = viewer.camera.pickEllipsoid(click.position, viewer.scene.globe.ellipsoid)
     if (cartesian) {
       const cartographic = Cesium.Cartographic.fromCartesian(cartesian)
@@ -685,6 +910,160 @@ const createGradientGeometry = () => {
   return [polygonPrimitive, boxPrimitive, polylinePrimitive, ellipsoidPrimitive]
 }
 
+// 激活大渡河拟真河流着色器（贴合 Cesium World Terrain）
+const activateRealisticRiver = async () => {
+  if (!viewer || viewer.isDestroyed()) return
+  const token = ++riverActivationToken
+
+  if (riverEffectController) {
+    riverEffectController.dispose()
+    riverEffectController = null
+  }
+
+  riverLoading.value = true
+  const controller = createCesiumRealisticRiverEffect({
+    Cesium,
+    viewer,
+    initialParams: { ...riverParams },
+  })
+  riverEffectController = controller
+  controller.flyToConfluence(1.6)
+
+  try {
+    await controller.switchDataset(riverParams.dataset)
+  } catch (err) {
+    console.error('[ShaderMap] 拟真河流加载失败:', err)
+  } finally {
+    if (token === riverActivationToken) {
+      riverLoading.value = false
+    }
+  }
+}
+
+const disposeRealisticRiver = () => {
+  riverActivationToken++
+  riverLoading.value = false
+  if (riverEffectController) {
+    riverEffectController.dispose()
+    riverEffectController = null
+  }
+}
+
+const handleRiverDatasetChange = async (datasetKey) => {
+  if (riverParams.dataset === datasetKey || !riverEffectController) return
+  const token = ++riverActivationToken
+  riverParams.dataset = datasetKey
+  riverLoading.value = true
+  try {
+    await riverEffectController.switchDataset(datasetKey)
+  } catch (err) {
+    console.error('[ShaderMap] 切换河流数据失败:', err)
+  } finally {
+    if (token === riverActivationToken) {
+      riverLoading.value = false
+    }
+  }
+}
+
+const handleRiverSurfaceModeChange = (mode) => {
+  riverParams.surfaceMode = mode
+  if (riverEffectController) {
+    riverEffectController.updateParams({ surfaceMode: mode })
+  }
+}
+
+const handleRiverParamInput = (key, event) => {
+  const value = Number.parseFloat(event.target.value)
+  if (!Number.isFinite(value)) return
+  riverParams[key] = value
+  if (riverEffectController) {
+    riverEffectController.updateParams({ [key]: value })
+  }
+}
+
+const resetRiverParams = () => {
+  const { dataset } = riverParams
+  Object.assign(riverParams, {
+    ...DEFAULT_REALISTIC_RIVER_PARAMS,
+    dataset,
+  })
+  if (riverEffectController) {
+    riverEffectController.updateParams({
+      surfaceMode: riverParams.surfaceMode,
+      flowSpeed: riverParams.flowSpeed,
+      widthScale: riverParams.widthScale,
+      waveStrength: riverParams.waveStrength,
+      foamIntensity: riverParams.foamIntensity,
+      waterOpacity: riverParams.waterOpacity,
+    })
+  }
+}
+
+// 激活晏场河 FlowMap 双相位水面特效
+const activateYanchangRiver = async () => {
+  if (!viewer || viewer.isDestroyed()) return
+  const token = ++yanchangActivationToken
+
+  if (yanchangEffectController) {
+    yanchangEffectController.dispose()
+    yanchangEffectController = null
+  }
+
+  yanchangLoading.value = true
+  const controller = createCesiumYanchangRiverEffect({
+    Cesium,
+    viewer,
+    initialParams: { ...yanchangParams },
+  })
+  yanchangEffectController = controller
+
+  try {
+    await controller.start()
+  } catch (err) {
+    console.error('[ShaderMap] 晏场河 FlowMap 水面加载失败:', err)
+  } finally {
+    if (token === yanchangActivationToken) {
+      yanchangLoading.value = false
+    }
+  }
+}
+
+const disposeYanchangRiver = () => {
+  yanchangActivationToken++
+  yanchangLoading.value = false
+  if (yanchangEffectController) {
+    yanchangEffectController.dispose()
+    yanchangEffectController = null
+  }
+}
+
+const handleYanchangDebugModeChange = (mode) => {
+  yanchangParams.debugMode = mode
+  if (yanchangEffectController) {
+    yanchangEffectController.updateParams({ debugMode: mode })
+  }
+}
+
+const handleYanchangParamInput = (key, event) => {
+  const value = Number.parseFloat(event.target.value)
+  if (!Number.isFinite(value)) return
+  yanchangParams[key] = value
+  if (yanchangEffectController) {
+    yanchangEffectController.updateParams({ [key]: value })
+  }
+}
+
+const resetYanchangParams = () => {
+  Object.assign(yanchangParams, { ...DEFAULT_YANCHANG_RIVER_PARAMS })
+  if (yanchangEffectController) {
+    yanchangEffectController.updateParams({
+      debugMode: yanchangParams.debugMode,
+      flowSpeed: yanchangParams.flowSpeed,
+      waveScale: yanchangParams.waveScale,
+    })
+  }
+}
+
 // 切换特效
 const toggleEffect = (effectName) => {
   if (activeEffects.value.includes(effectName)) {
@@ -731,6 +1110,12 @@ const addEffect = (effectName) => {
       primitives[effectName] = createGradientGeometry()
       flyToTarget = { lon: 114.01, lat: 25.01, height: 5000 }
       break
+    case 'realisticRiver':
+      activateRealisticRiver()
+      return
+    case 'yanchangRiver':
+      activateYanchangRiver()
+      return
   }
 
   // 执行相机飞行
@@ -744,6 +1129,14 @@ const addEffect = (effectName) => {
 
 // 移除特效
 const removeEffect = (effectName) => {
+  if (effectName === 'realisticRiver') {
+    disposeRealisticRiver()
+    return
+  }
+  if (effectName === 'yanchangRiver') {
+    disposeYanchangRiver()
+    return
+  }
   const primitive = primitives[effectName]
   if (primitive) {
     if (Array.isArray(primitive)) {
@@ -770,6 +1163,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  disposeRealisticRiver()
+  disposeYanchangRiver()
   if (handler) {
     handler.destroy()
     handler = null
@@ -800,7 +1195,7 @@ onUnmounted(() => {
   position: absolute;
   top: 60px;
   right: 20px;
-  width: 200px;
+  width: 228px;
   background: rgba(20, 20, 20, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
@@ -884,6 +1279,110 @@ onUnmounted(() => {
   border-color: #3085d6;
   color: #3085d6;
   font-weight: 600;
+}
+
+.river-subpanel {
+  margin-top: 6px;
+  margin-bottom: 6px;
+  padding: 8px;
+  background: rgba(12, 20, 28, 0.72);
+  border: 1px solid rgba(75, 197, 210, 0.25);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.river-control-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.river-label {
+  font-size: 11px;
+  color: rgba(224, 232, 240, 0.78);
+}
+
+.river-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.river-seg-btn {
+  padding: 4px 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #cfd8e3;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.river-seg-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.river-seg-btn.active {
+  background: rgba(75, 197, 210, 0.22);
+  border-color: #4bc5d2;
+  color: #8ee7f0;
+  font-weight: 600;
+}
+
+.river-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.river-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.river-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: rgba(224, 232, 240, 0.85);
+}
+
+.river-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #8ee7f0;
+}
+
+.river-range {
+  width: 100%;
+  height: 4px;
+  margin: 2px 0;
+  accent-color: #4bc5d2;
+  cursor: pointer;
+}
+
+.river-reset-btn {
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: rgba(224, 232, 240, 0.85);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.river-reset-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(75, 197, 210, 0.55);
+  color: #ffffff;
 }
 
 .clear-btn {

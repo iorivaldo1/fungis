@@ -93,12 +93,28 @@ export const removeToken = () => {
   sessionStorage.removeItem(TOKEN_KEY)
 }
 
+/**
+ * 根据当前页面所属子系统决定 401 时的登录跳转目标：
+ * - /hhgl/*（非登录页）→ /hhgl
+ * - /server-admin/*（非登录页）→ /server-admin/login
+ * - 主站公开演示页（如 /lab3d/terrain 等）→ 不强制跳转，避免误踢到河湖管理登录页
+ */
+const resolve401Redirect = (pathname = '') => {
+  if (pathname.startsWith('/hhgl/')) return '/hhgl'
+  if (pathname.startsWith('/server-admin/') && pathname !== '/server-admin/login') {
+    return '/server-admin/login'
+  }
+  return null
+}
+
 export const request = async (url, options = {}) => {
+  const { allowUnauthorized = false, redirectOn401 = true, ...fetchOptions } = options
+
   // 从本地获取 token（内置了过期检查）
   const token = getToken()
 
   // 初始化 headers
-  const headers = new Headers(options.headers || {})
+  const headers = new Headers(fetchOptions.headers || {})
 
   // 如果有 token，则附加 Bearer 头
   if (token) {
@@ -106,12 +122,12 @@ export const request = async (url, options = {}) => {
   }
 
   // 默认使用 application/json
-  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
+  if (!headers.has('Content-Type') && !(fetchOptions.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
 
   const config = {
-    ...options,
+    ...fetchOptions,
     headers
   }
 
@@ -120,10 +136,21 @@ export const request = async (url, options = {}) => {
 
     // 针对 401 认证失败拦截处理
     if (response.status === 401) {
-      console.warn('登录态已失效，请重新登录')
       removeToken()
-      window.location.href = '/hhgl' // 或者使用 router 实例跳转
-      return Promise.reject(new Error('Unauthorized'))
+      const currentPath = typeof window !== 'undefined' ? window.location.pathname : ''
+      const redirectTarget = redirectOn401 ? resolve401Redirect(currentPath) : null
+      if (redirectTarget) {
+        console.warn(`登录态已失效，即将跳转至 ${redirectTarget}`)
+        window.location.href = redirectTarget
+      } else {
+        console.warn(`接口鉴权未通过 (401): ${url}`)
+      }
+      if (allowUnauthorized) {
+        return { code: 401, data: null, unauthorized: true }
+      }
+      const authError = new Error('Unauthorized')
+      authError.status = 401
+      return Promise.reject(authError)
     }
 
     if (!response.ok) {
@@ -135,7 +162,9 @@ export const request = async (url, options = {}) => {
     const data = await response.json()
     return data
   } catch (error) {
-    console.error('Request Error:', error)
+    if (error?.status !== 401) {
+      console.error('Request Error:', error)
+    }
     throw error
   }
 }

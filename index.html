@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
   <script>
+    // 供 ESM 打包的 Cesium 运行时定位 Assets / Workers / ThirdParty 静态资源
+    window.CESIUM_BASE_URL = '/cesium/'
     // 设备定向跳转（在 Vue 启动前完成，避免下载整包资源）
     //   移动端访问首页          → /mobile
     //   桌面端访问 /mobile | /m → 回首页

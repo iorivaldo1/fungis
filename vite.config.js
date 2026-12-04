@@ -305,7 +305,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
-      cesium(),
+      cesium({ devMinifyCesium: true }),
       removeCesiumInjectPlugin(),
       localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts', allowFontProxyFallback),
       offlineBackendFallbackPlugin({
@@ -319,6 +319,9 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@': resolve(__dirname, 'src')
       }
+    },
+    optimizeDeps: {
+      include: ['vue', 'vue-router', 'cesium']
     },
     build: {
       outDir: env.VITE_OUT_DIR || (process.env.GITHUB_ACTIONS ? 'fungis' : 'dist'),

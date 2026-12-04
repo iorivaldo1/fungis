@@ -216,6 +216,7 @@ let recTool = null
 let demOverLayerList = []
 let scene1, camera1, renderer1, control1
 let animationId
+let riverFetchTimer = null
 let river_line_material = null
 let brdige_lable_line_material = null
 let click_query_label_line_material = null
@@ -326,7 +327,8 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
         const maxX = bbox_geo_expand.getNorthEast().lng
         const maxY = bbox_geo_expand.getNorthEast().lat
         const layerName = 'elevation:sc_dem_fab'
-        const DEMUrl = `${import.meta.env.VITE_API_BASE_URL}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
+        const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+        const DEMUrl = `${apiBase}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
 
         const demResp = await fetch(DEMUrl)
         if (!demResp.ok) throw new Error(`GeoServer WCS 请求失败: HTTP ${demResp.status}`)
@@ -799,7 +801,8 @@ onMounted(async () => {
     // Rec Tool：本地定制版 API 里没有 T.RectangleTool，用 rectTool.js 的等价实现
     recTool = createRectTool(map, { fillColor: 'green', fillOpacity: 0.08 })
 
-    setSourceBounds(`${import.meta.env.VITE_API_BASE_URL}/geoserver/elevation/wms?REQUEST=GetCapabilities`, 'sc_dem_fab', map)
+    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
+    setSourceBounds(`${apiBaseUrl}/geoserver/elevation/wms?REQUEST=GetCapabilities`, 'sc_dem_fab', map)
 
     // 加载河流
     const fetchRiversInBounds = async () => {
@@ -819,9 +822,11 @@ onMounted(async () => {
         const maxLat = bounds.getNorthEast().lat;
 
         try {
-            const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
-            const result = await api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`)
-            if (result.code === 200 && result.data) {
+            const result = await api.get(
+                `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`,
+                { allowUnauthorized: true }
+            )
+            if (result && result.code === 200 && result.data) {
                 result.data.forEach(riv => {
                     if (!riv.geometry) return;
                     const geom = JSON.parse(riv.geometry)
@@ -853,15 +858,14 @@ onMounted(async () => {
         }
     };
 
-    setTimeout(fetchRiversInBounds, 500);
+    riverFetchTimer = setTimeout(fetchRiversInBounds, 500);
     map.addEventListener("moveend", fetchRiversInBounds);
 
 
     // 加载桥梁
-    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
-    api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_bridges`)
+    api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_bridges`, { allowUnauthorized: true })
         .then(result => {
-            if (result.code === 200 && result.data) {
+            if (result && result.code === 200 && result.data) {
                 result.data.forEach(b => {
                     const coord_json = JSON.parse(b.geometry).coordinates
                     const b_jd = coord_json[0]
@@ -892,6 +896,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+    if (riverFetchTimer) {
+        clearTimeout(riverFetchTimer)
+        riverFetchTimer = null
+    }
     cancelAnimationFrame(animationId)
     if (recTool && recTool.destroy) recTool.destroy()
     if (renderer1) {

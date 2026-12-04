@@ -1,5 +1,5 @@
 <template>
-  <div class="upload-btn-wrapper">
+  <div class="upload-btn-wrapper" :class="{ 'is-dock': variant === 'dock' }">
     <!-- 隐藏的照片选择文件输入框 -->
     <input
       ref="fileInputRef"
@@ -8,20 +8,117 @@
       :accept="accept"
       multiple
       @change="handleFileChange"
-      style="display: none;"
     />
 
-    <!-- 照片预览浮动卡片 -->
-    <div v-show="previewActive" class="preview-container" :class="{ active: previewActive }">
-      <div class="preview-header">
-        <div class="preview-info" v-html="previewInfo"></div>
-        <button type="button" class="preview-close-btn" @click="closePreview" title="关闭预览">&times;</button>
-      </div>
-      <img :src="previewSrc" class="preview-img-item" alt="图片预览" />
-    </div>
+    <!-- 照片预览锚点浮窗：正上方贴合标记点，支持自由拖动与四边/四角等比拉伸 -->
+    <Teleport to="body">
+      <div
+        v-if="previewActive && activePhoto"
+        ref="previewCardRef"
+        v-show="isDetached || anchorVisible"
+        class="photo-popover"
+        :class="[
+          `is-${popupLayout.placement}`,
+          {
+            'is-resizing': isResizing,
+            'is-dragging': isDragging,
+            'is-detached': isDetached
+          }
+        ]"
+        :style="popupStyle"
+        role="dialog"
+        :aria-label="activePhoto.fileName"
+        @pointerdown="startDrag"
+        @mousedown.stop
+        @wheel.stop
+      >
+        <!-- 四边与四角直接拉伸热区（无多余控制把手，等比缩放） -->
+        <div class="resize-edge resize-n" @pointerdown.stop="startResize('n', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-edge resize-s" @pointerdown.stop="startResize('s', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-edge resize-e" @pointerdown.stop="startResize('e', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-edge resize-w" @pointerdown.stop="startResize('w', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-corner resize-nw" @pointerdown.stop="startResize('nw', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-corner resize-ne" @pointerdown.stop="startResize('ne', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-corner resize-sw" @pointerdown.stop="startResize('sw', $event)" @dblclick.stop="resetPopupSize" />
+        <div class="resize-corner resize-se" @pointerdown.stop="startResize('se', $event)" @dblclick.stop="resetPopupSize" />
 
-    <!-- 浮动打开照片按钮 -->
+        <!-- 头部元信息区（仅保留文件名与地理坐标） -->
+        <div class="popover-header">
+          <div class="popover-meta">
+            <div class="popover-title" :title="activePhoto.fileName">
+              {{ activePhoto.fileName }}
+            </div>
+            <div class="popover-coords" :title="formattedSecondaryCoord ? `${formattedPrimaryCoord} · ${formattedSecondaryCoord}` : formattedPrimaryCoord">
+              <span class="coord-value">{{ formattedPrimaryCoord }}</span>
+              <template v-if="formattedSecondaryCoord">
+                <span class="coord-sep" aria-hidden="true">·</span>
+                <span class="coord-value is-secondary">{{ formattedSecondaryCoord }}</span>
+              </template>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="popover-close-btn"
+            @pointerdown.stop
+            @click.stop="closePreview"
+            title="关闭预览"
+            aria-label="关闭预览"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 固定原始宽高比的照片展示区（随边缘/边角拉伸无黑边等比缩放） -->
+        <div class="popover-media" :style="mediaBoxStyle">
+          <img
+            :src="activePhoto.src"
+            class="popover-img"
+            :alt="activePhoto.fileName"
+            referrerpolicy="no-referrer"
+            draggable="false"
+            @load="handleImageLoad"
+          />
+        </div>
+
+        <!-- 未拖动时指向标记点的居中三角指示器 -->
+        <span
+          v-if="!isDetached"
+          class="popover-arrow"
+          :style="{ left: `${popupLayout.caretLeft}px` }"
+          aria-hidden="true"
+        />
+      </div>
+    </Teleport>
+
+    <!-- 工具坞嵌入按钮（直接触发文件选择，不展开抽屉） -->
     <button
+      v-if="variant === 'dock'"
+      type="button"
+      class="dock-btn"
+      :class="{ active: previewActive }"
+      :title="title"
+      :aria-pressed="previewActive"
+      @click="triggerFileInput"
+    >
+      <span class="dock-active-bar" aria-hidden="true"></span>
+      <span class="dock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <circle cx="9" cy="10" r="1.5" />
+          <path d="m21 15-4.5-4.5L8 19" />
+        </svg>
+      </span>
+      <span class="dock-label">{{ label }}</span>
+      <span v-if="photoCount > 0" class="dock-badge">{{ photoCount > 99 ? '99+' : photoCount }}</span>
+    </button>
+
+    <!-- 浮动打开照片按钮（兼容非工作台页面） -->
+    <button
+      v-else
       id="uploadBtn"
       class="upload-btn"
       :style="buttonStyle"
@@ -35,7 +132,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import exifr from 'exifr'
 import * as Cesium from 'cesium'
 import L from 'leaflet'
@@ -73,21 +170,58 @@ const props = defineProps({
   },
   title: {
     type: String,
-    default: '打开照片'
+    default: '打开照片定位'
   },
   accept: {
     type: String,
     default: '.jpg,.jpeg,.png'
+  },
+  variant: {
+    type: String,
+    default: 'floating', // 'floating' | 'dock'
+    validator: (v) => ['floating', 'dock'].includes(v)
+  },
+  label: {
+    type: String,
+    default: '照片'
   }
 })
 
 const emit = defineEmits(['photos-loaded', 'photo-click', 'preview-change'])
 
+const DEFAULT_CARD_WIDTH = 340
+const DEFAULT_ASPECT_RATIO = 4 / 3
+const MIN_CARD_WIDTH = 220
+const MIN_CARD_HEIGHT = 180
+const CHROME_WIDTH = 22 // 左右内边距 20px + 左右边框 2px
+const CHROME_HEIGHT = 68 // 上下内边距 20px + 头部 38px + 间距 8px + 上下边框 2px
+const ANCHOR_GAP = 14
+
 const fileInputRef = ref(null)
+const previewCardRef = ref(null)
 const previewActive = ref(false)
-const previewInfo = ref('')
-const previewSrc = ref('')
+const activePhoto = ref(null)
 const currentPhotoId = ref(null)
+const photoCount = ref(0)
+
+// 锚点屏幕坐标与容器边界（实时跟随 3D/2D 地图移动缩放）
+const anchorVisible = ref(true)
+const anchorPos = reactive({ x: 0, y: 0 })
+const containerBounds = reactive({
+  left: 0,
+  top: 0,
+  right: typeof window !== 'undefined' ? window.innerWidth : 1440,
+  bottom: typeof window !== 'undefined' ? window.innerHeight : 900
+})
+
+// 弹窗尺寸、固定宽高比与自由拖动状态
+const cardWidth = ref(DEFAULT_CARD_WIDTH)
+const hasManualResize = ref(false)
+const naturalAspect = ref(null)
+const isResizing = ref(false)
+const isDragging = ref(false)
+const isDetached = ref(false)
+const detachedPos = reactive({ x: 0, y: 0 })
 
 let photosData = {}
 let cesiumHandler = null
@@ -95,15 +229,116 @@ let leafletLayerGroup = null
 let baiduMarkers = []
 let tiandituMarkers = []
 let cesiumEntityIds = []
+let trackingCleanup = null
+let activeResizeSession = null
+let activeDragSession = null
+
+const scratchWinPos = new Cesium.Cartesian2()
 
 const buttonStyle = computed(() => {
   const b = typeof props.bottom === 'number' ? `${props.bottom}px` : props.bottom
   const r = typeof props.right === 'number' ? `${props.right}px` : props.right
-  return {
-    bottom: b,
-    right: r
-  }
+  return { bottom: b, right: r }
 })
+
+const effectiveAspect = computed(() => {
+  const asp = naturalAspect.value
+  return asp && Number.isFinite(asp) && asp > 0 ? asp : DEFAULT_ASPECT_RATIO
+})
+
+const mediaBoxStyle = computed(() => ({
+  aspectRatio: `${effectiveAspect.value}`
+}))
+
+const formattedPrimaryCoord = computed(() => {
+  const photo = activePhoto.value
+  if (!photo) return ''
+  const lngStr = `${Math.abs(photo.longitude).toFixed(6)}°${photo.longitude >= 0 ? 'E' : 'W'}`
+  const latStr = `${Math.abs(photo.latitude).toFixed(6)}°${photo.latitude >= 0 ? 'N' : 'S'}`
+  if (photo.bdLng !== null && photo.bdLat !== null) {
+    return `WGS84 ${lngStr}, ${latStr}`
+  }
+  return `${lngStr}, ${latStr}`
+})
+
+const formattedSecondaryCoord = computed(() => {
+  const photo = activePhoto.value
+  if (!photo || photo.bdLng === null || photo.bdLat === null) return ''
+  return `BD09 ${photo.bdLng.toFixed(6)}, ${photo.bdLat.toFixed(6)}`
+})
+
+const getMaxCardWidth = () => {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
+  const avail = Math.max(containerBounds.right - containerBounds.left - 24, MIN_CARD_WIDTH)
+  return Math.min(960, vw - 24, avail)
+}
+
+const getMaxCardHeight = () => {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900
+  const avail = Math.max(containerBounds.bottom - containerBounds.top - 24, MIN_CARD_HEIGHT)
+  return Math.min(800, vh - 24, avail)
+}
+
+const calcCardHeight = (width, aspect = effectiveAspect.value) => {
+  const mediaW = Math.max(width - CHROME_WIDTH, 120)
+  return Math.round(mediaW / aspect) + CHROME_HEIGHT
+}
+
+const getWidthLimits = (aspect = effectiveAspect.value) => {
+  const maxWByWidth = getMaxCardWidth()
+  const maxH = getMaxCardHeight()
+  const maxWByHeight = Math.floor((maxH - CHROME_HEIGHT) * aspect + CHROME_WIDTH)
+  const maxW = Math.max(MIN_CARD_WIDTH, Math.min(maxWByWidth, maxWByHeight))
+  const minWByHeight = Math.ceil((MIN_CARD_HEIGHT - CHROME_HEIGHT) * aspect + CHROME_WIDTH)
+  const minW = Math.min(maxW, Math.max(MIN_CARD_WIDTH, minWByHeight))
+  return { minW, maxW }
+}
+
+// 计算贴合在点正上方（或拖动后自由停放）的最终屏幕位置与等比尺寸
+const popupLayout = computed(() => {
+  const pad = 10
+  const aspect = effectiveAspect.value
+  const { minW, maxW } = getWidthLimits(aspect)
+  const w = Math.min(Math.max(cardWidth.value, minW), maxW)
+  const h = calcCardHeight(w, aspect)
+
+  const minLeft = containerBounds.left + pad
+  const maxLeft = Math.max(minLeft, containerBounds.right - w - pad)
+  const minTop = containerBounds.top + pad
+  const maxTop = Math.max(minTop, containerBounds.bottom - h - pad)
+
+  if (isDetached.value) {
+    const left = Math.min(Math.max(detachedPos.x, minLeft), maxLeft)
+    const top = Math.min(Math.max(detachedPos.y, minTop), maxTop)
+    return { left, top, width: w, height: h, caretLeft: w / 2, placement: 'top' }
+  }
+
+  const rawLeft = anchorPos.x - w / 2
+  const left = Math.min(Math.max(rawLeft, minLeft), maxLeft)
+  const caretLeft = Math.min(Math.max(anchorPos.x - left, 18), w - 18)
+
+  const aboveTop = anchorPos.y - ANCHOR_GAP - h
+  const belowTop = anchorPos.y + ANCHOR_GAP
+
+  let placement = 'top'
+  let top = aboveTop
+
+  // 当点贴近地图最顶部且下方空间足够时，平滑翻到点正下方避免被裁切
+  if (aboveTop < minTop && belowTop + h <= containerBounds.bottom - pad) {
+    placement = 'bottom'
+    top = belowTop
+  } else {
+    top = Math.min(Math.max(aboveTop, minTop), maxTop)
+  }
+
+  return { left, top, width: w, height: h, caretLeft, placement }
+})
+
+const popupStyle = computed(() => ({
+  left: `${Math.round(popupLayout.value.left)}px`,
+  top: `${Math.round(popupLayout.value.top)}px`,
+  width: `${Math.round(popupLayout.value.width)}px`
+}))
 
 const resolveMap = () => {
   if (typeof props.getMap === 'function') return props.getMap()
@@ -128,6 +363,357 @@ const wgs84ToBd09 = (lng, lat) => {
   return gcj02ToBd09(gcjLng, gcjLat)
 }
 
+const getMapContainerRect = (m, mapType) => {
+  let el = null
+  if (mapType === 'cesium') {
+    el = m?.canvas || m?.container
+  } else if (mapType === 'leaflet' && typeof m?.getContainer === 'function') {
+    el = m.getContainer()
+  } else if ((mapType === 'baidu' || mapType === 'tianditu') && typeof m?.getContainer === 'function') {
+    el = m.getContainer()
+  }
+
+  if (el && typeof el.getBoundingClientRect === 'function') {
+    const rect = el.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      return rect
+    }
+  }
+  return {
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+    width: window.innerWidth,
+    height: window.innerHeight
+  }
+}
+
+const updateContainerBounds = (rect) => {
+  containerBounds.left = rect.left
+  containerBounds.top = rect.top
+  containerBounds.right = rect.right
+  containerBounds.bottom = rect.bottom
+}
+
+const stopAnchorTracking = () => {
+  if (trackingCleanup) {
+    trackingCleanup()
+    trackingCleanup = null
+  }
+}
+
+/** 计算标记点在当前屏幕中的精确像素位置，保证弹窗严格位于点正上方 */
+const updateAnchorScreenPosition = (m, mapType, photo, fallbackClientPos = null) => {
+  if (!m || !photo) return
+  const rect = getMapContainerRect(m, mapType)
+  updateContainerBounds(rect)
+
+  if (mapType === 'cesium') {
+    if (!m.scene || m.isDestroyed?.()) {
+      anchorVisible.value = false
+      return
+    }
+
+    const carto = Cesium.Cartographic.fromDegrees(photo.longitude, photo.latitude)
+    const liveGlobeHeight = m.scene.globe?.getHeight(carto)
+    let worldPos = null
+
+    if (Number.isFinite(liveGlobeHeight)) {
+      worldPos = Cesium.Cartesian3.fromDegrees(photo.longitude, photo.latitude, liveGlobeHeight)
+    } else {
+      const entity = m.entities?.getById?.(photo.id)
+      const entityPos = entity?.position?.getValue?.(m.clock?.currentTime)
+      worldPos = entityPos || Cesium.Cartesian3.fromDegrees(photo.longitude, photo.latitude, photo.elevation ?? 0)
+    }
+
+    // 检查点是否已转到地球背面（地平线遮挡）
+    const ellipsoid = m.scene.globe?.ellipsoid || Cesium.Ellipsoid.WGS84
+    const occluder = new Cesium.EllipsoidalOccluder(ellipsoid, m.camera.positionWC)
+    if (!occluder.isPointVisible(worldPos)) {
+      anchorVisible.value = false
+      return
+    }
+
+    const winPos = Cesium.SceneTransforms.worldToWindowCoordinates(m.scene, worldPos, scratchWinPos)
+    if (!Cesium.defined(winPos) || !Number.isFinite(winPos.x) || !Number.isFinite(winPos.y)) {
+      if (fallbackClientPos) {
+        anchorPos.x = fallbackClientPos.x
+        anchorPos.y = fallbackClientPos.y
+        anchorVisible.value = true
+      } else {
+        anchorVisible.value = false
+      }
+      return
+    }
+
+    const inCanvas =
+      winPos.x >= -40 &&
+      winPos.x <= rect.width + 40 &&
+      winPos.y >= -40 &&
+      winPos.y <= rect.height + 40
+
+    anchorPos.x = rect.left + winPos.x
+    anchorPos.y = rect.top + winPos.y
+    anchorVisible.value = inCanvas
+    return
+  }
+
+  if (mapType === 'leaflet' && typeof m.latLngToContainerPoint === 'function') {
+    const pt = m.latLngToContainerPoint([photo.latitude, photo.longitude])
+    anchorPos.x = rect.left + pt.x
+    anchorPos.y = rect.top + pt.y
+    anchorVisible.value = pt.x >= -40 && pt.x <= rect.width + 40 && pt.y >= -40 && pt.y <= rect.height + 40
+    return
+  }
+
+  if (mapType === 'baidu' && typeof m.pointToPixel === 'function') {
+    const BMap = window.BMap || window.BMapGL
+    const pt = m.pointToPixel(new BMap.Point(photo.displayLng ?? photo.longitude, photo.displayLat ?? photo.latitude))
+    if (pt) {
+      anchorPos.x = rect.left + pt.x
+      anchorPos.y = rect.top + pt.y
+      anchorVisible.value = true
+      return
+    }
+  }
+
+  if (mapType === 'tianditu' && typeof m.lngLatToContainerPoint === 'function') {
+    const pt = m.lngLatToContainerPoint(new window.T.LngLat(photo.longitude, photo.latitude))
+    if (pt) {
+      anchorPos.x = rect.left + pt.x
+      anchorPos.y = rect.top + pt.y
+      anchorVisible.value = true
+      return
+    }
+  }
+
+  if (fallbackClientPos) {
+    anchorPos.x = fallbackClientPos.x
+    anchorPos.y = fallbackClientPos.y
+    anchorVisible.value = true
+  } else {
+    anchorPos.x = rect.left + rect.width / 2
+    anchorPos.y = rect.top + rect.height / 2
+    anchorVisible.value = true
+  }
+}
+
+const startAnchorTracking = (m, mapType, photo, fallbackClientPos = null) => {
+  stopAnchorTracking()
+  updateAnchorScreenPosition(m, mapType, photo, fallbackClientPos)
+
+  if (!m) return
+
+  if (mapType === 'cesium' && m.scene?.postRender) {
+    const onPostRender = () => {
+      if (!previewActive.value || !activePhoto.value) return
+      updateAnchorScreenPosition(m, 'cesium', activePhoto.value)
+    }
+    const removeListener = m.scene.postRender.addEventListener(onPostRender)
+    trackingCleanup = () => {
+      if (typeof removeListener === 'function') removeListener()
+    }
+  } else if (mapType === 'leaflet' && typeof m.on === 'function') {
+    const onMapMove = () => {
+      if (!previewActive.value || !activePhoto.value) return
+      updateAnchorScreenPosition(m, 'leaflet', activePhoto.value)
+    }
+    m.on('move zoom viewreset resize', onMapMove)
+    trackingCleanup = () => {
+      m.off('move zoom viewreset resize', onMapMove)
+    }
+  } else if ((mapType === 'baidu' || mapType === 'tianditu') && typeof m.addEventListener === 'function') {
+    const onMapMove = () => {
+      if (!previewActive.value || !activePhoto.value) return
+      updateAnchorScreenPosition(m, mapType, activePhoto.value)
+    }
+    m.addEventListener('moving', onMapMove)
+    m.addEventListener('moveend', onMapMove)
+    m.addEventListener('zoomend', onMapMove)
+    trackingCleanup = () => {
+      if (typeof m.removeEventListener === 'function') {
+        m.removeEventListener('moving', onMapMove)
+        m.removeEventListener('moveend', onMapMove)
+        m.removeEventListener('zoomend', onMapMove)
+      }
+    }
+  }
+}
+
+const applyFittedSize = (aspect) => {
+  const asp = aspect && Number.isFinite(aspect) && aspect > 0 ? aspect : DEFAULT_ASPECT_RATIO
+  const { minW, maxW } = getWidthLimits(asp)
+  // 竖图适度收窄默认宽度，避免初始打开占据过高画面
+  const preferredW = asp < 1 ? Math.round(280 * asp + CHROME_WIDTH) : DEFAULT_CARD_WIDTH
+  cardWidth.value = Math.min(Math.max(preferredW, minW), maxW)
+}
+
+const handleImageLoad = (event) => {
+  const img = event?.target
+  if (!img || !img.naturalWidth || !img.naturalHeight) return
+  const aspect = img.naturalWidth / img.naturalHeight
+  naturalAspect.value = aspect
+  if (!hasManualResize.value) {
+    applyFittedSize(aspect)
+  }
+}
+
+const resetPopupSize = () => {
+  hasManualResize.value = false
+  applyFittedSize(naturalAspect.value)
+}
+
+const stopActiveDrag = () => {
+  if (!activeDragSession) return
+  window.removeEventListener('pointermove', activeDragSession.onMove)
+  window.removeEventListener('pointerup', activeDragSession.onUp)
+  window.removeEventListener('pointercancel', activeDragSession.onUp)
+  activeDragSession = null
+  isDragging.value = false
+}
+
+const startDrag = (event) => {
+  if (event.button !== 0) return
+  const target = event.target
+  if (target?.closest?.('.popover-close-btn, .resize-edge, .resize-corner')) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  stopActiveResize()
+  stopActiveDrag()
+
+  const startX = event.clientX
+  const startY = event.clientY
+  const startLeft = popupLayout.value.left
+  const startTop = popupLayout.value.top
+  const cardW = popupLayout.value.width
+  const cardH = popupLayout.value.height
+  const pad = 10
+  let moved = false
+
+  isDragging.value = true
+
+  const onMove = (moveEvent) => {
+    const dx = moveEvent.clientX - startX
+    const dy = moveEvent.clientY - startY
+    if (!moved && Math.hypot(dx, dy) < 2) return
+    moved = true
+
+    isDetached.value = true
+    const minLeft = containerBounds.left + pad
+    const maxLeft = Math.max(minLeft, containerBounds.right - cardW - pad)
+    const minTop = containerBounds.top + pad
+    const maxTop = Math.max(minTop, containerBounds.bottom - cardH - pad)
+
+    detachedPos.x = Math.min(Math.max(startLeft + dx, minLeft), maxLeft)
+    detachedPos.y = Math.min(Math.max(startTop + dy, minTop), maxTop)
+  }
+
+  const onUp = () => {
+    stopActiveDrag()
+  }
+
+  activeDragSession = { onMove, onUp }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
+const stopActiveResize = () => {
+  if (!activeResizeSession) return
+  window.removeEventListener('pointermove', activeResizeSession.onMove)
+  window.removeEventListener('pointerup', activeResizeSession.onUp)
+  window.removeEventListener('pointercancel', activeResizeSession.onUp)
+  activeResizeSession = null
+  isResizing.value = false
+}
+
+const startResize = (direction, event) => {
+  if (event.button !== 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  stopActiveDrag()
+  stopActiveResize()
+
+  const aspect = effectiveAspect.value
+  const { minW, maxW } = getWidthLimits(aspect)
+  const startX = event.clientX
+  const startY = event.clientY
+  const startW = popupLayout.value.width
+  const startH = popupLayout.value.height
+  const startLeft = popupLayout.value.left
+  const startTop = popupLayout.value.top
+  const startRight = startLeft + startW
+  const startBottom = startTop + startH
+  const startCenterX = startLeft + startW / 2
+  const wasDetached = isDetached.value
+  const hFactor = wasDetached ? 1 : 2
+
+  const hasE = direction.includes('e')
+  const hasW = direction.includes('w')
+  const hasN = direction.includes('n')
+  const hasS = direction.includes('s')
+
+  isResizing.value = true
+  hasManualResize.value = true
+
+  const onMove = (moveEvent) => {
+    const dx = moveEvent.clientX - startX
+    const dy = moveEvent.clientY - startY
+
+    const dwX = hasE ? dx * hFactor : (hasW ? -dx * hFactor : null)
+    const dhY = hasS ? dy : (hasN ? -dy : null)
+    const dwY = dhY !== null ? dhY * aspect : null
+
+    // 固定照片原始宽高比：单边拖拽按对应轴换算，四角拖拽取主导方向平滑等比缩放
+    let dw = 0
+    if (dwX !== null && dwY !== null) {
+      dw = Math.abs(dwX) >= Math.abs(dwY) ? dwX : dwY
+    } else if (dwX !== null) {
+      dw = dwX
+    } else if (dwY !== null) {
+      dw = dwY
+    }
+
+    const nextW = Math.min(Math.max(Math.round(startW + dw), minW), maxW)
+    const nextH = calcCardHeight(nextW, aspect)
+    cardWidth.value = nextW
+
+    if (wasDetached) {
+      const pad = 10
+      const minLeft = containerBounds.left + pad
+      const maxLeft = Math.max(minLeft, containerBounds.right - nextW - pad)
+      const minTop = containerBounds.top + pad
+      const maxTop = Math.max(minTop, containerBounds.bottom - nextH - pad)
+
+      let nextLeft = startLeft
+      if (hasW) {
+        nextLeft = startRight - nextW
+      } else if (!hasE) {
+        nextLeft = startCenterX - nextW / 2
+      }
+
+      let nextTop = startTop
+      if (hasN) {
+        nextTop = startBottom - nextH
+      }
+
+      detachedPos.x = Math.min(Math.max(nextLeft, minLeft), maxLeft)
+      detachedPos.y = Math.min(Math.max(nextTop, minTop), maxTop)
+    }
+  }
+
+  const onUp = () => {
+    stopActiveResize()
+  }
+
+  activeResizeSession = { onMove, onUp }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
 const triggerFileInput = () => {
   if (fileInputRef.value) {
     fileInputRef.value.value = ''
@@ -136,37 +722,42 @@ const triggerFileInput = () => {
 }
 
 const closePreview = () => {
+  stopActiveDrag()
+  stopActiveResize()
+  stopAnchorTracking()
   previewActive.value = false
+  activePhoto.value = null
   currentPhotoId.value = null
+  isDetached.value = false
   emit('preview-change', { active: false, photo: null })
 }
 
-const showPreview = (photo, bdLng = null, bdLat = null) => {
+const showPreview = (photo, bdLng = null, bdLat = null, fallbackClientPos = null) => {
   if (currentPhotoId.value === photo.id && previewActive.value) {
     closePreview()
     return
   }
 
-  currentPhotoId.value = photo.id
-  previewSrc.value = photo.src
-
-  if (bdLng !== null && bdLat !== null) {
-    previewInfo.value = `
-      <div style="font-weight:600; margin-bottom:4px; word-break:break-all;">文件: ${photo.fileName}</div>
-      <div style="color:#93c5fd;">GPS(WGS84): (${photo.longitude.toFixed(6)}, ${photo.latitude.toFixed(6)})</div>
-      <div style="color:#6ee7b7;">百度(BD09): (${bdLng.toFixed(6)}, ${bdLat.toFixed(6)})</div>
-      <div style="color:#cbd5e1; font-size:12px; margin-top:2px;">时间: ${photo.timestamp}</div>
-    `
-  } else {
-    previewInfo.value = `
-      <div style="font-weight:600; margin-bottom:4px; word-break:break-all;">文件: ${photo.fileName}</div>
-      <div style="color:#93c5fd;">坐标: (${photo.longitude.toFixed(6)}, ${photo.latitude.toFixed(6)})</div>
-      <div style="color:#cbd5e1; font-size:12px; margin-top:2px;">时间: ${photo.timestamp}</div>
-    `
+  const normalizedPhoto = {
+    ...photo,
+    bdLng: bdLng !== null ? bdLng : (photo.bdLng ?? null),
+    bdLat: bdLat !== null ? bdLat : (photo.bdLat ?? null)
   }
 
+  stopActiveDrag()
+  stopActiveResize()
+  currentPhotoId.value = normalizedPhoto.id
+  activePhoto.value = normalizedPhoto
+  hasManualResize.value = false
+  naturalAspect.value = null
+  isDetached.value = false
   previewActive.value = true
-  emit('preview-change', { active: true, photo })
+
+  const m = resolveMap()
+  const currentMapType = detectMapType(m)
+  startAnchorTracking(m, currentMapType, normalizedPhoto, fallbackClientPos)
+
+  emit('preview-change', { active: true, photo: normalizedPhoto })
 }
 
 const clearMapPhotos = () => {
@@ -221,7 +812,12 @@ const initCesiumClickHandler = (viewer) => {
     const photoId = entity.id || entity._id
     if (photoId && photosData[photoId]) {
       const photo = photosData[photoId]
-      showPreview(photo)
+      const rect = viewer.canvas.getBoundingClientRect()
+      const clickClientPos = {
+        x: rect.left + click.position.x,
+        y: rect.top + click.position.y
+      }
+      showPreview(photo, null, null, clickClientPos)
       emit('photo-click', photo)
     }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
@@ -231,6 +827,7 @@ const handleFileChange = async (event) => {
   closePreview()
   clearMapPhotos()
   photosData = {}
+  photoCount.value = 0
 
   const files = event.target.files
   if (!files || files.length === 0) return
@@ -268,7 +865,7 @@ const handleFileChange = async (event) => {
 
       const fileReader = new FileReader()
       fileReader.onload = (fileEvent) => {
-        const photoId = `photo_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+        const photoId = `photo_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`
 
         let displayLng = jd
         let displayLat = wd
@@ -289,33 +886,34 @@ const handleFileChange = async (event) => {
           fileName: file.name,
           longitude: jd,
           latitude: wd,
+          elevation: 0,
           displayLng,
           displayLat,
           bdLng,
-          bdLat,
-          timestamp: new Date().toLocaleString()
+          bdLat
         }
 
         photosData[photoId] = photo
         loadedPhotos.push(photo)
+        photoCount.value = loadedPhotos.length
 
         // 渲染到对应地图
         if (m) {
           if (currentMapType === 'cesium') {
             cesiumEntityIds.push(photoId)
             const carto = Cesium.Cartographic.fromDegrees(jd, wd)
-            // 优先获取当前地球表面实时高度，避免高度为 0 米与真实地形产生巨大高差
             const globeHeight = m.scene?.globe?.getHeight(carto) ?? 0
 
             const addPhotoPoint = (h) => {
+              photo.elevation = Number.isFinite(h) ? h : 0
               m.entities.add({
                 id: photoId,
-                position: Cesium.Cartesian3.fromDegrees(jd, wd, h),
+                position: Cesium.Cartesian3.fromDegrees(jd, wd, photo.elevation),
                 point: {
                   color: Cesium.Color.FIREBRICK,
-                  pixelSize: 8,
-                  outlineColor: Cesium.Color.DARKSLATEGREY,
-                  outlineWidth: 3,
+                  pixelSize: 9,
+                  outlineColor: Cesium.Color.WHITE,
+                  outlineWidth: 2,
                   heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
                 }
               })
@@ -341,8 +939,8 @@ const handleFileChange = async (event) => {
             const marker = L.circleMarker([wd, jd], {
               radius: 8,
               fillColor: '#b22222',
-              color: '#2f4f4f',
-              weight: 3,
+              color: '#ffffff',
+              weight: 2.5,
               fillOpacity: 0.95
             })
             marker.bindTooltip(file.name, { direction: 'top', offset: [0, -8] })
@@ -360,7 +958,7 @@ const handleFileChange = async (event) => {
                 scale: 7,
                 fillColor: '#b22222',
                 fillOpacity: 1,
-                strokeColor: '#2f4f4f',
+                strokeColor: '#ffffff',
                 strokeWeight: 2
               })
               marker = new BMap.Marker(pt, { icon: symbol })
@@ -409,7 +1007,6 @@ const handleFileChange = async (event) => {
 const focusOnPhotos = (m, currentMapType, photos) => {
   if (!m || !photos || photos.length === 0) return
 
-  // 计算所有照片点的外包围盒 (BBOX)
   let minLng = Infinity
   let maxLng = -Infinity
   let minLat = Infinity
@@ -446,7 +1043,6 @@ const focusOnPhotos = (m, currentMapType, photos) => {
     const spanLat = maxLat - minLat
     const isSingle = spanLng < 0.0001 && spanLat < 0.0001
 
-    // 单点时给约 600m 的缓冲范围，多点时两边留出 25% 的视口边距
     const padLng = isSingle ? 0.006 : Math.max(spanLng * 0.25, 0.003)
     const padLat = isSingle ? 0.006 : Math.max(spanLat * 0.25, 0.003)
 
@@ -488,7 +1084,22 @@ const focusOnPhotos = (m, currentMapType, photos) => {
   }
 }
 
+const handleWindowResize = () => {
+  if (!previewActive.value || !activePhoto.value) return
+  const m = resolveMap()
+  const currentMapType = detectMapType(m)
+  updateAnchorScreenPosition(m, currentMapType, activePhoto.value)
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleWindowResize)
+})
+
 onUnmounted(() => {
+  window.removeEventListener('resize', handleWindowResize)
+  stopActiveDrag()
+  stopActiveResize()
+  stopAnchorTracking()
   if (cesiumHandler) {
     cesiumHandler.destroy()
     cesiumHandler = null
@@ -498,6 +1109,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.upload-btn-wrapper.is-dock {
+  display: contents;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
 .upload-btn {
   position: absolute;
   width: 56px;
@@ -511,7 +1130,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  transition: all 0.3s ease;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   color: #3085d6;
   padding: 0;
 }
@@ -519,72 +1138,255 @@ onUnmounted(() => {
 .upload-btn:hover {
   background-color: #3085d6;
   color: white;
-  transform: scale(1.1);
+  transform: scale(1.08);
 }
 
 .upload-btn svg {
   width: 24px;
   height: 24px;
-  transition: all 0.3s ease;
 }
 
-.preview-container {
-  position: absolute;
-  bottom: 30px;
-  left: 20px;
-  background-color: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(12px);
-  padding: 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  display: none;
-  z-index: 1000;
-  width: fit-content;
-  max-width: 340px;
-  transition: all 0.3s ease;
-}
-
-.preview-container.active {
-  display: block;
-}
-
-.preview-header {
+/* 锚点式照片预览浮窗（正上方居中贴合标记点，支持自由拖动与四边/四角等比拉伸） */
+.photo-popover {
+  position: fixed;
+  z-index: 1200;
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  padding: 10px;
+  gap: 8px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(11, 18, 30, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.58);
+  color: #f8fafc;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  cursor: grab;
+  animation: popover-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: left, top, width;
+}
+
+.photo-popover.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.photo-popover.is-resizing {
+  user-select: none;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+@keyframes popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.popover-header {
+  display: flex;
   align-items: flex-start;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 0 4px;
+  flex-shrink: 0;
 }
 
-.preview-info {
-  color: white;
+.popover-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.popover-title {
   font-size: 13px;
-  line-height: 1.5;
+  font-weight: 600;
+  line-height: 18px;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.preview-close-btn {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-  transition: color 0.2s ease;
+.popover-coords {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 16px;
+  color: #7dd3fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.preview-close-btn:hover {
-  color: #ffffff;
+.coord-sep {
+  color: rgba(148, 163, 184, 0.5);
+  flex-shrink: 0;
 }
 
-.preview-img-item {
-  width: 300px;
-  height: 300px;
-  margin-top: 10px;
-  border: 2px solid #3085d6;
+.coord-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coord-value.is-secondary {
+  color: #6ee7b7;
+}
+
+.popover-close-btn {
+  position: relative;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -1px;
+  border: 0;
   border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.popover-close-btn:hover {
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.popover-close-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.popover-media {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #070b14;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.popover-img {
+  width: 100%;
+  height: 100%;
   display: block;
-  object-fit: contain;
-  background-color: #0b0f19;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 四边与四角透明拉伸热区（直接贴合 DOM 边缘与边角操作） */
+.resize-edge {
+  position: absolute;
+  z-index: 4;
+}
+
+.resize-n {
+  top: -5px;
+  left: 12px;
+  right: 12px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.resize-s {
+  bottom: -5px;
+  left: 12px;
+  right: 12px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.resize-e {
+  top: 12px;
+  right: -5px;
+  bottom: 12px;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.resize-w {
+  top: 12px;
+  left: -5px;
+  bottom: 12px;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.resize-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  z-index: 6;
+}
+
+.resize-nw {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+
+.resize-ne {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+
+.resize-sw {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+
+.resize-se {
+  bottom: -6px;
+  right: -6px;
+  cursor: nwse-resize;
+}
+
+/* 锚点三角指示器 */
+.popover-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: rgba(11, 18, 30, 0.92);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.photo-popover.is-top .popover-arrow {
+  bottom: -7px;
+  border-right: 1px solid rgba(255, 255, 255, 0.13);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.photo-popover.is-bottom .popover-arrow {
+  top: -7px;
+  border-left: 1px solid rgba(255, 255, 255, 0.13);
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-popover {
+    animation: none;
+  }
 }
 </style>

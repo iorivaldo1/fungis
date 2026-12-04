@@ -152,11 +152,13 @@
       </div>
     </template>
     
-    <!-- 地图舞台：引擎容器 + 右下角悬浮按钮 -->
-    <div class="cesium-page">
-      <UploadBtn :map="viewerInstance" />
-      <LocationBtn :map="viewerInstance" />
+    <template #dock-actions>
+      <UploadBtn variant="dock" :map="viewerInstance" />
+      <LocationBtn variant="dock" :map="viewerInstance" />
+    </template>
     
+    <!-- 地图舞台：引擎容器 -->
+    <div class="cesium-page">
       <div id="cesiumContainer">
         <div v-show="dmalToolVisible" class="dmal-tool-popup"
           :style="{ left: dmalToolPos.x + 'px', top: dmalToolPos.y + 'px' }">
@@ -198,6 +200,7 @@ import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
 import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 import { copyText } from '@/utils/clipboard'
+import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js'
 import { renderGeoJsonToCesium, flashFeatureCesium, clearCesiumHighlight, renderGeoJsonLabelsCesium, clearGeoJsonLabelsCesium } from '@/utils/shpMapRenderer.js'
 
 
@@ -308,7 +311,7 @@ const isDmalLoading = ref(false)
 // 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
 const dockTools = computed(() => [
   { key: 'camera', label: '镜头信息', short: '镜头' },
-  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'click', label: '点击查询', short: '查询' },
   { key: 'layer', label: '图层控制', short: '图层' },
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
@@ -322,8 +325,8 @@ const dockTools = computed(() => [
   },
   {
     key: 'dmal',
-    label: '查询结果',
-    short: '查询',
+    label: '范围查询结果',
+    short: '范围',
     disabled: !dmalResultVisible.value,
     badge: dmalResults.value.length || null
   }
@@ -819,7 +822,7 @@ const initCesium = () => {
     infoBox: false,
     selectionIndicator: false,
     animation: false,
-    terrain: Cesium.Terrain.fromWorldTerrain(),
+    terrain: createResilientWorldTerrain(Cesium),
     geocoder: false,
     homeButton: true,
     sceneModePicker: false,

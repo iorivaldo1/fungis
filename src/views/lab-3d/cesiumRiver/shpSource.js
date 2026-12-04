@@ -5,8 +5,13 @@
  * 相机切到雅安—凉山交界的斜视视角。
  */
 import {
-  setRiverWidth, calculatePolylineLength, calMidPointOnPolyline,
-  createWaterAppearance, RIVER_BILLBOARD_IMG
+  setRiverWidth,
+  calculateCartesianLength,
+  calMidPointOnPolyline,
+  computeRiverPhaseOffset,
+  createRiverFlowController,
+  createWaterAppearance,
+  RIVER_BILLBOARD_IMG
 } from './shared.js'
 
 export const meta = {
@@ -17,7 +22,7 @@ export const meta = {
   logPicked: true,
   infoLines: [
     '1. 加载GeoJSON河流数据',
-    '2. 使用自定义Shader实现动态水流效果',
+    '2. 使用按真实河长归一化的物理等速 Shader 与独立时间驱动水流',
     '3. 自动计算河流中心点添加标签',
     '4. 显示相机参数（Heading, Pitch, Height等）和点击位置经纬度'
   ]
@@ -26,29 +31,52 @@ export const meta = {
 export async function setup({ Cesium, viewer }) {
   const primitives = []
   const entities = []
+  const flowController = createRiverFlowController(viewer)
   let disposed = false
-
-  const appearance = createWaterAppearance(Cesium)
 
   try {
     const response = await fetch("/data/rivers.json");
     const data = await response.json();
-    if (disposed) return { dispose() {} }
+    if (disposed) {
+      flowController.dispose()
+      return { dispose() {} }
+    }
 
-    data.features.forEach(feature => {
-      const pls = feature.geometry.paths[0];
-      let pts = [];
+    data.features.forEach((feature, idx) => {
+      const pls = feature.geometry?.paths?.[0];
+      if (!Array.isArray(pls) || pls.length < 2) return;
+
+      const pts = [];
+      let prevLng = Number.NaN;
+      let prevLat = Number.NaN;
       pls.forEach(pl => {
-        pts.push(pl[0]);
-        pts.push(pl[1]);
+        const lng = Number(pl[0]);
+        const lat = Number(pl[1]);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+        if (lng === prevLng && lat === prevLat) return;
+        pts.push(lng, lat);
+        prevLng = lng;
+        prevLat = lat;
       });
+      if (pts.length < 4) return;
 
       const rivLevel = feature.attributes.level;
       const rivName = feature.attributes.name;
+      const positions = Cesium.Cartesian3.fromDegreesArray(pts);
+      const totalLen = calculateCartesianLength(positions, Cesium);
+      if (totalLen < 1e-3) return;
+
+      const appearance = createWaterAppearance(Cesium, {
+        totalLength: totalLen,
+        segmentOffset: 0,
+        segmentLength: totalLen,
+        phaseOffset: computeRiverPhaseOffset(`${rivName}_${idx}`),
+        flowController,
+      });
 
       const instance = new Cesium.GeometryInstance({
         geometry: new Cesium.GroundPolylineGeometry({
-          positions: Cesium.Cartesian3.fromDegreesArray(pts),
+          positions,
           width: setRiverWidth(rivLevel, 5)
         }),
         id: rivName
@@ -56,13 +84,12 @@ export async function setup({ Cesium, viewer }) {
 
       const primitive = new Cesium.GroundPolylinePrimitive({
         geometryInstances: instance,
-        appearance: appearance,
+        appearance,
       })
       viewer.scene.primitives.add(primitive);
       primitives.push(primitive);
 
       // Label：挂在折线弧长中点
-      const totalLen = calculatePolylineLength(pls, Cesium);
       const midPoint = calMidPointOnPolyline(pls, totalLen, Cesium);
 
       entities.push(viewer.entities.add({
@@ -109,6 +136,7 @@ export async function setup({ Cesium, viewer }) {
     dispose() {
       // 数据未回来就被切走时，先置位，让 after-fetch 分支不再往场景里塞东西
       disposed = true
+      flowController.dispose()
       primitives.forEach(p => viewer.scene.primitives.remove(p))
       entities.forEach(e => viewer.entities.remove(e))
       primitives.length = 0

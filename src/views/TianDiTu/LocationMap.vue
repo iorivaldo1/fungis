@@ -61,12 +61,14 @@
       />
     </template>
 
-    <!-- 地图舞台：地图容器 + 右下角悬浮按钮 -->
+    <template #dock-actions>
+      <UploadBtn variant="dock" :map="mapInstance" map-type="tianditu" crs="wgs84" />
+      <LocationBtn variant="dock" :map="mapInstance" map-type="tianditu" crs="wgs84" />
+    </template>
+
+    <!-- 地图舞台：地图容器 -->
     <div class="location-page">
       <div id="mapDiv"></div>
-
-      <UploadBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="100" />
-      <LocationBtn :map="mapInstance" map-type="tianditu" crs="wgs84" :bottom="75" :right="30" />
     </div>
   </MapWorkspaceShell>
 </template>
@@ -92,7 +94,7 @@ const mapInstance = ref(null)
 
 // 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
 const dockTools = computed(() => [
-  { key: 'click', label: '点击信息', short: '点击' },
+  { key: 'click', label: '点击查询', short: '查询' },
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
   { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },

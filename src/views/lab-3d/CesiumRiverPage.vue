@@ -64,6 +64,7 @@ import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import IconChevronDown from '../../components/icons/IconChevronDown.vue';
 import { registerImageryViewModels } from './cesiumRiver/shared.js';
+import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js';
 import * as wmtsSource from './cesiumRiver/wmtsSource.js';
 import * as shpSource from './cesiumRiver/shpSource.js';
 import * as pgSource from './cesiumRiver/pgSource.js';
@@ -172,7 +173,7 @@ onMounted(() => {
     viewer = new Cesium.Viewer(cesiumContainer.value, {
         infoBox: false,
         animation: false,
-        terrain: Cesium.Terrain.fromWorldTerrain(),
+        terrain: createResilientWorldTerrain(Cesium),
         geocoder: false,
         homeButton: true,
         sceneModePicker: false,
