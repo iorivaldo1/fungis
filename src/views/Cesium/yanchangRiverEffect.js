@@ -14,7 +14,7 @@ const YANCHANG_SHP_URL = '/data/shp/yanchang_river.shp'
 const AFTERNOON_SUN_ISO = '2026-06-15T06:30:00Z'
 
 export const DEFAULT_YANCHANG_RIVER_PARAMS = {
-  debugMode: 0, // 0: 双相位水面, 1: 流场方向调试
+  renderMode: 0, // 0: FlowMap 双相位水面, 2: 写实增强水面, 1: 流场方向调试
   flowSpeed: 0.55, // 流速倍率 (0.1 - 2.0)
   waveScale: 32, // 波浪物理尺度米数 (12 - 80)
 }
@@ -493,7 +493,8 @@ function bakeRiverFlowMap(enuPolygons, bounds, upSeedENU, downSeedENU, size = 10
     data[pxIdx] = Math.round((fx * 0.5 + 0.5) * 255)
     data[pxIdx + 1] = Math.round((fy * 0.5 + 0.5) * 255)
     data[pxIdx + 2] = Math.round(speedNorm * 255)
-    data[pxIdx + 3] = Math.round(shoreNorm * 255)
+    // 避免 alpha=0 被 Canvas2D 预乘清零 RGB 流向通道，岸外保留 1 保证边缘双线性插值准确
+    data[pxIdx + 3] = Math.max(1, Math.round(shoreNorm * 255))
   }
 
   ctx.putImageData(imgData, 0, 0)
@@ -667,7 +668,15 @@ async function sampleSmoothedRiverHeights(Cesium, viewer, terrainProvider, allCa
   return true
 }
 
-// ---------- 5. 构建 Cesium FlowMap + 双相位法线自定义水体 Material（1:1 原仓库） ----------
+// ---------- 5. 构建 Cesium FlowMap + 双相位法线自定义水体 Material（1:1 原仓库含写实增强模式） ----------
+function resolveModeUniforms(params) {
+  const mode = Number(params.renderMode ?? (params.debugMode ? 1 : 0))
+  return {
+    debugMode: mode === 1 ? 1.0 : 0.0,
+    enhancedMode: mode === 2 ? 1.0 : 0.0,
+  }
+}
+
 function createRiverFlowMaterial({
   Cesium,
   flowMapUrl,
@@ -675,6 +684,7 @@ function createRiverFlowMaterial({
   flowBounds,
   initialParams,
 }) {
+  const initialMode = resolveModeUniforms(initialParams)
   return new Cesium.Material({
     fabric: {
       type: 'YanchangRiverFlowMapDualPhase',
@@ -692,15 +702,21 @@ function createRiverFlowMaterial({
         u_waveScale: initialParams.waveScale,
         u_flowDistortion: 1.45,
         u_waveStrength: 1.35,
-        u_debugMode: initialParams.debugMode,
+        u_debugMode: initialMode.debugMode,
+        u_enhancedMode: initialMode.enhancedMode,
       },
       source: `
-        vec4 sampleRepeat(sampler2D tex, vec2 uv) {
+        vec4 sampleRepeat(sampler2D tex, vec2 uv, vec2 gradUV) {
           #if __VERSION__ >= 300
-            return textureGrad(tex, fract(uv), dFdx(uv), dFdy(uv));
+            return textureGrad(tex, fract(uv), dFdx(gradUV), dFdy(gradUV));
           #else
             return texture2D(tex, fract(uv));
           #endif
+        }
+
+        // ACES 近似色调映射，避免高光与反射叠加过曝失真
+        vec3 acesToneMap(vec3 x) {
+          return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
         }
 
         czm_material czm_getMaterial(czm_materialInput materialInput) {
@@ -742,7 +758,8 @@ function createRiverFlowMaterial({
           vec2 baseUV = posENU.xy / u_waveScale;
 
           // 使用低频平滑噪声偏移双相位周期，消除 0.5 周期脉冲感
-          float phaseJitter = sampleRepeat(u_normalMap, baseUV * 0.13).r * 0.22;
+          vec2 jitterUV = baseUV * 0.13;
+          float phaseJitter = sampleRepeat(u_normalMap, jitterUV, jitterUV).r * 0.22;
           float cycle = u_time * u_flowSpeed + phaseJitter;
           float phase0 = fract(cycle);
           float phase1 = fract(cycle + 0.5);
@@ -750,15 +767,19 @@ function createRiverFlowMaterial({
 
           vec2 flowVec = flowDir * (0.35 + 0.65 * speedFactor) * u_flowDistortion;
 
-          // 第一层：主河道涌动波纹（双相位法线采样）
-          vec3 n0 = sampleRepeat(u_normalMap, baseUV - flowVec * phase0).xyz * 2.0 - 1.0;
-          vec3 n1 = sampleRepeat(u_normalMap, baseUV - flowVec * phase1).xyz * 2.0 - 1.0;
+          // 升级1：时间维独立微波动（使用空间常向量匀速平移，避免空间变化向量乘时间导致 UV 拉伸）
+          vec2 drift = u_enhancedMode > 0.5 ? vec2(u_time * 0.012, -u_time * 0.016) : vec2(0.0);
+          vec2 driftFine = u_enhancedMode > 0.5 ? vec2(-u_time * 0.018, u_time * 0.013) : vec2(0.0);
+
+          // 第一层：主河道涌动波纹（双相位法线采样，使用连续 baseUV 计算梯度避免相位跳变撕裂）
+          vec3 n0 = sampleRepeat(u_normalMap, baseUV - flowVec * phase0 + drift, baseUV).xyz * 2.0 - 1.0;
+          vec3 n1 = sampleRepeat(u_normalMap, baseUV - flowVec * phase1 + drift, baseUV).xyz * 2.0 - 1.0;
           vec3 normalMain = mix(n0, n1, flowBlend);
 
           // 第二层：高频细碎水纹（不同尺度与轻微偏置，增强细节层次）
           vec2 fineUV = posENU.xy / (u_waveScale * 0.45) + vec2(0.37, 0.71);
-          vec3 fn0 = sampleRepeat(u_normalMap, fineUV - flowVec * 1.45 * phase0).xyz * 2.0 - 1.0;
-          vec3 fn1 = sampleRepeat(u_normalMap, fineUV - flowVec * 1.45 * phase1).xyz * 2.0 - 1.0;
+          vec3 fn0 = sampleRepeat(u_normalMap, fineUV - flowVec * 1.45 * phase0 + driftFine, fineUV).xyz * 2.0 - 1.0;
+          vec3 fn1 = sampleRepeat(u_normalMap, fineUV - flowVec * 1.45 * phase1 + driftFine, fineUV).xyz * 2.0 - 1.0;
           vec3 normalFine = mix(fn0, fn1, flowBlend);
 
           // 远距高频衰减抗锯齿
@@ -787,33 +808,101 @@ function createRiverFlowMaterial({
           vec3 zenithCol = vec3(0.16, 0.36, 0.64);
           vec3 skyReflection = mix(horizonCol, zenithCol, pow(skyGrad, 0.75));
 
-          // 太阳高光（双波瓣 Blinn-Phong）
           vec3 sunDir = normalize(u_sunDirENU);
           vec3 halfVec = normalize(sunDir + viewDirENU);
           float NdotH = max(dot(normalENU, halfVec), 0.0);
-          float specTight = pow(NdotH, 240.0) * 1.35;
-          float specBroad = pow(NdotH, 32.0) * 0.22;
-          vec3 sunSpecular = vec3(1.0, 0.96, 0.88) * (specTight + specBroad);
-
-          // 河水浅岸-深槽渐变 + 顺流波峰白沫
-          vec3 shallowColor = vec3(0.14, 0.43, 0.46);
-          vec3 deepColor = vec3(0.04, 0.20, 0.33);
-          vec3 waterBody = mix(shallowColor, deepColor, smoothstep(0.05, 0.85, shoreDist));
-
-          // 漫反射光照微调
           float NdotL = max(dot(normalENU, sunDir), 0.0);
-          waterBody *= (0.72 + 0.38 * NdotL);
 
-          // 岸边与急流区微妙浪花泡沫
-          float crestFactor = smoothstep(0.22, 0.52, length(slopeXY)) * (1.0 - shoreDist * 0.65);
-          float shoreFoam = (1.0 - smoothstep(0.0, 0.16, shoreDist)) * 0.25 * (0.5 + 0.5 * normalFine.x);
-          vec3 foamColor = vec3(0.86, 0.93, 0.96) * clamp(crestFactor * 0.35 + shoreFoam, 0.0, 0.45);
+          vec3 finalColor;
+          float outAlpha;
 
-          vec3 finalColor = mix(waterBody, skyReflection, clamp(fresnel * 0.82, 0.0, 0.85)) + sunSpecular + foamColor;
+          if (u_enhancedMode > 0.5) {
+            // 增强模式使用略微柔和的法线坡度，避免窄波峰过度折返发黑
+            vec2 enhSlope = slopeXY * 0.78;
+            vec3 enhNormal = normalize(vec3(enhSlope.x, enhSlope.y, 1.0));
+            float eNdotV = max(dot(enhNormal, viewDirENU), 0.001);
+            float eNdotL = max(dot(enhNormal, sunDir), 0.0);
+            float eNdotH = max(dot(enhNormal, halfVec), 0.0);
+            float oneMinusNV = clamp(1.0 - eNdotV, 0.0, 1.0);
+            float eFresnel = 0.02 + 0.98 * (oneMinusNV * oneMinusNV * oneMinusNV * oneMinusNV * oneMinusNV);
+
+            // 天空与山谷微环境反射（安全保护 pow 底数避免 0^p 产生 NaN）
+            vec3 eReflDir = reflect(-viewDirENU, enhNormal);
+            float eSkyGrad = clamp(eReflDir.z, 0.001, 1.0);
+            vec3 enhSky = mix(vec3(0.56, 0.69, 0.80), vec3(0.14, 0.34, 0.62), pow(eSkyGrad, 0.65));
+
+            // 升级2：完整 Cook-Torrance GGX 微面元高光（含 Smith-GGX 几何项与远距粗糙度防闪烁）
+            float roughness = clamp(mix(0.24, 0.13, speedFactor) + (1.0 - detailFade) * 0.14, 0.12, 0.38);
+            float a = roughness * roughness;
+            float a2 = a * a;
+            float denom = eNdotH * eNdotH * (a2 - 1.0) + 1.0;
+            float ggxD = a2 / (3.14159265 * denom * denom + 1e-6);
+            float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+            float gV = eNdotV / (eNdotV * (1.0 - k) + k);
+            float gL = eNdotL / (eNdotL * (1.0 - k) + k);
+            float oneMinusVH = clamp(1.0 - max(dot(viewDirENU, halfVec), 0.0), 0.0, 1.0);
+            float fresnelH = 0.02 + 0.98 * (oneMinusVH * oneMinusVH * oneMinusVH * oneMinusVH * oneMinusVH);
+            float specVal = (ggxD * gV * gL * fresnelH) / max(4.0 * eNdotV, 0.001);
+            // 柔和压限高光能量，兼顾耀斑锐度与自然拖尾
+            specVal = (specVal * 0.85) / (1.0 + specVal * 0.35);
+            vec3 sunSpecular = vec3(1.0, 0.96, 0.88) * specVal;
+
+            // 升级3：Beer-Lambert 水体吸收（基础水深保底，避免窄河段透出大面积泥黄色）
+            float safeShore = max(shoreDist, 0.001);
+            float waterDepth = 0.55 + pow(safeShore, 0.75) * 4.5;
+            vec3 transmittance = exp(-vec3(0.58, 0.24, 0.15) * waterDepth);
+            vec3 bottomColor = vec3(0.16, 0.30, 0.27);
+            vec3 deepScatter = vec3(0.03, 0.17, 0.27) * (0.76 + 0.32 * eNdotL);
+            vec3 waterBody = bottomColor * transmittance + deepScatter * (1.0 - transmittance * 0.75);
+
+            // 升级5：克制波谷微 AO + 迎光波峰次表面散射（SSS，用连乘避免 pow(0, p) NaN）
+            float troughAO = mix(0.84, 1.0, smoothstep(0.45, 0.92, enhNormal.z));
+            waterBody *= troughAO;
+            float slopeMag = length(enhSlope);
+            float crestBand = smoothstep(0.48, 0.88, slopeMag);
+            float backDot = max(dot(viewDirENU, normalize(-sunDir + enhNormal * 0.35)), 0.0);
+            float backLight = backDot * backDot * backDot;
+            waterBody += vec3(0.08, 0.42, 0.38) * backLight * (0.18 + 0.35 * crestBand) * (0.35 + 0.65 * eNdotL);
+
+            // 升级4：碎斑泡沫（双相位同步滚动 + 高频错位破碎，用 mix 混合避免过曝泛白）
+            vec2 foamBaseUV = posENU.xy / (u_waveScale * 0.55);
+            float fP0 = sampleRepeat(u_normalMap, foamBaseUV - flowVec * 0.65 * phase0 + drift, foamBaseUV).r;
+            float fP1 = sampleRepeat(u_normalMap, foamBaseUV - flowVec * 0.65 * phase1 + drift, foamBaseUV).r;
+            float fDetail = sampleRepeat(u_normalMap, fineUV * 1.1 + driftFine, fineUV).g;
+            float foamBreakup = clamp(mix(fP0, fP1, flowBlend) * 0.6 + fDetail * 0.4, 0.0, 1.0);
+
+            float shoreFoamMask = (1.0 - smoothstep(0.0, 0.14, shoreDist)) * smoothstep(0.44, 0.74, foamBreakup);
+            float crestFoamMask = smoothstep(0.62, 1.02, slopeMag) * smoothstep(0.54, 0.82, foamBreakup) * detailFade;
+            float foamAmt = clamp(shoreFoamMask * 0.48 + crestFoamMask * 0.32, 0.0, 0.55);
+            vec3 foamColor = vec3(0.84, 0.91, 0.94) * (0.72 + 0.28 * eNdotL);
+
+            vec3 shadedWater = mix(waterBody, enhSky, clamp(eFresnel * 0.78, 0.05, 0.82));
+            shadedWater = mix(shadedWater, foamColor, foamAmt) + sunSpecular;
+            finalColor = acesToneMap(shadedWater * 1.15);
+            outAlpha = mix(0.32, 0.95, smoothstep(0.0, 0.24, shoreDist));
+          } else {
+            // 原方案保持不变：双波瓣 Blinn-Phong 高光
+            float specTight = pow(NdotH, 240.0) * 1.35;
+            float specBroad = pow(NdotH, 32.0) * 0.22;
+            vec3 sunSpecular = vec3(1.0, 0.96, 0.88) * (specTight + specBroad);
+
+            // 原方案保持不变：浅岸-深槽线性渐变水体 + 波峰/岸边泡沫
+            vec3 shallowColor = vec3(0.14, 0.43, 0.46);
+            vec3 deepColor = vec3(0.04, 0.20, 0.33);
+            vec3 waterBody = mix(shallowColor, deepColor, smoothstep(0.05, 0.85, shoreDist));
+            waterBody *= (0.72 + 0.38 * NdotL);
+
+            float crestFactor = smoothstep(0.22, 0.52, length(slopeXY)) * (1.0 - shoreDist * 0.65);
+            float shoreFoam = (1.0 - smoothstep(0.0, 0.16, shoreDist)) * 0.25 * (0.5 + 0.5 * normalFine.x);
+            vec3 foamColor = vec3(0.86, 0.93, 0.96) * clamp(crestFactor * 0.35 + shoreFoam, 0.0, 0.45);
+
+            finalColor = mix(waterBody, skyReflection, clamp(fresnel * 0.82, 0.0, 0.85)) + sunSpecular + foamColor;
+            outAlpha = mix(0.28, 0.94, smoothstep(0.0, 0.26, shoreDist));
+          }
 
           material.diffuse = vec3(0.0);
           material.emission = finalColor;
-          material.alpha = mix(0.28, 0.94, smoothstep(0.0, 0.26, shoreDist));
+          material.alpha = outAlpha;
           return material;
         }
       `,
@@ -1042,6 +1131,14 @@ export function createCesiumYanchangRiverEffect({ Cesium, viewer, initialParams 
         flat: true,
         translucent: true,
         closed: false,
+        // 仅在晏场河水面图元上关闭深度测试：当前页面启用了 BaseLayerPicker，
+        // Cesium 会隐式开启全局 globe.depthTestAgainstTerrain，导致局部 DEM 起伏切穿平滑水面；
+        // 局部关闭 depthTest 可与原项目连续河道效果一致，且不影响全局深度测试与页面其他特效。
+        renderState: {
+          depthTest: {
+            enabled: false,
+          },
+        },
       }),
       asynchronous: true,
     })
@@ -1094,8 +1191,10 @@ export function createCesiumYanchangRiverEffect({ Cesium, viewer, initialParams 
   const updateParams = (patch = {}) => {
     Object.assign(params, patch)
     if (flowMaterial?.uniforms) {
-      if (patch.debugMode !== undefined) {
-        flowMaterial.uniforms.u_debugMode = Number(patch.debugMode)
+      if (patch.renderMode !== undefined || patch.debugMode !== undefined) {
+        const modeUniforms = resolveModeUniforms(params)
+        flowMaterial.uniforms.u_debugMode = modeUniforms.debugMode
+        flowMaterial.uniforms.u_enhancedMode = modeUniforms.enhancedMode
       }
       if (patch.flowSpeed !== undefined) {
         flowMaterial.uniforms.u_flowSpeed = Number(patch.flowSpeed)

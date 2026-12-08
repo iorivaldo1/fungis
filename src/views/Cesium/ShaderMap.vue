@@ -206,18 +206,26 @@
                   <button
                     type="button"
                     class="river-seg-btn"
-                    :class="{ active: yanchangParams.debugMode === 0 }"
-                    @click="handleYanchangDebugModeChange(0)"
+                    :class="{ active: yanchangParams.renderMode === 0 }"
+                    @click="handleYanchangRenderModeChange(0)"
                   >
                     双相位水面
                   </button>
                   <button
                     type="button"
                     class="river-seg-btn"
-                    :class="{ active: yanchangParams.debugMode === 1 }"
-                    @click="handleYanchangDebugModeChange(1)"
+                    :class="{ active: yanchangParams.renderMode === 2 }"
+                    @click="handleYanchangRenderModeChange(2)"
                   >
-                    流场调试
+                    写实增强
+                  </button>
+                  <button
+                    type="button"
+                    class="river-seg-btn river-seg-btn-full"
+                    :class="{ active: yanchangParams.renderMode === 1 }"
+                    @click="handleYanchangRenderModeChange(1)"
+                  >
+                    流场方向调试
                   </button>
                 </div>
               </div>
@@ -1037,10 +1045,10 @@ const disposeYanchangRiver = () => {
   }
 }
 
-const handleYanchangDebugModeChange = (mode) => {
-  yanchangParams.debugMode = mode
+const handleYanchangRenderModeChange = (mode) => {
+  yanchangParams.renderMode = mode
   if (yanchangEffectController) {
-    yanchangEffectController.updateParams({ debugMode: mode })
+    yanchangEffectController.updateParams({ renderMode: mode })
   }
 }
 
@@ -1057,7 +1065,7 @@ const resetYanchangParams = () => {
   Object.assign(yanchangParams, { ...DEFAULT_YANCHANG_RIVER_PARAMS })
   if (yanchangEffectController) {
     yanchangEffectController.updateParams({
-      debugMode: yanchangParams.debugMode,
+      renderMode: yanchangParams.renderMode,
       flowSpeed: yanchangParams.flowSpeed,
       waveScale: yanchangParams.waveScale,
     })
@@ -1324,6 +1332,10 @@ onUnmounted(() => {
 
 .river-seg-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
+}
+
+.river-seg-btn-full {
+  grid-column: 1 / -1;
 }
 
 .river-seg-btn.active {
