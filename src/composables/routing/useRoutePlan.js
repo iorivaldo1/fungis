@@ -1,4 +1,5 @@
 import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 路径规划编排：入口自检与清理 → 按范式（1:1 / 1:N / N:1）分派请求 → 结果交给渲染层。
@@ -99,7 +100,7 @@ export function useRoutePlan({
             points: multiDestPoints.value.map((d, i) => ({ id: d.id, idx: i, lng: d.lng, lat: d.lat })),
             directed: isDirected
           })
-        }).then(r => r.json())
+        }).then(r => safeParseJson(r))
 
         const t1 = performance.now()
         const calcCostMs = (t1 - t0).toFixed(1)
@@ -172,7 +173,7 @@ export function useRoutePlan({
             points: multiOrigPoints.value.map((o, i) => ({ id: o.id, idx: i, lng: o.lng, lat: o.lat })),
             directed: isDirected
           })
-        }).then(r => r.json())
+        }).then(r => safeParseJson(r))
 
         const t1 = performance.now()
         const calcCostMs = (t1 - t0).toFixed(1)
@@ -258,7 +259,12 @@ export function useRoutePlan({
           planRes = BoundaryRouteDecode.decodeRoutePath(arrayBuf)
           console.log(`[PGRP Route]  路径二进制解码成功: 距离 ${(planRes.data.totalDistance / 1000).toFixed(2)} km, 点数 ${planRes.data.coordCount}, 字节 ${arrayBuf.byteLength} B`)
         } else {
-          planRes = JSON.parse(new TextDecoder().decode(arrayBuf))
+          const decodedText = new TextDecoder().decode(arrayBuf).trim()
+          try {
+            planRes = decodedText ? JSON.parse(decodedText) : null
+          } catch {
+            planRes = { code: planResp.status, message: decodedText || `HTTP ${planResp.status}` }
+          }
         }
       } else {
         try {

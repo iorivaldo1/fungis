@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import L from 'leaflet'
 import { routeApiBase } from './api.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 路径规划域（第三阶段拆分：RoadRouteCalc 第二刀）。
@@ -228,7 +229,7 @@ export function useRoutePlan({ getMap, getNetworkId } = {}) {
         throw new Error(`HTTP 错误: status ${response.status}`)
       }
 
-      const res = await response.json()
+      const res = await safeParseJson(response)
       isPlanning.value = false
 
       if (res.code === 200 && res.data && res.data.geometry) {

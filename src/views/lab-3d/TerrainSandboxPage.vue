@@ -153,10 +153,10 @@
  */
 import { ref, onMounted, onUnmounted } from 'vue'
 import * as THREE from 'three'
-import { api } from '@/utils/request.js'
+import { api, getToken } from '@/utils/request.js'
 import { loadTiandituScript } from '@/utils/tiandituToken.js'
 
-import { clearOverLays, lngLatToTile, c_dom_img_cia_lv, setDEMUrl, setSourceBounds, getBbox, cal_riv_intersects } from './terrain/utilsTianditu.js'
+import { clearOverLays, lngLatToTile, c_dom_img_cia_lv, setDEMUrl, setSourceBounds, getBbox, cal_riv_intersects, resolveApiBaseUrl } from './terrain/utilsTianditu.js'
 import { c_mesh_dem, c_polyline_riv_animate, createScene, c_bridge, deleteGroup, calFontSizeByGeoBBox } from './terrain/utilsThree.js'
 import { makeDraggableAndResizable } from './terrain/dragResize.js'
 import { createRectTool } from '@/utils/rectTool.js'
@@ -196,7 +196,7 @@ const showBridge = ref(true)
 const showClickQuery = ref(false)
 const showGrid = ref(false)
 const showRing = ref(false)
-const showPageInfo = ref(true)
+const showPageInfo = ref(false)
 const loading = ref(false)
 const threeContainer = ref(null)
 
@@ -217,6 +217,7 @@ let demOverLayerList = []
 let scene1, camera1, renderer1, control1
 let animationId
 let riverFetchTimer = null
+let riverMoveEndHandler = null
 let river_line_material = null
 let brdige_lable_line_material = null
 let click_query_label_line_material = null
@@ -327,11 +328,15 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
         const maxX = bbox_geo_expand.getNorthEast().lng
         const maxY = bbox_geo_expand.getNorthEast().lat
         const layerName = 'elevation:sc_dem_fab'
-        const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+        const apiBase = resolveApiBaseUrl()
         const DEMUrl = `${apiBase}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
 
         const demResp = await fetch(DEMUrl)
         if (!demResp.ok) throw new Error(`GeoServer WCS 请求失败: HTTP ${demResp.status}`)
+        const demContentType = (demResp.headers.get('content-type') || '').toLowerCase()
+        if (demContentType.includes('xml') || demContentType.includes('html')) {
+            throw new Error(`GeoServer WCS 返回非 GeoTIFF 响应: ${demContentType}`)
+        }
         const demArrayBuffer = await demResp.arrayBuffer()
 
         // Clear Three Objects
@@ -801,89 +806,165 @@ onMounted(async () => {
     // Rec Tool：本地定制版 API 里没有 T.RectangleTool，用 rectTool.js 的等价实现
     recTool = createRectTool(map, { fillColor: 'green', fillOpacity: 0.08 })
 
-    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
+    const apiBaseUrl = resolveApiBaseUrl()
     setSourceBounds(`${apiBaseUrl}/geoserver/elevation/wms?REQUEST=GetCapabilities`, 'sc_dem_fab', map)
 
-    // 加载河流
-    const fetchRiversInBounds = async () => {
-        if (!map) return;
-        const bounds = map.getBounds();
-        if (!bounds) return;
+    // 加载河流：已登录时优先走 PostGIS 接口，未登录或 401 时自动回退到公开的 GeoServer WFS (hydro:ya_river)
+    let useWfsRiverFallback = false
+    let riverFetchSeq = 0
 
+    const fetchRiversViaWfs = async (minLng, minLat, maxLng, maxLat) => {
+        const params = new URLSearchParams({
+            service: 'WFS',
+            version: '1.0.0',
+            request: 'GetFeature',
+            typeName: 'hydro:ya_river',
+            outputFormat: 'application/json',
+            maxFeatures: '150',
+            bbox: `${minLng},${minLat},${maxLng},${maxLat},EPSG:4326`
+        })
+        const response = await fetch(`${apiBaseUrl}/geoserver/hydro/ows?${params.toString()}`)
+        if (!response.ok) {
+            throw new Error(`WFS 河流请求失败: HTTP ${response.status}`)
+        }
+        const geojson = await response.json()
+        const features = Array.isArray(geojson?.features) ? geojson.features : []
+        return features.map(feature => ({
+            name: feature?.properties?.name || '',
+            geometry: feature?.geometry || null
+        }))
+    }
+
+    const renderRivers = (rivers) => {
+        if (!map) return
         // 清除旧河流
         river_list.forEach(item => {
-            map.removeOverLay(item[0]);
-        });
-        river_list = [];
+            map.removeOverLay(item[0])
+        })
+        river_list = []
 
-        const minLng = bounds.getSouthWest().lng;
-        const minLat = bounds.getSouthWest().lat;
-        const maxLng = bounds.getNorthEast().lng;
-        const maxLat = bounds.getNorthEast().lat;
+        rivers.forEach(riv => {
+            if (!riv || !riv.geometry) return
+            let geom
+            try {
+                geom = typeof riv.geometry === 'string' ? JSON.parse(riv.geometry) : riv.geometry
+            } catch {
+                return
+            }
+            const coord_json = geom?.coordinates
+            if (!Array.isArray(coord_json)) return
+            const riv_name = riv.name || ''
+
+            let lines = []
+            if (geom.type === 'MultiLineString') {
+                lines = coord_json
+            } else if (geom.type === 'LineString') {
+                lines = [coord_json]
+            }
+
+            lines.forEach(line_coords => {
+                if (!Array.isArray(line_coords) || line_coords.length < 2) return
+                const points = line_coords
+                    .filter(p => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+                    .map(p => new window.T.LngLat(Number(p[0]), Number(p[1])))
+                if (points.length < 2) return
+                const line = new window.T.Polyline(points, {
+                    color: 'red',
+                    weight: 0.8,
+                    opacity: 0.8,
+                    lineStyle: 'dash',
+                })
+                map.addOverLay(line)
+                river_list.push([line, riv_name])
+            })
+        })
+    }
+
+    const fetchRiversInBounds = async () => {
+        if (!map) return
+        const bounds = map.getBounds()
+        if (!bounds) return
+
+        const minLng = Number(bounds.getSouthWest().lng)
+        const minLat = Number(bounds.getSouthWest().lat)
+        const maxLng = Number(bounds.getNorthEast().lng)
+        const maxLat = Number(bounds.getNorthEast().lat)
+        if (![minLng, minLat, maxLng, maxLat].every(Number.isFinite)) return
+
+        const seq = ++riverFetchSeq
 
         try {
-            const result = await api.get(
-                `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`,
-                { allowUnauthorized: true }
-            )
-            if (result && result.code === 200 && result.data) {
-                result.data.forEach(riv => {
-                    if (!riv.geometry) return;
-                    const geom = JSON.parse(riv.geometry)
-                    const coord_json = geom.coordinates
-                    const riv_name = riv.name
+            let rivers = null
 
-                    let lines = [];
-                    if (geom.type === 'MultiLineString') {
-                        lines = coord_json;
-                    } else if (geom.type === 'LineString') {
-                        lines = [coord_json];
-                    }
-
-                    lines.forEach(line_coords => {
-                        const points = line_coords.map(p => new window.T.LngLat(p[0], p[1]))
-                        const line = new window.T.Polyline(points, {
-                            color: 'red',
-                            weight: 0.8,
-                            opacity: 0.8,
-                            lineStyle: 'dash',
-                        })
-                        map.addOverLay(line)
-                        river_list.push([line, riv_name])
-                    })
+            if (!useWfsRiverFallback && getToken()) {
+                const params = new URLSearchParams({
+                    minLng: String(minLng),
+                    minLat: String(minLat),
+                    maxLng: String(maxLng),
+                    maxLat: String(maxLat)
                 })
+                const result = await api.get(
+                    `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?${params.toString()}`,
+                    { allowUnauthorized: true }
+                )
+                if (seq !== riverFetchSeq) return
+                if (result && result.code === 200 && Array.isArray(result.data)) {
+                    rivers = result.data
+                } else if (result?.unauthorized) {
+                    useWfsRiverFallback = true
+                }
+            } else {
+                useWfsRiverFallback = true
             }
+
+            if (!rivers) {
+                rivers = await fetchRiversViaWfs(minLng, minLat, maxLng, maxLat)
+                if (seq !== riverFetchSeq) return
+            }
+
+            renderRivers(rivers)
         } catch (error) {
             console.error('加载河流失败:', error)
         }
-    };
+    }
 
-    riverFetchTimer = setTimeout(fetchRiversInBounds, 500);
-    map.addEventListener("moveend", fetchRiversInBounds);
+    riverMoveEndHandler = fetchRiversInBounds
+    riverFetchTimer = setTimeout(fetchRiversInBounds, 500)
+    map.addEventListener('moveend', riverMoveEndHandler)
 
-
-    // 加载桥梁
-    api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_bridges`, { allowUnauthorized: true })
-        .then(result => {
-            if (result && result.code === 200 && result.data) {
-                result.data.forEach(b => {
-                    const coord_json = JSON.parse(b.geometry).coordinates
-                    const b_jd = coord_json[0]
-                    const b_wd = coord_json[1]
-                    const point = new window.T.LngLat(b_jd, b_wd)
-                    const marker = new window.T.Marker(point, {
-                        icon: new window.T.Icon({
-                            iconUrl: '/images/bridge.png',
-                            iconSize: new window.T.Point(15, 15),
-                            iconAnchor: new window.T.Point(7.5, 7.5)
+    // 加载桥梁（仅在存在有效登录态时请求受鉴权保护的 PostGIS 接口，避免游客态触发 401）
+    if (getToken()) {
+        api.get(`${apiBaseUrl}/get_geo_pg/geo/ya_bridges`, { allowUnauthorized: true })
+            .then(result => {
+                if (result && result.code === 200 && Array.isArray(result.data)) {
+                    result.data.forEach(b => {
+                        if (!b?.geometry) return
+                        let geom
+                        try {
+                            geom = typeof b.geometry === 'string' ? JSON.parse(b.geometry) : b.geometry
+                        } catch {
+                            return
+                        }
+                        const coord_json = geom?.coordinates
+                        if (!Array.isArray(coord_json) || coord_json.length < 2) return
+                        const b_jd = Number(coord_json[0])
+                        const b_wd = Number(coord_json[1])
+                        if (!Number.isFinite(b_jd) || !Number.isFinite(b_wd)) return
+                        const point = new window.T.LngLat(b_jd, b_wd)
+                        const marker = new window.T.Marker(point, {
+                            icon: new window.T.Icon({
+                                iconUrl: '/images/bridge.png',
+                                iconSize: new window.T.Point(15, 15),
+                                iconAnchor: new window.T.Point(7.5, 7.5)
+                            })
                         })
+                        map.addOverLay(marker)
+                        bridge_list.push([b_jd, b_wd, b.bridgeName])
                     })
-                    map.addOverLay(marker)
-                    bridge_list.push([b_jd, b_wd, b.bridgeName])
-                })
-            }
-        })
-        .catch(err => console.error('加载桥梁失败:', err))
+                }
+            })
+            .catch(err => console.error('加载桥梁失败:', err))
+    }
 
     // Init Three
     camera1 = new THREE.PerspectiveCamera(45, 610 / 650, 0.1, 1000000)
@@ -899,6 +980,10 @@ onUnmounted(() => {
     if (riverFetchTimer) {
         clearTimeout(riverFetchTimer)
         riverFetchTimer = null
+    }
+    if (map && riverMoveEndHandler) {
+        map.removeEventListener('moveend', riverMoveEndHandler)
+        riverMoveEndHandler = null
     }
     cancelAnimationFrame(animationId)
     if (recTool && recTool.destroy) recTool.destroy()

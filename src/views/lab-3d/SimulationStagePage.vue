@@ -67,7 +67,7 @@ const router = useRouter()
 
 const stageWrap = ref(null)
 const loading = ref(true)
-const showPageInfo = ref(true)
+const showPageInfo = ref(false)
 const sceneKey = ref(resolveSceneKey(route.query.scene))
 
 const hud = reactive({

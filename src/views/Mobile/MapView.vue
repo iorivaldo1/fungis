@@ -1,15 +1,89 @@
 <template>
   <!-- 移动端专用地图页：全屏铺满，无侧边栏、无任何业务 UI -->
-  <div class="mobile-map-page">
+  <div class="mobile-map-page" :class="{ 'is-3d-mode': is3D, 'is-night-3d': is3D && isNight3D }">
     <div v-show="!is3D" ref="mapContainer" class="mobile-map"></div>
 
     <!-- 3D 地图容器（MapLibre GL）：与 Leaflet 容器互斥显示，实例常驻不销毁 -->
     <div v-show="is3D" ref="glContainer" class="mobile-map gl-map"></div>
 
-    <!-- 3D 模式下显示当前缩放级别（右上角，白底黑字圆形） -->
+    <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
     <div v-if="is3D" class="zoom-badge">{{ zoomText }}</div>
 
-    <!-- 2D / 3D 切换：进入 3D 后按钮文字变为 2D；两种状态都是白底黑字 -->
+    <!-- 3D 道路流光开关：位于日夜切换按钮正上方 -->
+    <button
+      v-if="is3D && !is3DLoading"
+      type="button"
+      class="layer-btn road-flow-btn"
+      :class="{ active: isRoadFlowEnabled }"
+      :disabled="isSavingBuilding"
+      :aria-label="isRoadFlowEnabled ? '关闭道路流光' : '开启道路流光'"
+      :aria-pressed="isRoadFlowEnabled"
+      @click="toggleRoadFlow"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 19c2.5-6 5-9.5 8-14" />
+        <path d="M12 19c2.5-6 5-9.5 8-14" />
+        <path d="M8.5 18.5 10 15" />
+        <path d="M11.6 11.5 13 8.5" />
+        <circle cx="15.2" cy="5.2" r="1.4" fill="currentColor" stroke="none" />
+      </svg>
+    </button>
+
+    <!-- 3D 日间 / 蓝调夜景切换：位于建筑编辑按钮正上方 -->
+    <button
+      v-if="is3D && !is3DLoading"
+      type="button"
+      class="layer-btn theme-btn"
+      :class="{ active: isNight3D }"
+      :disabled="isSavingBuilding"
+      :aria-label="isNight3D ? '切换到现代写实日间' : '切换到蓝调夜景'"
+      :aria-pressed="isNight3D"
+      @click="toggle3DTheme"
+    >
+      <!-- 蓝调夜景中显示太阳图标（点击切回日间） -->
+      <svg
+        v-if="isNight3D"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </svg>
+      <!-- 日间模式中显示新月图标（点击进入蓝调夜景） -->
+      <svg
+        v-else
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+      </svg>
+    </button>
+
+    <!-- 2D / 3D 切换：进入 3D 后按钮文字变为 2D -->
     <button
       type="button"
       class="mode-btn"
@@ -117,6 +191,11 @@
             </span>
           </div>
 
+          <div class="info-row">
+            <span class="info-label">立面风格</span>
+            <span class="info-val">{{ selectedBuildingStyleLabel }}</span>
+          </div>
+
           <div class="floor-edit-section">
             <div class="floor-edit-label">设定建筑总层数</div>
             <div class="floor-stepper">
@@ -175,9 +254,21 @@ import {
   TILE_3D_MINZOOM,
   TILE_3D_MAXZOOM,
   BUILDING_MIN_ZOOM,
+  BUILDING_HEIGHT_PROP,
+  BUILDING_FLOORS_PROP,
+  DEFAULT_BUILDING_HEIGHT,
   DYNAMIC_BUILDING_SOURCE_ID,
   DYNAMIC_BUILDING_LAYER_NAME,
-  DYNAMIC_BUILDING_LAYER_ID
+  DYNAMIC_BUILDING_LAYER_ID,
+  DYNAMIC_BUILDING_PICKABLE_LAYER_IDS,
+  BUILDING_SHADOW_LAYER_ID,
+  BUILDING_HIGHLIGHT_LAYER_ID,
+  BUILDING_THEMES,
+  registerBuildingFacadeImages,
+  apply3dSceneTheme,
+  describeBuildingStyleByFloors,
+  ROAD_FLOW_LAYER_ID,
+  createRoadFlowShaderLayer
 } from '@/utils/map3d'
 
 // 天地图开发者令牌（与国家天地图服务共用）
@@ -208,12 +299,66 @@ const locateError = ref('')
 // 当前底图是否为影像（true = img/cia，false = vec/cva）
 const isSatellite = ref(false)
 
+// 3D 场景视觉主题：day（现代写实日间）| night（蓝调夜景）
+const sceneTheme = ref(BUILDING_THEMES.DAY)
+const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
+// 3D 主要道路 Shader 流光默认开启，支持右侧悬浮按钮一键启停
+const isRoadFlowEnabled = ref(true)
+
 // 3D 建筑点选与层数编辑状态
 const selectedBuilding = ref(null)
 const selectedBuildingId = ref(null)
 const isSavingBuilding = ref(false)
 // 建筑编辑默认关闭，点击编辑图标后才开放建筑拾取
 const isEditingBuilding = ref(false)
+// 当前选中建筑按层数档位映射的渲染风格名称（编辑层数时实时联动）
+const selectedBuildingStyleLabel = computed(() =>
+  selectedBuilding.value ? describeBuildingStyleByFloors(selectedBuilding.value.floors) : ''
+)
+
+// 同步建筑高亮包覆层过滤器（未选中时置空，零额外渲染开销）
+const syncSelectedHighlightFilter = (featureId) => {
+  if (!glMap || !glMap.getLayer(BUILDING_HIGHLIGHT_LAYER_ID)) return
+  try {
+    if (featureId === null || featureId === undefined) {
+      glMap.setFilter(BUILDING_HIGHLIGHT_LAYER_ID, ['==', ['id'], -1])
+    } else {
+      const numericId = Number(featureId)
+      glMap.setFilter(
+        BUILDING_HIGHLIGHT_LAYER_ID,
+        ['==', ['id'], Number.isNaN(numericId) ? featureId : numericId]
+      )
+    }
+  } catch (err) {}
+}
+
+// 切换 3D 日间 / 蓝调夜景双模式
+const toggle3DTheme = () => {
+  if (!is3D.value || isSavingBuilding.value) return
+  const nextTheme = isNight3D.value ? BUILDING_THEMES.DAY : BUILDING_THEMES.NIGHT
+  sceneTheme.value = nextTheme
+  if (glMap) {
+    apply3dSceneTheme(glMap, nextTheme, {
+      buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+      floorsProp: BUILDING_FLOORS_PROP,
+      heightProp: BUILDING_HEIGHT_PROP
+    })
+  }
+  if (roadFlowLayer) {
+    roadFlowLayer.setTheme(nextTheme)
+  }
+  showLocateError(nextTheme === BUILDING_THEMES.NIGHT ? '已切换至蓝调夜景' : '已切换至写实日间')
+}
+
+// 启停 3D 主要道路 WebGL Shader 流光
+const toggleRoadFlow = () => {
+  if (!is3D.value || isSavingBuilding.value) return
+  isRoadFlowEnabled.value = !isRoadFlowEnabled.value
+  if (roadFlowLayer) {
+    roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
+  }
+  showLocateError(isRoadFlowEnabled.value ? '已开启道路流光' : '已关闭道路流光')
+}
 
 // 建筑点击拾取处理
 const handleBuildingClick = (e) => {
@@ -225,8 +370,17 @@ const handleBuildingClick = (e) => {
 
   const gid = String(rawId)
   const props = feature.properties || {}
-  const currentHeight = parseFloat(props.height) || 10
-  const currentFloors = parseInt(props.floors, 10) || Math.max(1, Math.round(currentHeight / 3))
+  const featState =
+    glMap && feature.id != null
+      ? glMap.getFeatureState({
+          source: DYNAMIC_BUILDING_SOURCE_ID,
+          sourceLayer: DYNAMIC_BUILDING_LAYER_NAME,
+          id: feature.id
+        })
+      : null
+  const currentHeight = parseFloat(featState?.height ?? props.height) || DEFAULT_BUILDING_HEIGHT
+  const currentFloors =
+    parseInt(featState?.floors ?? props.floors, 10) || Math.max(1, Math.round(currentHeight / 3))
 
   // 取消上一个建筑的选中高亮
   if (selectedBuildingId.value !== null && glMap) {
@@ -243,10 +397,10 @@ const handleBuildingClick = (e) => {
     gid,
     height: currentHeight,
     floors: currentFloors,
-    height_src: props.height_src || 'baked'
+    height_src: featState?.floors != null ? 'edited' : (props.height_src || 'baked')
   }
 
-  // 设置当前建筑高亮为选中色
+  // 设置当前建筑高亮为选中色（轮廓 + 立体包覆高亮层）
   if (glMap) {
     try {
       glMap.setFeatureState(
@@ -254,6 +408,7 @@ const handleBuildingClick = (e) => {
         { selected: true }
       )
     } catch (err) {}
+    syncSelectedHighlightFilter(selectedBuildingId.value)
   }
 }
 
@@ -299,6 +454,7 @@ const closeBuildingEdit = () => {
       )
     } catch (err) {}
   }
+  syncSelectedHighlightFilter(null)
   selectedBuildingId.value = null
   selectedBuilding.value = null
 }
@@ -320,9 +476,17 @@ const saveBuildingFloors = async () => {
       body: JSON.stringify({ gid, floors, height }),
       signal: controller.signal
     })
-    const data = await res.json()
+    const rawText = await res.text()
+    let data = null
+    if (rawText && rawText.trim()) {
+      try {
+        data = JSON.parse(rawText)
+      } catch {
+        data = null
+      }
+    }
     if (!res.ok || !data || data.code !== 200) {
-      showLocateError((data && data.msg) || '保存失败')
+      showLocateError((data && data.msg) || `保存失败 (HTTP ${res.status})`)
       return
     }
 
@@ -333,12 +497,12 @@ const saveBuildingFloors = async () => {
     }
 
     building.height_src = 'edited'
-    // 立即通过 feature-state 拔高，实现即时响应。
+    // 立即通过 feature-state 同步拔高与层数档位，实现立面和屋顶风格实时切换。
     if (glMap) {
       try {
         glMap.setFeatureState(
           { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: buildingId },
-          { height, selected: true }
+          { height, floors, selected: true }
         )
       } catch (err) {}
     }
@@ -357,6 +521,8 @@ const saveBuildingFloors = async () => {
 let map = null
 // MapLibre GL 实例：首次进 3D 时创建，之后常驻复用（避免反复重建 WebGL 上下文）
 let glMap = null
+// 3D 主要道路 Shader 流光自定义图层实例
+let roadFlowLayer = null
 let locateMarker = null
 // 3D 定位点（MapLibre Marker）：与 2D 共用 .locate-dot 结构，动画样式完全复用
 let locateMarker3d = null
@@ -563,7 +729,7 @@ const enter3D = async () => {
   if (!glMap) {
     const maplibregl = await loadMaplibre()
     maplibreglLib = maplibregl
-    const { style, hiddenIconLayers } = build3dStyle()
+    const { style, hiddenIconLayers, majorRoadLayers } = build3dStyle({ theme: BUILDING_THEMES.DAY })
     console.log('[3D] 瓦片源:', describeTile3dSource())
     if (hiddenIconLayers.length) {
       console.log('[3D] 已隐藏纯图标图层（本地无 sprite）:', hiddenIconLayers.join(', '))
@@ -589,6 +755,68 @@ const enter3D = async () => {
       touchPitch: true
     })
 
+    // 挂载主要道路 Shader 流光层：插入 3D 建筑阴影之前，保证高楼自然遮挡后方光带
+    const mountRoadFlowLayer = () => {
+      if (!glMap) return
+      if (!roadFlowLayer) {
+        roadFlowLayer = createRoadFlowShaderLayer({
+          map: glMap,
+          expresswayLayerIds: majorRoadLayers.expresswayLayerIds,
+          arterialLayerIds: majorRoadLayers.arterialLayerIds,
+          initialTheme: sceneTheme.value,
+          initialEnabled: isRoadFlowEnabled.value,
+          initialActive: is3D.value
+        })
+      }
+      if (!glMap.getLayer(ROAD_FLOW_LAYER_ID)) {
+        const beforeId = glMap.getLayer(BUILDING_SHADOW_LAYER_ID)
+          ? BUILDING_SHADOW_LAYER_ID
+          : (glMap.getLayer(DYNAMIC_BUILDING_LAYER_ID) ? DYNAMIC_BUILDING_LAYER_ID : undefined)
+        glMap.addLayer(roadFlowLayer, beforeId)
+      }
+    }
+
+    // 同步注入 22 套程序化建筑立面纹理（白模 + 5 档层数风格 × 日夜），确保首帧无缺图警告与闪烁
+    registerBuildingFacadeImages(glMap)
+    glMap.on('styleimagemissing', () => {
+      registerBuildingFacadeImages(glMap)
+    })
+    glMap.on('load', () => {
+      apply3dSceneTheme(glMap, sceneTheme.value, {
+        buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+        floorsProp: BUILDING_FLOORS_PROP,
+        heightProp: BUILDING_HEIGHT_PROP
+      })
+      mountRoadFlowLayer()
+      if (roadFlowLayer) {
+        roadFlowLayer.setTheme(sceneTheme.value)
+        roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
+        roadFlowLayer.setActive(is3D.value)
+      }
+    })
+
+    // WebGL 上下文异常兜底与恢复后重注立面图集与道路流光着色器
+    const glCanvas = glMap.getCanvas()
+    if (glCanvas) {
+      glCanvas.addEventListener('webglcontextlost', (evt) => {
+        evt.preventDefault()
+      })
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        if (!glMap) return
+        registerBuildingFacadeImages(glMap)
+        apply3dSceneTheme(glMap, sceneTheme.value, {
+          buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+          floorsProp: BUILDING_FLOORS_PROP,
+          heightProp: BUILDING_HEIGHT_PROP
+        })
+        mountRoadFlowLayer()
+        if (roadFlowLayer) {
+          const restoredGl = glMap.painter && glMap.painter.context && glMap.painter.context.gl
+          roadFlowLayer.handleContextRestored(restoredGl)
+        }
+      })
+    }
+
     // 建筑体块（6V1RLN）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
     if (zoom < BUILDING_MIN_ZOOM) {
       showLocateError('放大到 15 级查看 3D 建筑')
@@ -597,19 +825,25 @@ const enter3D = async () => {
     zoomLevel.value = glMap.getZoom()
     glMap.on('zoom', handleZoomChange)
 
-    // 注册 3D 建筑图层点击拾取与鼠标指针手势
-    glMap.on('click', DYNAMIC_BUILDING_LAYER_ID, handleBuildingClick)
-    glMap.on('mouseenter', DYNAMIC_BUILDING_LAYER_ID, () => {
+    // 注册 3D 建筑主体 + 屋顶盖板统一点击拾取与手势反馈
+    const handleBuildingEnter = () => {
       if (isEditingBuilding.value && glMap) glMap.getCanvas().style.cursor = 'pointer'
-    })
-    glMap.on('mouseleave', DYNAMIC_BUILDING_LAYER_ID, () => {
+    }
+    const handleBuildingLeave = () => {
       if (glMap) glMap.getCanvas().style.cursor = ''
+    }
+    DYNAMIC_BUILDING_PICKABLE_LAYER_IDS.forEach((layerId) => {
+      glMap.on('click', layerId, handleBuildingClick)
+      glMap.on('mouseenter', layerId, handleBuildingEnter)
+      glMap.on('mouseleave', layerId, handleBuildingLeave)
     })
 
     // 点击非建筑空白处关闭编辑卡片并取消高亮
     glMap.on('click', (e) => {
       if (!isEditingBuilding.value || !glMap) return
-      const features = glMap.queryRenderedFeatures(e.point, { layers: [DYNAMIC_BUILDING_LAYER_ID] })
+      const activeLayers = DYNAMIC_BUILDING_PICKABLE_LAYER_IDS.filter((id) => glMap.getLayer(id))
+      if (!activeLayers.length) return
+      const features = glMap.queryRenderedFeatures(e.point, { layers: activeLayers })
       if (!features || !features.length) {
         closeBuildingEdit()
       }
@@ -621,22 +855,23 @@ const enter3D = async () => {
       if (tileSourceWarned) return
       const msg = (e && e.error && e.error.message) || ''
       const src = describeTile3dSource()
+      const failedUrl = e && e.sourceId === DYNAMIC_BUILDING_SOURCE_ID ? src.dynamicBuildingUrl : src.url
 
       if (msg.includes('404') || msg.includes('Failed to fetch')) {
         tileSourceWarned = true
-        console.warn('[3D] 瓦片请求失败（404/网络）。当前源:', src.url)
+        console.warn('[3D] 瓦片请求失败（404/网络）。当前源:', failedUrl)
         return
       }
 
-      // 返回内容不是 MVT：典型场景是 nginx 未配 /tiles_mb/ 反代，
-      // 请求落到 SPA 兜底后拿到 index.html（4~5KB），MapLibre 解析失败但不报 UI 错误
+      // 返回内容不是 MVT：典型场景是代理未就绪或返回了 HTML 兜底页，
+      // MapLibre 解析失败但不报 UI 错误
       if (/Unimplemented type|not valid|Failed to parse|Could not parse/i.test(msg)) {
         tileSourceWarned = true
         console.error(
-          '[3D] 瓦片源返回的不是 MVT 数据，地图会只剩背景色。\n' +
-          '  当前源: ' + src.url + '\n' +
+          '[3D] 瓦片源返回的不是 MVT 数据。\n' +
+          '  当前源: ' + failedUrl + '\n' +
           '  自查: curl -I "<瓦片URL>"，Content-Type 应为 application/x-protobuf；\n' +
-          '        若返回 text/html（约 4~5KB），说明后端没就绪（静态目录不存在或 Martin/nginx 未配）。\n' +
+          '        若返回 text/html（约 4~5KB），说明后端没就绪或请求被认证页拦截。\n' +
           '  原始错误: ' + msg
         )
       }
@@ -645,6 +880,10 @@ const enter3D = async () => {
     glMap.resize()
     glMap.jumpTo({ center: [center.lng, center.lat], zoom })
     zoomLevel.value = zoom
+    if (roadFlowLayer) {
+      roadFlowLayer.setActive(true)
+      roadFlowLayer.refreshRoads()
+    }
   }
 
   // 从 2D 带过来的定位点：3D 侧补一个同款闪烁红点，避免切换后标记凭空消失
@@ -657,6 +896,7 @@ const enter3D = async () => {
 const exit3D = () => {
   closeBuildingEdit()
   isEditingBuilding.value = false
+  if (roadFlowLayer) roadFlowLayer.setActive(false)
   if (glMap) glMap.getCanvas().style.cursor = ''
   const center = glMap ? glMap.getCenter() : null
   const zoom = glMap ? glMap.getZoom() : null
@@ -689,6 +929,10 @@ const toggle3D = async () => {
     await enter3D()
   } catch (err) {
     console.error('[3D] 初始化失败:', err)
+    if (roadFlowLayer) {
+      roadFlowLayer.dispose()
+      roadFlowLayer = null
+    }
     if (glMap) {
       glMap.remove()
       glMap = null
@@ -735,6 +979,10 @@ onBeforeUnmount(() => {
   if (errorTimer) {
     clearTimeout(errorTimer)
     errorTimer = null
+  }
+  if (roadFlowLayer) {
+    roadFlowLayer.dispose()
+    roadFlowLayer = null
   }
   if (glMap) {
     glMap.remove()
@@ -849,7 +1097,7 @@ onBeforeUnmount(() => {
 /* 建筑编辑按钮：位于 2D / 3D 切换按钮上方，启用时以蓝色描边提示 */
 .edit-btn {
   bottom: calc(120px + env(safe-area-inset-bottom, 0px));
-  transition: color 0.2s, box-shadow 0.2s, transform 0.1s;
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.1s;
 }
 
 .edit-btn.active {
@@ -858,6 +1106,33 @@ onBeforeUnmount(() => {
 }
 
 .edit-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 3D 日间 / 蓝调夜景切换按钮：位于建筑编辑按钮正上方，44×44px 触控热区 */
+.theme-btn {
+  bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+.theme-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 3D 主要道路流光开关按钮：位于日夜切换按钮正上方，44×44px 触控热区 */
+.road-flow-btn {
+  bottom: calc(224px + env(safe-area-inset-bottom, 0px));
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+.road-flow-btn.active {
+  color: #d97706;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #f59e0b;
+}
+
+.road-flow-btn[disabled] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -883,6 +1158,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.1s;
 }
 
 .locate-btn:active {
@@ -899,7 +1175,7 @@ onBeforeUnmount(() => {
   50% { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 10px rgba(59, 130, 246, 0); }
 }
 
-/* 定位提示（按钮上方） */
+/* 定位与轻提示（按钮上方；3D 模式下上移避让日夜切换按钮） */
 .locate-tip {
   position: absolute;
   right: 16px;
@@ -913,6 +1189,10 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.is-3d-mode .locate-tip {
+  bottom: calc(276px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 点击定位后的坐标显示（单行、底部悬浮，不拦截地图手势） */
@@ -1215,5 +1495,119 @@ onBeforeUnmount(() => {
 .drawer-slide-leave-to {
   transform: translateY(24px);
   opacity: 0;
+}
+
+/* ========================================================================== *
+ * 蓝调夜景 3D 模式自适应暗色悬浮控件与编辑抽屉
+ * ========================================================================== */
+.is-night-3d,
+.is-night-3d .gl-map {
+  background-color: #0b1526;
+}
+
+.is-night-3d .zoom-badge,
+.is-night-3d .mode-btn,
+.is-night-3d .layer-btn,
+.is-night-3d .locate-btn {
+  background: rgba(15, 23, 42, 0.88);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55);
+}
+
+.is-night-3d .theme-btn.active {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.is-night-3d .road-flow-btn.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.78);
+}
+
+.is-night-3d .edit-btn.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.7);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.85);
+}
+
+.is-night-3d .locate-tip {
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.is-night-3d .building-card {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.65);
+  color: #f1f5f9;
+}
+
+.is-night-3d .card-header {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+.is-night-3d .card-title,
+.is-night-3d .info-val {
+  color: #f8fafc;
+}
+
+.is-night-3d .info-label,
+.is-night-3d .floor-edit-label,
+.is-night-3d .floor-unit,
+.is-night-3d .height-calc-tip {
+  color: #94a3b8;
+}
+
+.is-night-3d .close-card-btn {
+  background: rgba(51, 65, 85, 0.7);
+  color: #cbd5e1;
+}
+
+.is-night-3d .close-card-btn:active {
+  background: rgba(71, 85, 105, 0.9);
+  color: #ffffff;
+}
+
+.is-night-3d .badge-baked {
+  background: rgba(51, 65, 85, 0.75);
+  color: #cbd5e1;
+}
+
+.is-night-3d .badge-edited {
+  background: rgba(14, 116, 144, 0.35);
+  color: #7dd3fc;
+}
+
+.is-night-3d .floor-edit-section {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.is-night-3d .step-btn,
+.is-night-3d .floor-input {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #f8fafc;
+}
+
+.is-night-3d .step-btn:active:not([disabled]) {
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.is-night-3d .height-val {
+  color: #38bdf8;
+}
+
+.is-night-3d .save-btn {
+  background: #0284c7;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
+}
+
+.is-night-3d .save-btn:active:not([disabled]) {
+  background: #0369a1;
 }
 </style>

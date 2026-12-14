@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
 import { createLeafletBoundaryShaderLayer } from '@/utils/leafletBoundaryShaderLayer.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 路网数据加载：路网列表拉取与补全、级别过滤、当前路网元数据/边界流解析与高亮框渲染。
@@ -70,7 +71,7 @@ export function useRoadNetworkData({
       if (!metaResp.ok) {
         throw new Error(`获取服务端路网元数据失败 HTTP ${metaResp.status}`)
       }
-      const res = await metaResp.json()
+      const res = await safeParseJson(metaResp)
       if (res.code !== 200 || !res.data) {
         throw new Error(`元数据响应异常: ${res.message || res.msg || '未知错误'}`)
       }
@@ -113,7 +114,7 @@ export function useRoadNetworkData({
       let boundaryGeo = currentNetworkBoundary ? currentNetworkBoundary.geojson : meta.boundaryGeoJSON
       if (!boundaryGeo && selectedNetworkId.value === networkId) {
         try {
-          const xzqBResp = await fetch(`${xzqApiBase}/boundary?networkId=${encodeURIComponent(networkId)}`).then(r => r.json())
+          const xzqBResp = await fetch(`${xzqApiBase}/boundary?networkId=${encodeURIComponent(networkId)}`).then(r => safeParseJson(r))
           if (xzqBResp.code === 200 && xzqBResp.data && xzqBResp.data.geojson) {
             const rawGj = xzqBResp.data.geojson
             boundaryGeo = typeof rawGj === 'string' ? JSON.parse(rawGj) : rawGj
@@ -137,7 +138,7 @@ export function useRoadNetworkData({
       return xzqListCache.get(level)
     }
     try {
-      const res = await fetch(`${xzqApiBase}/list?level=${level}`).then(r => r.json())
+      const res = await fetch(`${xzqApiBase}/list?level=${level}`).then(r => safeParseJson(r))
       if (res.code === 200 && res.data && Array.isArray(res.data.list)) {
         xzqListCache.set(level, res.data.list)
         return res.data.list
@@ -204,7 +205,7 @@ export function useRoadNetworkData({
     try {
       let listData = []
       try {
-        const pgrbRes = await fetch(`${pgrbApiBase}/list?level=all`).then(r => r.json())
+        const pgrbRes = await fetch(`${pgrbApiBase}/list?level=all`).then(r => safeParseJson(r))
         if (pgrbRes.code === 200 && Array.isArray(pgrbRes.data) && pgrbRes.data.length > 0) {
           listData = pgrbRes.data.map(p => {
             let lvl = p.level
@@ -244,7 +245,7 @@ export function useRoadNetworkData({
       // 始终补充检测 PostgreSQL 中已构建但可能尚未落盘 .pgrb 的 3D 路网，避免路网丢失
       try {
         const response = await fetch(`${routeDataManageApiBase}/networks?mode=3d`)
-        const res = await response.json()
+        const res = await safeParseJson(response)
         if (res.code === 200 && Array.isArray(res.data)) {
           const pgrbIds = new Set(listData.map(item => item.id))
           const uncompiled3d = res.data.filter(net => {

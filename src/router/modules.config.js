@@ -19,6 +19,8 @@ const AdminLayout = () => import('../layouts/AdminLayout.vue')
  * 路由构成：首页 + 26 个演示页 + /mobile + /hhgl×2 + /server-admin×2 = 32
  */
 
+const CARD_UNIFIED_BG = 'linear-gradient(145deg, rgba(11, 33, 31, 0.92) 0%, rgba(8, 25, 31, 0.95) 58%, rgba(7, 21, 29, 0.98) 100%)'
+
 // 业务分组定义（顺序即未来侧边栏 / 首页 Tab 的展示顺序）
 export const MODULE_GROUPS = [
   { key: 'home',          label: '首页', icon: 'home' },
@@ -28,8 +30,30 @@ export const MODULE_GROUPS = [
   { key: 'tools',         label: 'GIS 工具箱', icon: 'photo' },
   // Blog 侧栏呈现为外链区块（nginx 多页入口），内部 /blog/glsl 路由保留但不再上菜单
   { key: 'blog',          label: '外部知识库', icon: 'logo', externalLinks: [
-    { title: '数据结构白板', url: 'https://excalidraw.fungis.site' },
-    { title: 'GLSL 笔记', url: 'https://blog.fungis.site' }
+    {
+      title: '数据结构白板',
+      url: 'https://excalidraw.fungis.site',
+      icon: 'logo',
+      card: {
+        tags: ['Excalidraw', '算法图解', '空间索引', '白板'],
+        bg: CARD_UNIFIED_BG,
+        bgIcon: '/images/brands/excalidraw.svg',
+        bgIconStyle: { width: '82px', height: '82px' },
+        badge: '外链'
+      }
+    },
+    {
+      title: 'GLSL 笔记',
+      url: 'https://blog.fungis.site',
+      icon: 'logo',
+      card: {
+        tags: ['GLSL', '着色器', 'WebGL', '笔记'],
+        bg: CARD_UNIFIED_BG,
+        bgIcon: '/images/brands/webgl.svg',
+        bgIconStyle: { width: '116px', height: '54px' },
+        badge: '外链'
+      }
+    }
   ] },
   { key: 'mobile',        label: '移动端地图', hidden: true },
   { key: 'hhgl',          label: '河湖管理系统', hidden: true },
@@ -53,35 +77,35 @@ const portalRoutes = [
     name: 'RoutingWorkspace',
     component: () => import('../views/routing-algo/RoutingWorkspace.vue'),
     meta: { group: 'routing-algo', title: '路网与水系路径规划', icon: 'route', menuOrder: 1,
-      card: { tags: ['A*', 'pgRouting', '水系溯源', '三引擎对照'], bg: 'linear-gradient(135deg, #00392e 0%, #2a9d6e 100%)', featured: true, badge: '✦ 推荐' } }
+      card: { tags: ['A*', 'pgRouting', '水系溯源', '三引擎对照'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/pgrouting.png', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: '✦ 推荐' } }
   },
   {
     path: '/algo/spatial-index',
     name: 'SpatialIndexWorkspace',
     component: () => import('../views/routing-algo/SpatialIndexWorkspace.vue'),
     meta: { group: 'routing-algo', title: '空间索引 KNN 步进对比', icon: 'wrench', menuOrder: 2,
-      card: { tags: ['QIX 四叉树', 'SBN KD 树', 'GiST R 树', '同页对比'], bg: 'linear-gradient(135deg, #0b3d2e 0%, #14655a 100%)', featured: true, badge: 'NEW' } }
+      card: { tags: ['QIX 四叉树', 'SBN KD 树', 'GiST R 树', '同页对比'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/postgis.svg', bgIconStyle: { width: '88px', height: '88px' }, featured: true, badge: 'NEW' } }
   },
   {
     path: '/lab3d/terrain',
     name: 'TerrainSandbox',
     component: () => import('../views/lab-3d/TerrainSandboxPage.vue'),
     meta: { group: 'lab-3d', title: '现切三维地形沙盘', icon: 'three', menuOrder: 1,
-      card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: "url('/images/three_tdt.webp') center/cover no-repeat", featured: true, badge: '✦ 推荐' } }
+      card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/threejs.svg', bgIconStyle: { width: '82px', height: '82px' }, featured: true, badge: '✦ 推荐' } }
   },
   {
     path: '/lab3d/simulation',
     name: 'SimulationStage',
     component: () => import('../views/lab-3d/SimulationStagePage.vue'),
     meta: { group: 'lab-3d', title: 'WebGL 物理场模拟', icon: 'three', menuOrder: 3,
-      card: { tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'], bg: "url('/images/shader_partical.webp') center/cover no-repeat" } }
+      card: { tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/webgl.svg', bgIconStyle: { width: '116px', height: '54px' } } }
   },
   {
     path: '/lab3d/cesium-river',
     name: 'CesiumRiverWorkspace',
     component: () => import('../views/lab-3d/CesiumRiverWorkspace.vue'),
     meta: { group: 'lab-3d', title: 'Cesium 水系数据源对比', icon: 'cesium', menuOrder: 6, preloadCesium: true,
-      card: { tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'], bg: "url('/images/wmts_river.webp') center/cover no-repeat" } }
+      card: { tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/cesium.svg', bgIconStyle: { width: '86px', height: '86px' } } }
   },
   {
     // 百度坐标系 2 合 1：坐标偏差对比 / BD09MC 切片网格 共用一份 BMap 实例
@@ -89,7 +113,7 @@ const portalRoutes = [
     name: 'BaiduCrsPage',
     component: () => import('../views/tools/BaiduCrsPage.vue'),
     meta: { group: 'tools', title: '百度坐标系转换与切片', icon: 'river', menuOrder: 2,
-      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'], bg: "url('/images/baidu_screenshot.webp') center/cover no-repeat", featured: true, badge: 'NEW' } }
+      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/baidu-map.svg', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: 'NEW' } }
   },
 
   // ---------- 以下为按引擎分组的旧页面：已收口的一律保留旧路径做 redirect ----------
@@ -104,14 +128,14 @@ const portalRoutes = [
         name: 'CesiumLocation',
         component: () => import('../views/Cesium/CesiumMap.vue'),
         meta: { group: 'map-workspace', title: 'Cesium 三维定位', icon: 'location', menuOrder: 4, preloadCesium: true,
-          card: { tags: ['GPS信息', 'H5定位', '相机参数', '照片预览'], bg: "url('/images/locate.webp') center/cover no-repeat" } }
+          card: { tags: ['GPS信息', 'H5定位', '相机参数', '照片预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/cesium.svg', bgIconStyle: { width: '86px', height: '86px' } } }
       },
       {
         path: 'shader',
         name: 'CesiumShader',
         component: () => import('../views/Cesium/ShaderMap.vue'),
         meta: { group: 'lab-3d', title: 'Cesium 着色器特效', icon: 'cesium', menuOrder: 2, preloadCesium: true,
-          card: { tags: ['扩散圆环', '流动线条', '轨迹球体', '渐变几何'], bg: "url('/images/cesium_shader.webp') center/cover no-repeat" } }
+          card: { tags: ['扩散圆环', '流动线条', '轨迹球体', '渐变几何'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/cesium.svg', bgIconStyle: { width: '86px', height: '86px' } } }
       },
       // 已收口到 /lab3d/cesium-river（Tab 壳），旧路径保留重定向，书签不失效
       {
@@ -141,7 +165,8 @@ const portalRoutes = [
         path: 'location',
         name: 'TianDiTuLocation',
         component: () => import('../views/TianDiTu/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: '天地图二维定位', icon: 'location', menuOrder: 1 }
+        meta: { group: 'map-workspace', title: '天地图二维定位', icon: 'location', menuOrder: 1,
+          card: { tags: ['天地图', '坐标定位', 'SHP/JSON', '地图测量'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/tianditu.svg', bgIconStyle: { width: '88px', height: '88px' } } }
       },
       // 已收口到 /lab3d/cesium-river（Tab 壳）
       {
@@ -154,7 +179,7 @@ const portalRoutes = [
         name: 'DownloadWMTS',
         component: () => import('../views/TianDiTu/DownloadWMTS.vue'),
         meta: { group: 'tools', title: '在线瓦片框选下载', icon: 'photo', menuOrder: 1,
-          card: { tags: ['框选下载', 'GeoTIFF/PNG', '多线程', '进度监控'], bg: "url('/images/tile_download.webp') center/cover no-repeat" } }
+          card: { tags: ['框选下载', 'GeoTIFF/PNG', '多线程', '进度监控'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/tianditu.svg', bgIconStyle: { width: '88px', height: '88px' } } }
       },
       // 已收口到 /lab3d/terrain（地形三页合一，原 Tab 壳已去掉）
       {
@@ -180,7 +205,8 @@ const portalRoutes = [
         path: 'location',
         name: 'BaiduLocation',
         component: () => import('../views/Baidu/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: '百度二维定位', icon: 'location', menuOrder: 3 }
+        meta: { group: 'map-workspace', title: '百度二维定位', icon: 'location', menuOrder: 3,
+          card: { tags: ['百度地图', 'BD09 定位', 'SHP/JSON', '照片预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/baidu-map.svg', bgIconStyle: { width: '86px', height: '86px' } } }
       },
       // 已收口到 /tools/baidu-crs（单页 + 模式胶囊）
       {
@@ -279,7 +305,8 @@ const portalRoutes = [
         path: 'location',
         name: 'LeafletLocation',
         component: () => import('../views/Leaflet/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: 'Leaflet 二维定位', icon: 'leaflet', menuOrder: 2 }
+        meta: { group: 'map-workspace', title: 'Leaflet 二维定位', icon: 'leaflet', menuOrder: 2,
+          card: { tags: ['Leaflet', '图层控制', 'SHP/JSON', '坐标定位'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/leaflet-leaf.svg', bgIconStyle: { width: '80px', height: '86px' } } }
       },
       // 已收口到 /algo/routing（Tab 壳）
       {
@@ -295,7 +322,7 @@ const portalRoutes = [
     component: () => import('../views/MapLibre_GL.vue'),
     alias: ['/maplibre', '/maplibregl'],
     meta: { group: 'map-workspace', title: '矢量切片与路网旗舰版', icon: 'route', menuOrder: 5,
-      card: { tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'], bg: 'linear-gradient(135deg, #004d40 0%, #5ece90 100%)', featured: true, badge: '✦ 旗舰' } }
+      card: { tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/maplibre-icon.svg', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: '✦ 旗舰' } }
   },
   {
     // OSM 底图工作台：四川省 OSM 切片（Planetiler/OpenMapTiles）+ 旗舰版全部业务功能
@@ -303,14 +330,14 @@ const portalRoutes = [
     name: 'MapLibreOSM',
     component: () => import('../views/MapLibreOSM.vue'),
     meta: { group: 'map-workspace', title: 'OSM+Maplibre-gl.js', icon: 'route', menuOrder: 6,
-      card: { tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'], bg: 'linear-gradient(135deg, #0f2027 0%, #2563eb 55%, #38bdf8 100%)', badge: 'NEW' } }
+      card: { tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/osm.svg', bgIconStyle: { width: '88px', height: '88px' }, badge: 'NEW' } }
   },
   {
     path: '/mobile-entry',
     name: 'MobileEntry',
     component: () => import('../views/Mobile/MobileEntry.vue'),
     meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 7, featureFlag: 'showMobileEntry',
-      card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: 'linear-gradient(135deg, #0d3b66 0%, #1d6f8a 100%)', badge: 'MOBILE' } }
+      card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/maplibre-icon.svg', bgIconStyle: { width: '86px', height: '86px' }, badge: 'MOBILE' } }
   },
   {
     path: '/blog',
@@ -323,7 +350,7 @@ const portalRoutes = [
         name: 'BlogGlsl',
         component: () => import('../views/Blog.vue'),
         meta: { group: 'blog', title: 'GLSL 笔记', icon: 'logo',
-          card: { tags: ['GLSL', '着色器', '笔记'], bg: 'linear-gradient(135deg, #2b2d42 0%, #4a4e69 100%)' } }
+          card: { tags: ['GLSL', '着色器', '笔记'], bg: CARD_UNIFIED_BG } }
       }
     ]
   },

@@ -70,7 +70,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { setToken, getToken } from '@/utils/request.js'
 import IconLogo from '../components/icons/IconLogo.vue'
 import IconChevronLeft from '../components/icons/IconChevronLeft.vue'
 import IconHome from '../components/icons/IconHome.vue'
@@ -113,8 +112,7 @@ const expandedGroups = ref({})
 watch(() => route.meta.group, (g) => { if (g) expandedGroups.value[g] = true }, { immediate: true })
 
 // ---------- 侧边栏收起：56px Icon Rail ----------
-const isHomePage = (path) => path === '/' || path === '/gispros'
-const isRail = ref(!isHomePage(route.path))   // 非首页自动收起为图标轨道
+const isRail = ref(true)                      // 默认保持收起为图标轨道（包含根路径首页）
 const isPeek = ref(false)                     // 图标轨道悬停时滑出完整菜单预览（覆盖在内容之上，不改变地图尺寸）
 let peekTimer = null
 
@@ -156,11 +154,11 @@ const notifySidebarTransition = () => {
   }, 320)
 }
 
-// 监听路由变化：仅首页保持完整菜单，其余页面收起为图标轨道
+// 监听路由变化：切换页面（含回到根路径首页）时均保持收起为图标轨道
 watch(
   () => route.path,
-  (newPath) => {
-    isRail.value = !isHomePage(newPath)
+  () => {
+    isRail.value = true
     isPeek.value = false
     notifySidebarTransition()
   }
@@ -170,38 +168,6 @@ const toggleSidebar = () => {
   isRail.value = !isRail.value
   isPeek.value = false
   notifySidebarTransition()
-}
-
-// ---------- 游客 Token：仅主站门户外壳挂载（移动端/河湖/运维后台不触发） ----------
-const initGuestToken = async () => {
-  try {
-    // 仅在当前未登录/无有效 Token 时才去自动拉取 default 游客 Token，避免覆盖 serverAdmin 等真实登录态
-    if (!getToken()) {
-      const loginUrl = import.meta.env.DEV
-        ? '/get_geo_pg/fungis_user/login'
-        : `${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/fungis_user/login`
-      const response = await fetch(loginUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'default', password: 'default' })
-      })
-      if (response.ok) {
-        const data = await response.json()
-        if (data.data && data.data.token) {
-          setToken(data.data.token)
-          console.log('自动获取 fungis_user 默认 Token 成功')
-        }
-      } else {
-        console.warn(`自动获取默认 Token 失败: 后端服务未就绪或未启动 (HTTP ${response.status})`)
-      }
-    } else {
-      console.log('检测到已有有效 Token，跳过默认 Token 自动获取')
-    }
-  } catch (error) {
-    console.warn('自动获取默认 Token 跳过:', error?.message || error)
-  } finally {
-    isReady.value = true
-  }
 }
 
 // ---------- 主内容尺寸变化 → 通知所有地图/3D 画布自适应 ----------
@@ -214,12 +180,11 @@ onMounted(async () => {
   // 异步同步服务端静态配置中的功能开关（若本地已有配置则即时命中）
   getMobileEntryVisible().catch(() => {})
 
-  // 必须等待首次路由解析完成：否则 meta 为空，直访 /mobile、/hhgl 时仍会误触发游客 Token 请求
+  // 等待首次路由解析完成后立即渲染视图（公开演示页不再发送已失效的写死默认账号登录请求）
   if (!router.currentRoute.value.matched.length) {
     await router.isReady()
   }
-  if (route.meta.skipAutoLogin) isReady.value = true
-  else await initGuestToken()
+  isReady.value = true
 
   if (typeof ResizeObserver !== 'undefined' && mainContentRef.value) {
     resizeObserver = new ResizeObserver(() => {

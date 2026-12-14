@@ -1,4 +1,4 @@
-import { getToken } from './request.js'
+import { getToken, safeParseJson } from './request.js'
 
 let cachedToken = null
 
@@ -15,8 +15,8 @@ export const getTiandituToken = async () => {
       }
     })
     if (res.ok) {
-      const data = await res.json()
-      if (data.code === 200 && data.data?.token) {
+      const data = await safeParseJson(res)
+      if (data && data.code === 200 && data.data?.token) {
         cachedToken = data.data.token
         window.TMAP_AUTHKEY = cachedToken
         if (window.T?.setAuthKey) {
@@ -63,7 +63,7 @@ export const switchTiandituToken = async (newToken) => {
     })
   })
 
-  const resData = await res.json()
+  const resData = (await safeParseJson(res, { throwOnHttpError: false })) || {}
   if (res.status === 403 || resData.code === 403) {
     throw new Error(resData.msg || '权限拒绝：修改天地图 Token 需要后台管理员(serverAdmin)权限')
   }

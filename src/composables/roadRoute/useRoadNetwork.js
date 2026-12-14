@@ -1,6 +1,7 @@
 import { ref, reactive } from 'vue'
 import L from 'leaflet'
 import { routeApiBase } from './api.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 路网数据集域（第三阶段拆分：RoadRouteCalc 第二刀）。
@@ -45,7 +46,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     networksLoading.value = true
     try {
       const response = await fetch(`${routeApiBase}/networks`)
-      const res = await response.json()
+      const res = await safeParseJson(response)
       if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
         networksList.value = res.data
         editableNetworks.value = res.data.map(net => ({
@@ -87,7 +88,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     try {
       const response = await fetch(url)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const res = await response.json()
+      const res = await safeParseJson(response)
       if (res.code === 200 && res.data) {
         roadNetworkLayer = L.geoJSON(res.data, {
           renderer: L.canvas({ padding: 0.5 }),
@@ -139,7 +140,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     try {
       const url = `${routeApiBase}/update-name?networkId=${net.id}&name=${encodeURIComponent(newName)}`
       const response = await fetch(url, { method: 'POST' })
-      const res = await response.json()
+      const res = await safeParseJson(response)
       if (res.code === 200) {
         alert(`✅ ${res.msg || '名称更新成功！'}`)
         fetchRoadNetworks()
@@ -158,7 +159,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
 
     try {
       const response = await fetch(`${routeApiBase}/delete?networkId=${net.id}`, { method: 'POST' })
-      const res = await response.json()
+      const res = await safeParseJson(response)
       if (res.code === 200) {
         alert(`✅ ${res.msg || '删除成功！'}`)
         fetchRoadNetworks()

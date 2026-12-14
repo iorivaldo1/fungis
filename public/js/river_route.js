@@ -174,7 +174,25 @@ export class RiverRouteTool {
         const _headers = _token ? { 'Authorization': `Bearer ${_token}` } : {};
 
         fetch(`${this.apiUrl}?lng=${lng}&lat=${lat}`, { headers: _headers })
-            .then(res => res.json())
+            .then(async res => {
+                const rawText = await res.text();
+                let parsed = null;
+                if (rawText && rawText.trim()) {
+                    try {
+                        parsed = JSON.parse(rawText);
+                    } catch {
+                        parsed = null;
+                    }
+                }
+                if (!res.ok) {
+                    const detail = (parsed && (parsed.msg || parsed.message)) || rawText.trim() || res.statusText || '请求失败';
+                    throw new Error(`HTTP ${res.status}: ${detail}`);
+                }
+                if (!parsed) {
+                    throw new Error('接口未返回有效的 JSON 数据');
+                }
+                return parsed;
+            })
             .then(result => {
                 if (result.code === 200 && result.data) {
                     self.clearRouteOverlays();

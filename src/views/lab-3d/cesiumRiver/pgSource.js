@@ -4,7 +4,8 @@
  * 差异全部收在这里：叠加 hydro:ya_river_label 注记瓦片、相机停稳后按可视范围
  * 调 /get_geo_pg/geo/ya_rivers_bbox 增量拉取河流要素（已加载的河道不再重复请求）。
  */
-import { api } from '@/utils/request.js'
+import { api, getToken } from '@/utils/request.js'
+import { resolveApiBaseUrl } from '../terrain/utilsTianditu.js'
 import {
   setRiverWidth,
   calculateCartesianLength,
@@ -35,14 +36,16 @@ export function setup({ Cesium, viewer }) {
   let currentFetchId = 0
   let disposed = false
   let initialTimer = null
+  let useWfsFallback = false
 
+  const apiBaseUrl = resolveApiBaseUrl()
   const west = Cesium.Math.toRadians(101.9642680901);
   const south = Cesium.Math.toRadians(28.862478591599995);
   const east = Cesium.Math.toRadians(103.4113808093);
   const north = Cesium.Math.toRadians(30.922261509850014);
 
   const wmtsLabelProvider = new Cesium.WebMapTileServiceImageryProvider({
-    url: `${import.meta.env.VITE_API_BASE_URL}/geoserver/gwc/service/wmts`,
+    url: `${apiBaseUrl}/geoserver/gwc/service/wmts`,
     layer: "hydro:ya_river_label",
     style: "",
     format: "image/png",
@@ -56,6 +59,30 @@ export function setup({ Cesium, viewer }) {
 
   const labelLayer = viewer.imageryLayers.addImageryProvider(wmtsLabelProvider);
 
+  const fetchRiversViaWfs = async (minLng, minLat, maxLng, maxLat) => {
+    const params = new URLSearchParams({
+      service: 'WFS',
+      version: '1.0.0',
+      request: 'GetFeature',
+      typeName: 'hydro:ya_river',
+      outputFormat: 'application/json',
+      maxFeatures: '150',
+      bbox: `${minLng},${minLat},${maxLng},${maxLat},EPSG:4326`
+    });
+    const response = await fetch(`${apiBaseUrl}/geoserver/hydro/ows?${params.toString()}`);
+    if (!response.ok) {
+      throw new Error(`WFS 河流请求失败: HTTP ${response.status}`);
+    }
+    const geojson = await response.json();
+    const features = Array.isArray(geojson?.features) ? geojson.features : [];
+    return features.map((feature, index) => ({
+      id: feature?.properties?.rivId ?? feature?.id ?? `wfs_${index}`,
+      name: feature?.properties?.name || 'Unknown',
+      level: Number(feature?.properties?.level) || 2,
+      geometry: feature?.geometry || null
+    }));
+  };
+
   const fetchRiversInView = async () => {
     if (!viewer || disposed) return;
     const rectangle = viewer.camera.computeViewRectangle();
@@ -65,18 +92,38 @@ export function setup({ Cesium, viewer }) {
     const minLat = Cesium.Math.toDegrees(rectangle.south);
     const maxLng = Cesium.Math.toDegrees(rectangle.east);
     const maxLat = Cesium.Math.toDegrees(rectangle.north);
+    if (![minLng, minLat, maxLng, maxLat].every(Number.isFinite)) return;
 
     const fetchId = ++currentFetchId;
 
     try {
-      const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
-      const result = await api.get(
-        `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?minLng=${minLng}&minLat=${minLat}&maxLng=${maxLng}&maxLat=${maxLat}`,
-        { allowUnauthorized: true }
-      )
-      if (fetchId !== currentFetchId || disposed || !result || result.unauthorized) return;
+      let rivers = null;
 
-      const rivers = result.data || []
+      if (!useWfsFallback && getToken()) {
+        const params = new URLSearchParams({
+          minLng: String(minLng),
+          minLat: String(minLat),
+          maxLng: String(maxLng),
+          maxLat: String(maxLat)
+        });
+        const result = await api.get(
+          `${apiBaseUrl}/get_geo_pg/geo/ya_rivers_bbox?${params.toString()}`,
+          { allowUnauthorized: true }
+        );
+        if (fetchId !== currentFetchId || disposed) return;
+        if (result && result.code === 200 && Array.isArray(result.data)) {
+          rivers = result.data;
+        } else if (result?.unauthorized) {
+          useWfsFallback = true;
+        }
+      } else {
+        useWfsFallback = true;
+      }
+
+      if (!rivers) {
+        rivers = await fetchRiversViaWfs(minLng, minLat, maxLng, maxLat);
+        if (fetchId !== currentFetchId || disposed) return;
+      }
 
       rivers.forEach(riv => {
         if (!riv.geometry) return;

@@ -230,18 +230,44 @@ export const c_dom_img_cia_lv = async (bbox, lv, progressState) => {
     return canvas2
 }
 
+/**
+ * 解析后端 / GeoServer 接口基地址：
+ * - 同源或开发环境下（存在 Vite /geoserver、/get_geo_pg 代理）统一走相对路径，
+ *   避免浏览器直连跨域的 VITE_API_BASE_URL 因缺少 CORS 响应头触发 TypeError: Failed to fetch；
+ * - 避免 VITE_API_BASE_URL 未定义时拼出 "undefined/geoserver/..."。
+ */
+export const resolveApiBaseUrl = () => {
+    const raw = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+    if (!raw) return ''
+    if (typeof window === 'undefined') return raw
+    try {
+        const targetOrigin = new URL(raw, window.location.origin).origin
+        if (targetOrigin === window.location.origin || import.meta.env.DEV) {
+            return ''
+        }
+    } catch {
+        return ''
+    }
+    return raw
+}
+
 export const setDEMUrl = async (layerName, bbox) => {
     const resolution = 0.00027777778
     const minX = bbox.getSouthWest().lng
     const minY = bbox.getSouthWest().lat
     const maxX = bbox.getNorthEast().lng
     const maxY = bbox.getNorthEast().lat
+    const apiBase = resolveApiBaseUrl()
 
-    let wcsURL = `${import.meta.env.VITE_API_BASE_URL}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
+    let wcsURL = `${apiBase}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${minX},${maxX})&subset=Lat(${minY},${maxY})`
 
     try {
         const demData = await fetch(wcsURL)
         if (!demData.ok) throw new Error(`GeoServer WCS 请求失败: HTTP ${demData.status}`)
+        const contentType = (demData.headers.get('content-type') || '').toLowerCase()
+        if (contentType.includes('xml') || contentType.includes('html')) {
+            throw new Error(`GeoServer WCS 返回非 GeoTIFF 响应: ${contentType}`)
+        }
         const arrayBuffer = await demData.arrayBuffer()
         const tiff = await GeoTIFF.fromArrayBuffer(arrayBuffer)
         const image = await tiff.getImage()
@@ -253,7 +279,7 @@ export const setDEMUrl = async (layerName, bbox) => {
         if (maxX > dem_maxX) dem_maxX += resolution
         if (maxY > dem_maxY) dem_maxY += resolution
 
-        wcsURL = `${import.meta.env.VITE_API_BASE_URL}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${dem_minX},${dem_maxX})&subset=Lat(${dem_minY},${dem_maxY})`
+        wcsURL = `${apiBase}/geoserver/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=${layerName}&format=image/tiff&subset=Long(${dem_minX},${dem_maxX})&subset=Lat(${dem_minY},${dem_maxY})`
         return [wcsURL, [dem_minX, dem_minY, dem_maxX, dem_maxY]]
     } catch (e) {
         console.error("Failed to fetch DEM for bounds calculation", e)

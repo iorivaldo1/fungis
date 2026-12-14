@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 行政区划裁剪建网（异步构建管线）。
@@ -45,7 +46,7 @@ export function useNetworkBuild({
       try {
         const resp = await fetch(`${routeDataManageApiBase}/networks?mode=3d`)
         if (resp.ok) {
-          const data = await resp.json()
+          const data = await safeParseJson(resp)
           if (data.code === 200 && Array.isArray(data.data)) {
             const found = data.data.some(n => n.id === targetNetId)
             if (found) return true
@@ -221,7 +222,7 @@ export function useNetworkBuild({
           try {
             const pResp = await fetch(`${xzqApiBase}/build-progress?taskId=${encodeURIComponent(asyncTaskId)}`)
             if (pResp.ok) {
-              const pRes = await pResp.json()
+              const pRes = await safeParseJson(pResp)
               if (pRes.code === 200 && pRes.data) {
                 const data = pRes.data
                 xzqBuildPercent.value = data.percent || xzqBuildPercent.value
@@ -261,7 +262,7 @@ export function useNetworkBuild({
         let res = null
 
         if (contentType.includes('application/json')) {
-          res = await response.json()
+          res = await safeParseJson(response, { throwOnHttpError: false })
         } else {
           const rawText = await response.text()
           if (response.status === 504 || rawText.includes('504') || rawText.includes('Gateway Time-out')) {

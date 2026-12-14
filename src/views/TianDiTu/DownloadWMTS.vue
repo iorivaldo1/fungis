@@ -118,7 +118,7 @@ const downloadProgress = ref(0)
 const totalTiles = ref(0)
 
 const loadedTiles = ref(0)
-const showPageInfo = ref(true)
+const showPageInfo = ref(false)
 
 // 临时存储选中的瓦片信息
 let pendingTiles = null

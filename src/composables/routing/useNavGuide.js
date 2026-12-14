@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import L from 'leaflet'
 import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 智能路径导航与分步指引。
@@ -126,7 +127,7 @@ export function useNavGuide({
         })
         clearTimeout(timeoutId)
         if (resp.ok) {
-          const json = await resp.json()
+          const json = await safeParseJson(resp)
           if (json.code === 200 && json.data) {
             roadData = json.data
             routeInfo.roadDataCache = roadData

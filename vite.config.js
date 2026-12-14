@@ -270,8 +270,9 @@ export default defineConfig(({ mode }) => {
   let allowFontProxyFallback = false
 
   if (isCloudSandbox) {
-    // 云端沙盒：屏蔽 8080 自环与非法值，统一回退到 VITE_API_BASE_URL（如 https://www.fungis.site）
-    const fallbackOrigin = normalizeHttpProxyTarget(env.VITE_API_BASE_URL, blockedLocalPorts)
+    // 云端沙盒：屏蔽 8080 自环与非法值，统一回退到 VITE_API_BASE_URL（默认 https://www.fungis.site）
+    const fallbackOrigin =
+      normalizeHttpProxyTarget(env.VITE_API_BASE_URL, blockedLocalPorts) || 'https://www.fungis.site'
     apiProxyTarget = normalizeHttpProxyTarget(env.VITE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin
     geoserverProxyTarget = normalizeHttpProxyTarget(env.VITE_GEOSERVER_TARGET, blockedLocalPorts) || fallbackOrigin
     tileProxyTarget = normalizeHttpProxyTarget(env.VITE_TILE_PROXY_TARGET, blockedLocalPorts) || fallbackOrigin

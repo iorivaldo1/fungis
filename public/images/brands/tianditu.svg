@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="tdtGold" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB74D" />
+      <stop offset="55%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+  </defs>
+  <!-- 天地图经典橙金经纬球体网格标识 -->
+  <g stroke="url(#tdtGold)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M40 22 C22 34 15 56 20 77 C25 97 46 112 72 110 C95 108 112 90 112 66 C112 58 110 51 106 44" />
+    <path d="M58 16 C40 34 33 62 42 96 C46 105 51 111 58 113" />
+    <path d="M62 16 C75 34 80 62 74 96 C72 104 68 110 64 113" />
+    <path d="M84 22 C96 36 102 60 96 86 C93 96 87 104 79 109" />
+    <path d="M18 52 C42 44 74 44 104 54" />
+    <path d="M16 74 C44 68 78 68 111 76" />
+    <path d="M28 94 C52 90 78 90 100 94" />
+    <path d="M76 24 C86 21 96 22 104 28" />
+  </g>
+</svg>

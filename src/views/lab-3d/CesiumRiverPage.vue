@@ -87,7 +87,7 @@ const props = defineProps({
 const emit = defineEmits(['update:sourceKey'])
 
 const cesiumContainer = ref(null);
-const showPageInfo = ref(true);
+const showPageInfo = ref(false);
 let viewer = null;
 let clickHandler = null;
 // 当前数据源的清理句柄与代次：快速连点切换时用代次丢弃过期 setup 的结果

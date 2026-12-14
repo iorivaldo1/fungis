@@ -344,7 +344,7 @@ import {
 const isControlCollapsed = ref(false)
 
 const activeEffects = ref([])
-const showPageInfo = ref(true)
+const showPageInfo = ref(false)
 
 const riverLoading = ref(false)
 const riverParams = reactive({ ...DEFAULT_REALISTIC_RIVER_PARAMS })

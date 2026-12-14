@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import L from 'leaflet'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * A* 寻径动画演进引擎。
@@ -728,7 +729,7 @@ export function useRouteAnimation({
         })
       })
 
-      const json = await resp.json()
+      const json = await safeParseJson(resp)
       if (json && json.code === 200 && json.data) {
         isAnalyzing.value = false
         startAnimation(json.data)

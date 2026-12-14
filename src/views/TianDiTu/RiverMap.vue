@@ -35,7 +35,7 @@ import { loadTiandituScript } from '@/utils/tiandituToken.js'
 const router = useRouter()
 
 const opacity = ref(100)
-const showPageInfo = ref(true)
+const showPageInfo = ref(false)
 let map = null
 let wmtsLayer = null
 

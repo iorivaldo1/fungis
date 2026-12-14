@@ -1,5 +1,6 @@
 import L from 'leaflet'
 import { createLeafletBoundaryShaderLayer } from '@/utils/leafletBoundaryShaderLayer.js'
+import { safeParseJson } from '@/utils/request.js'
 
 /**
  * 路网管理：管理弹窗/建网弹窗/SHP 上传弹窗的开关，路网改名·重编译·删除，
@@ -224,7 +225,7 @@ export function useNetworkManage({
       const uploadRes = await fetch(`${routeDataManageApiBase}/upload-shp-folder`, {
         method: 'POST',
         body: formData
-      }).then(r => r.json())
+      }).then(r => safeParseJson(r))
 
       if (uploadRes.code !== 200) {
         throw new Error(uploadRes.msg || '上传并在 PostGIS 构建拓扑失败')
@@ -240,7 +241,7 @@ export function useNetworkManage({
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: compileParams
-      }).then(r => r.json())
+      }).then(r => safeParseJson(r))
 
       if (compileRes.code !== 200) {
         throw new Error(compileRes.msg || '编译 V4 PGRB 失败')
@@ -279,7 +280,7 @@ export function useNetworkManage({
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData
-      }).then(r => r.json())
+      }).then(r => safeParseJson(r))
       if (res.code === 200) {
         alert(`✅ ${res.msg || '名称更新成功！'}`)
         fetchRoadNetworks(net.id)
@@ -304,7 +305,7 @@ export function useNetworkManage({
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData
-      }).then(r => r.json())
+      }).then(r => safeParseJson(r))
       if (res.code === 200) {
         alert(`✅ 重新编译落盘成功！最新文件体积: ${res.data ? res.data.fileSizeFmt : '就绪'}`)
         fetchRoadNetworks(net.id)
@@ -329,7 +330,7 @@ export function useNetworkManage({
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formData
-      }).then(r => r.json())
+      }).then(r => safeParseJson(r))
       if (res.code === 200) {
         alert(`✅ ${res.msg || '删除成功！'}`)
         fetchRoadNetworks()
@@ -343,7 +344,7 @@ export function useNetworkManage({
 
   async function initXzqLevels() {
     try {
-      const res = await fetch(`${xzqApiBase}/levels`).then(r => r.json())
+      const res = await fetch(`${xzqApiBase}/levels`).then(r => safeParseJson(r))
       if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
         xzqLevels.value = res.data
         currentLevel.value = res.data[0].key
@@ -373,7 +374,7 @@ export function useNetworkManage({
     try {
       const kw = encodeURIComponent(xzqSearchKeyword.value || '')
       const url = `${xzqApiBase}/list?level=${level}&page=${xzqPage.value}&pageSize=${xzqPageSize.value}&keyword=${kw}`
-      const res = await fetch(url).then(r => r.json())
+      const res = await fetch(url).then(r => safeParseJson(r))
 
       if (res.code === 200 && res.data) {
         xzqFields.value = res.data.fields || []
@@ -419,7 +420,7 @@ export function useNetworkManage({
     }
 
     try {
-      const res = await fetch(`${xzqApiBase}/detail?level=${currentLevel.value}&featureId=${item.id}`).then(r => r.json())
+      const res = await fetch(`${xzqApiBase}/detail?level=${currentLevel.value}&featureId=${item.id}`).then(r => safeParseJson(r))
       if (res.code === 200 && res.data && map) {
         const detail = res.data
         const geoData = detail.geojson ? (typeof detail.geojson === 'string' ? JSON.parse(detail.geojson) : detail.geojson) : null

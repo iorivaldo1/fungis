@@ -107,6 +107,42 @@ const resolve401Redirect = (pathname = '') => {
   return null
 }
 
+/**
+ * 安全解析 JSON 响应：
+ * 避免反代或网关返回纯文本错误页（如 HTTP 503 "Service Unavailable"）时，
+ * 直接调用 response.json() 抛出 `SyntaxError: Unexpected token ... is not valid JSON`。
+ */
+export const safeParseJson = async (response, { throwOnHttpError = true } = {}) => {
+  const text = await response.text()
+  const trimmed = text ? text.trim() : ''
+  let parsed = null
+  if (trimmed) {
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch {
+      const snippet = trimmed.length > 120 ? `${trimmed.slice(0, 120)}...` : trimmed
+      const err = new Error(
+        `HTTP ${response.status}: ${snippet || response.statusText || 'Invalid JSON response'}`
+      )
+      err.status = response.status
+      err.rawText = trimmed
+      throw err
+    }
+  }
+  if (throwOnHttpError && !response.ok) {
+    const detail =
+      (parsed && (parsed.msg || parsed.message || parsed.error)) ||
+      trimmed ||
+      response.statusText ||
+      'Request failed'
+    const err = new Error(`HTTP ${response.status}: ${detail}`)
+    err.status = response.status
+    err.data = parsed
+    throw err
+  }
+  return parsed
+}
+
 export const request = async (url, options = {}) => {
   const { allowUnauthorized = false, redirectOn401 = true, ...fetchOptions } = options
 
@@ -136,13 +172,15 @@ export const request = async (url, options = {}) => {
 
     // 针对 401 认证失败拦截处理
     if (response.status === 401) {
-      removeToken()
+      if (token) {
+        removeToken()
+      }
       const currentPath = typeof window !== 'undefined' ? window.location.pathname : ''
       const redirectTarget = redirectOn401 ? resolve401Redirect(currentPath) : null
       if (redirectTarget) {
         console.warn(`登录态已失效，即将跳转至 ${redirectTarget}`)
         window.location.href = redirectTarget
-      } else {
+      } else if (!allowUnauthorized) {
         console.warn(`接口鉴权未通过 (401): ${url}`)
       }
       if (allowUnauthorized) {
@@ -158,8 +196,8 @@ export const request = async (url, options = {}) => {
       throw new Error(`HTTP ${response.status}: ${response.statusText || 'Request failed'}${errorText ? ' - ' + errorText : ''}`)
     }
 
-    // 假设后端接口统一返回 JSON
-    const data = await response.json()
+    // 假设后端接口统一返回 JSON（同时兼容非 JSON 异常文本）
+    const data = await safeParseJson(response)
     return data
   } catch (error) {
     if (error?.status !== 401) {

@@ -31,8 +31,9 @@ import { onMounted, onUnmounted, onActivated, onDeactivated, ref } from 'vue';
 import { RiverRouteTool } from '../../../public/js/river_route.js';
 import { loadTiandituScript } from '@/utils/tiandituToken.js';
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js';
+import { resolveApiBaseUrl } from '@/views/lab-3d/terrain/utilsTianditu.js';
 
-const showPageInfo = ref(true);
+const showPageInfo = ref(false);
 const mapSlot = ref(null);
 let map = null;
 // 会话级共享天地图实例：空间索引三页与本页共用一份，切路由不重建
@@ -42,7 +43,7 @@ let wmtsLayer = null;
 let isWmtsVisible = true;
 let riverRouteTool = null;
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
+const apiBaseUrl = resolveApiBaseUrl();
 const baseUrl = apiBaseUrl + '/geoserver/gwc/service/wmts?';
 const imageURL = baseUrl +
   'Request=GetTile' +
@@ -105,6 +106,7 @@ onMounted(async () => {
       });
 
       if (!bbox) throw new Error('未在 Capabilities 中找到图层 ya_river 的范围');
+      if (!map) return;
       const f_bounds = new window.T.LngLatBounds(
         new window.T.LngLat(bbox.minx, bbox.miny),
         new window.T.LngLat(bbox.maxx, bbox.maxy)
@@ -112,6 +114,7 @@ onMounted(async () => {
       addLayer(f_bounds);
     })
     .catch(err => {
+      if (!map) return;
       console.error('GetCapabilities 解析失败，使用四川兜底范围:', err);
       const fallbackBounds = new window.T.LngLatBounds(
         new window.T.LngLat(97.35, 26.05),

@@ -8,6 +8,39 @@
  * 不要用 TileJSON 端点（source.url）作为矢量源，
  * 也不要让建筑编辑层误用静态底图 Source，否则编辑后的高度和层数无法即时生效。
  */
+import {
+  BUILDING_THEMES,
+  BUILDING_SHADOW_LAYER_ID,
+  BUILDING_OUTLINE_LAYER_ID,
+  BUILDING_ROOF_LAYER_ID,
+  BUILDING_HIGHLIGHT_LAYER_ID,
+  registerBuildingFacadeImages,
+  apply3dSceneTheme,
+  getSceneThemeConfig,
+  buildDynamicHeightExpr,
+  buildFacadePatternExpr,
+  buildRoofColorExpr,
+  describeBuildingStyleByFloors,
+} from './buildingFacades'
+import {
+  ROAD_FLOW_LAYER_ID,
+  extractMajorRoadLayerGroups,
+  createRoadFlowShaderLayer,
+} from './roadFlowShaderLayer'
+
+export {
+  BUILDING_THEMES,
+  BUILDING_SHADOW_LAYER_ID,
+  BUILDING_OUTLINE_LAYER_ID,
+  BUILDING_ROOF_LAYER_ID,
+  BUILDING_HIGHLIGHT_LAYER_ID,
+  registerBuildingFacadeImages,
+  apply3dSceneTheme,
+  describeBuildingStyleByFloors,
+  ROAD_FLOW_LAYER_ID,
+  extractMajorRoadLayerGroups,
+  createRoadFlowShaderLayer,
+}
 
 // env 缺失时的兜底：指向本地 nginx 的 toomap 静态目录
 // 注意不是 /tiles_base（那是 SMGI 天地图数据，图层名与 toomap 样式不匹配）
@@ -150,7 +183,13 @@ export const BUILDING_LAYER = '6V1RLN'
 export const DYNAMIC_BUILDING_SOURCE_ID = 'toomapBuildings'
 export const DYNAMIC_BUILDING_LAYER_NAME = 'toomap_buildings'
 export const DYNAMIC_BUILDING_LAYER_ID = 'mobile-3d-buildings'
+export const DYNAMIC_BUILDING_PICKABLE_LAYER_IDS = [
+  DYNAMIC_BUILDING_LAYER_ID,
+  BUILDING_ROOF_LAYER_ID,
+  BUILDING_HIGHLIGHT_LAYER_ID,
+]
 export const BUILDING_HEIGHT_PROP = 'height'
+export const BUILDING_FLOORS_PROP = 'floors'
 export const DEFAULT_BUILDING_HEIGHT = 10
 
 // 动态建筑切片地址模板（支持环境变量重写）
@@ -158,7 +197,93 @@ const DEFAULT_DYNAMIC_BUILDING_TEMPLATE = '/get_geo_pg/building/tiles/{z}/{x}/{y
 export const DYNAMIC_BUILDING_TEMPLATE = normalizeTemplate(import.meta.env.VITE_DYNAMIC_BUILDING_TILES, DEFAULT_DYNAMIC_BUILDING_TEMPLATE)
 export const DYNAMIC_BUILDING_URL = /^https?:\/\//i.test(DYNAMIC_BUILDING_TEMPLATE)
   ? DYNAMIC_BUILDING_TEMPLATE
-  : location.origin + DYNAMIC_BUILDING_TEMPLATE
+  : (typeof location !== 'undefined' ? location.origin : '') + DYNAMIC_BUILDING_TEMPLATE
+
+// 自定义协议前缀：让动态建筑 MVT 请求在主线程发起 fetch（携带同源 / CHIPS 分区 Cookie），
+// 避免 MapLibre blob: Web Worker 在云端 iframe 沙盒中丢失登录态 Cookie，被外层代理 302 到 HTML 页触发 PBF "Unimplemented type: 4"。
+export const DYNAMIC_BUILDING_PROTOCOL = 'building-mvt'
+
+let buildingProtocolRegistered = false
+
+function isNonProtobufResponse(contentType, buffer) {
+  const ct = (contentType || '').toLowerCase()
+  if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) {
+    return true
+  }
+  if (buffer && buffer.byteLength > 0) {
+    const firstByte = new Uint8Array(buffer, 0, 1)[0]
+    // 0x3c ('<') 对应 <!DOCTYPE html> / <html>，直接交给 PBF 解析会报 Unimplemented type: 4
+    if (firstByte === 0x3c) {
+      const head = new TextDecoder('utf-8', { fatal: false })
+        .decode(buffer.slice(0, Math.min(32, buffer.byteLength)))
+        .trimStart()
+        .toLowerCase()
+      if (head.startsWith('<!doctype') || head.startsWith('<html') || head.startsWith('<head') || head.startsWith('<script')) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+export function ensureDynamicBuildingProtocol(maplibregl = (typeof window !== 'undefined' ? window.maplibregl : null)) {
+  if (buildingProtocolRegistered || !maplibregl || typeof maplibregl.addProtocol !== 'function') {
+    return
+  }
+  buildingProtocolRegistered = true
+  const prefix = `${DYNAMIC_BUILDING_PROTOCOL}://`
+
+  maplibregl.addProtocol(DYNAMIC_BUILDING_PROTOCOL, async (params, abortController) => {
+    const rawUrl = params && typeof params.url === 'string' ? params.url : ''
+    const targetUrl = rawUrl.startsWith(prefix) ? rawUrl.slice(prefix.length) : rawUrl
+    if (!targetUrl) {
+      return { data: new ArrayBuffer(0) }
+    }
+
+    const res = await fetch(targetUrl, {
+      method: 'GET',
+      credentials: 'same-origin',
+      signal: abortController ? abortController.signal : undefined,
+    })
+
+    if (res.status === 204 || res.status === 404) {
+      return { data: new ArrayBuffer(0) }
+    }
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText} (${targetUrl})`)
+    }
+
+    const buffer = await res.arrayBuffer()
+    if (!buffer || buffer.byteLength === 0) {
+      return { data: new ArrayBuffer(0) }
+    }
+
+    const contentType = res.headers.get('content-type') || ''
+    if (isNonProtobufResponse(contentType, buffer)) {
+      console.warn('[3D] 动态建筑切片返回非 MVT 响应，已安全跳过:', {
+        url: targetUrl,
+        contentType,
+        bytes: buffer.byteLength,
+      })
+      return { data: new ArrayBuffer(0) }
+    }
+
+    return {
+      data: buffer,
+      cacheControl: res.headers.get('cache-control') || undefined,
+      expires: res.headers.get('expires') || undefined,
+    }
+  })
+}
+
+function wrapBuildingTileUrl(url) {
+  if (!url || typeof url !== 'string') return url
+  if (url.startsWith(`${DYNAMIC_BUILDING_PROTOCOL}://`)) return url
+  if (/^https?:\/\//i.test(url)) {
+    return `${DYNAMIC_BUILDING_PROTOCOL}://${url}`
+  }
+  return url
+}
 
 // 6V1RLN 在数据里只存在于 z15，z14 及以下只有绿地/水体，故拉伸体也从 15 起
 export const BUILDING_MIN_ZOOM = 15
@@ -223,6 +348,7 @@ let maplibrePromise = null
  */
 export function loadMaplibre() {
   if (window.maplibregl && window.vectorLayerStyle) {
+    ensureDynamicBuildingProtocol(window.maplibregl)
     return Promise.resolve(window.maplibregl)
   }
   if (maplibrePromise) return maplibrePromise
@@ -239,6 +365,7 @@ export function loadMaplibre() {
     }
     if (!window.vectorLayerStyle) throw new Error('矢量样式脚本未能正确加载')
 
+    ensureDynamicBuildingProtocol(window.maplibregl)
     return window.maplibregl
   })().catch((err) => {
     maplibrePromise = null
@@ -312,7 +439,12 @@ export function build3dStyle(options = {}) {
   }
 
   // 挂载独立的动态建筑矢量源（PostGIS ST_AsMVT 实时接口）
-  const buildingTileUrl = options.buildingTileUrl || DYNAMIC_BUILDING_URL
+  ensureDynamicBuildingProtocol()
+  const rawBuildingTileUrl = options.buildingTileUrl || DYNAMIC_BUILDING_URL
+  const buildingTileUrl =
+    typeof window !== 'undefined' && window.maplibregl && typeof window.maplibregl.addProtocol === 'function'
+      ? wrapBuildingTileUrl(rawBuildingTileUrl)
+      : rawBuildingTileUrl
   style.sources[DYNAMIC_BUILDING_SOURCE_ID] = {
     type: 'vector',
     tiles: [buildingTileUrl],
@@ -328,7 +460,12 @@ export function build3dStyle(options = {}) {
     }
   })
 
-  // 2. 插入动态拉伸体块图层
+  // 2. 配置场景方向光与天空大气，并插入多层写实建筑合成管线
+  const initialTheme = options.theme === BUILDING_THEMES.NIGHT ? BUILDING_THEMES.NIGHT : BUILDING_THEMES.DAY
+  const sceneCfg = getSceneThemeConfig(initialTheme)
+  style.light = sceneCfg.light
+  style.sky = sceneCfg.sky
+
   if (options.extrudeBuildings !== false) {
     let insertAt = style.layers.length
     for (let i = style.layers.length - 1; i >= 0; i--) {
@@ -338,28 +475,114 @@ export function build3dStyle(options = {}) {
       }
     }
 
-    style.layers.splice(insertAt, 0, {
-      id: DYNAMIC_BUILDING_LAYER_ID,
-      type: 'fill-extrusion',
-      source: DYNAMIC_BUILDING_SOURCE_ID,
-      'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
-      minzoom: BUILDING_MIN_ZOOM,
-      maxzoom: 18,
-      paint: {
-        'fill-extrusion-color': BUILDING_COLOR,
-        'fill-extrusion-height': [
-          'coalesce',
-          ['feature-state', 'height'],
-          ['get', BUILDING_HEIGHT_PROP],
-          DEFAULT_BUILDING_HEIGHT
-        ],
-        'fill-extrusion-base': 0,
-        'fill-extrusion-opacity': options.buildingOpacity ?? 0.95,
-        // 侧面带明暗过渡，避免整块平色看起来像贴纸
-        'fill-extrusion-vertical-gradient': true
-      }
-    })
+    const dynamicHeightExpr = buildDynamicHeightExpr(BUILDING_HEIGHT_PROP, DEFAULT_BUILDING_HEIGHT)
+    const roofBaseExpr = ['case', ['>', dynamicHeightExpr, 0.6], ['-', dynamicHeightExpr, 0.5], 0]
+    const roofTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.35], 0]
+    const highlightTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.55], 0.55]
+
+    const buildingLayers = [
+      // 层 1：方向性地面接触阴影，消除建筑“漂浮感”
+      {
+        id: BUILDING_SHADOW_LAYER_ID,
+        type: 'fill',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        paint: {
+          'fill-color': sceneCfg.shadowColor,
+          'fill-opacity': sceneCfg.shadowOpacity,
+          'fill-translate': sceneCfg.shadowTranslate,
+          'fill-translate-anchor': 'map',
+        },
+      },
+      // 层 2：基底轮廓 AO 描边与选中脚线高亮
+      {
+        id: BUILDING_OUTLINE_LAYER_ID,
+        type: 'line',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        paint: {
+          'line-color': [
+            'case',
+            ['boolean', ['feature-state', 'selected'], false],
+            sceneCfg.outlineSelectedColor,
+            sceneCfg.outlineColor,
+          ],
+          'line-width': [
+            'case',
+            ['boolean', ['feature-state', 'selected'], false],
+            2.4,
+            0.9,
+          ],
+        },
+      },
+      // 层 3：程序化建筑立面贴图主体（≤3层默认白模；≥4层按层数档位 + 要素 id 奇偶切换 5 大建筑风格）
+      {
+        id: DYNAMIC_BUILDING_LAYER_ID,
+        type: 'fill-extrusion',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        paint: {
+          'fill-extrusion-pattern': buildFacadePatternExpr(
+            initialTheme,
+            BUILDING_FLOORS_PROP,
+            BUILDING_HEIGHT_PROP
+          ),
+          'fill-extrusion-height': dynamicHeightExpr,
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': options.buildingOpacity ?? 0.96,
+          'fill-extrusion-vertical-gradient': true,
+        },
+      },
+      // 层 4：独立屋顶压顶盖板（按层数档位匹配对应屋顶材质，隔绝立面窗格渗入平屋顶）
+      {
+        id: BUILDING_ROOF_LAYER_ID,
+        type: 'fill-extrusion',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        paint: {
+          'fill-extrusion-color': buildRoofColorExpr(
+            initialTheme,
+            BUILDING_FLOORS_PROP,
+            BUILDING_HEIGHT_PROP
+          ),
+          'fill-extrusion-base': roofBaseExpr,
+          'fill-extrusion-height': roofTopExpr,
+          'fill-extrusion-opacity': 0.98,
+          'fill-extrusion-vertical-gradient': false,
+        },
+      },
+      // 层 5：编辑选中态专属高亮包覆层（未选中时过滤为空，零额外渲染开销）
+      {
+        id: BUILDING_HIGHLIGHT_LAYER_ID,
+        type: 'fill-extrusion',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        filter: ['==', ['id'], -1],
+        paint: {
+          'fill-extrusion-color': sceneCfg.highlightColor,
+          'fill-extrusion-base': 0,
+          'fill-extrusion-height': highlightTopExpr,
+          'fill-extrusion-opacity': sceneCfg.highlightOpacity,
+          'fill-extrusion-vertical-gradient': true,
+        },
+      },
+    ]
+
+    style.layers.splice(insertAt, 0, ...buildingLayers)
   }
 
-  return { style, hiddenIconLayers }
+  // 在任何夜间调色之前，基于原始日间样式识别高速/快速路与城市主干道核心图层集合
+  const majorRoadLayers = extractMajorRoadLayerGroups(style)
+
+  return { style, hiddenIconLayers, majorRoadLayers }
 }

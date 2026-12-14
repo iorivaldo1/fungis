@@ -327,7 +327,13 @@ const useIPLocation = (currentRequestId) => {
   isLocating.value = true
 
   fetch('https://ipapi.co/json/')
-    .then((res) => res.json())
+    .then(async (res) => {
+      const text = await res.text()
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${text.trim() || res.statusText || 'IP定位服务暂不可用'}`)
+      }
+      return JSON.parse(text)
+    })
     .then((data) => {
       // 检查请求是否过期或者已被用户取消（弹起）
       if (currentRequestId !== locateRequestId || !isActive.value) {

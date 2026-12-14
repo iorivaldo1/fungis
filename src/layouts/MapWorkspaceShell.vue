@@ -204,8 +204,12 @@ defineExpose({
   inset: 0;
 }
 
-/* ---------- 右侧竖排精密工具坞 ---------- */
+/* ---------- 右侧竖排精密工具坞（与左侧导航栏深翠绿配色保持一致） ---------- */
 .workspace-dock {
+  --hud-accent: var(--accent-color, #5ECE90);
+  --hud-accent-strong: var(--accent-color, #5ECE90);
+  --hud-accent-soft: rgba(94, 206, 144, 0.2);
+  --hud-accent-border: rgba(94, 206, 144, 0.42);
   position: absolute;
   right: 14px;
   top: 50%;
@@ -216,9 +220,15 @@ defineExpose({
   gap: 3px;
   padding: 5px;
   border-radius: 13px;
-  background: var(--hud-bg);
-  border: 1px solid var(--hud-border);
-  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.52);
+  background: linear-gradient(
+    160deg,
+    rgba(0, 42, 32, 0.94) 0%,
+    rgba(0, 77, 58, 0.92) 35%,
+    rgba(0, 107, 80, 0.92) 65%,
+    rgba(0, 61, 46, 0.94) 100%
+  );
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  box-shadow: 0 12px 32px rgba(0, 30, 20, 0.52);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   user-select: none;
@@ -232,7 +242,8 @@ defineExpose({
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: var(--hud-text-muted);
+  color: rgba(219, 246, 222, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   font-family: inherit;
   cursor: pointer;
   display: flex;
@@ -250,7 +261,8 @@ defineExpose({
   bottom: 10px;
   width: 2.5px;
   border-radius: 0 2px 2px 0;
-  background: var(--hud-accent);
+  background: var(--accent-color, #5ECE90);
+  box-shadow: 0 0 8px rgba(94, 206, 144, 0.55);
   opacity: 0;
   transform: scaleY(0.4);
   transition: opacity 0.16s var(--hud-ease), transform 0.16s var(--hud-ease);
@@ -279,8 +291,9 @@ defineExpose({
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--hud-accent-strong);
-  color: #082f49;
+  background: var(--accent-color, #5ECE90);
+  color: #002a20;
+  text-shadow: none;
   font-family: var(--hud-mono);
   font-variant-numeric: tabular-nums;
   font-size: 9.5px;
@@ -290,18 +303,18 @@ defineExpose({
 }
 
 .workspace-dock :deep(.dock-btn:hover:not(:disabled):not(.active)) {
-  background: rgba(148, 163, 184, 0.12);
-  color: var(--hud-text);
+  background: rgba(94, 206, 144, 0.15);
+  color: var(--text-main, #DBF6DE);
 }
 
 .workspace-dock :deep(.dock-btn.active) {
-  background: var(--hud-accent-soft);
-  border-color: var(--hud-accent-border);
-  color: #e0f2fe;
+  background: rgba(94, 206, 144, 0.2);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: var(--accent-color, #5ECE90);
 }
 
 .workspace-dock :deep(.dock-btn.active .dock-icon) {
-  color: var(--hud-accent);
+  color: var(--accent-color, #5ECE90);
 }
 
 .workspace-dock :deep(.dock-btn.active .dock-label) {
@@ -314,12 +327,12 @@ defineExpose({
 }
 
 .workspace-dock :deep(.dock-btn:focus-visible) {
-  outline: 2px solid var(--hud-accent);
+  outline: 2px solid var(--accent-color, #5ECE90);
   outline-offset: 1px;
 }
 
 .workspace-dock :deep(.dock-btn:disabled) {
-  opacity: 0.3;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
