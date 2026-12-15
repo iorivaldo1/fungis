@@ -14,6 +14,8 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   const networksList = ref([])
   const editableNetworks = ref([])
   const networksLoading = ref(true)
+  const rangeLoading = ref(false)
+  const rangeError = ref('')
   const selectedNetworkId = ref('')
   const chkShowRoads = ref(true)
 
@@ -27,6 +29,39 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   })
 
   let roadNetworkLayer = null
+  let roadCanvasRenderer = null
+  let rangeLoadSeq = 0
+  let rangeAbortController = null
+
+  function getRoadCanvasRenderer() {
+    if (!roadCanvasRenderer) {
+      roadCanvasRenderer = L.canvas({ padding: 0.5 })
+    }
+    return roadCanvasRenderer
+  }
+
+  function abortPendingRange() {
+    if (rangeAbortController) {
+      rangeAbortController.abort()
+      rangeAbortController = null
+    }
+  }
+
+  function redrawRoadLayer() {
+    if (roadCanvasRenderer && roadCanvasRenderer._map && typeof roadCanvasRenderer.redraw === 'function') {
+      roadCanvasRenderer.redraw()
+    }
+  }
+
+  function focusNetworkCenter(networkId) {
+    const map = getMap?.()
+    if (!map || !networkId) return
+    const net = networksList.value.find(n => n.id === networkId)
+    if (net && Number.isFinite(Number(net.centerLat)) && Number.isFinite(Number(net.centerLng))) {
+      const z = Number.isFinite(Number(net.defaultZoom)) ? Math.min(Number(net.defaultZoom), 14) : 13
+      map.setView([Number(net.centerLat), Number(net.centerLng)], z, { animate: false })
+    }
+  }
 
   function toggleRoadNetworkVisibility() {
     const map = getMap?.()
@@ -34,6 +69,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     if (chkShowRoads.value) {
       if (!map.hasLayer(roadNetworkLayer)) {
         map.addLayer(roadNetworkLayer)
+        redrawRoadLayer()
       }
     } else {
       if (map.hasLayer(roadNetworkLayer)) {
@@ -44,6 +80,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
 
   async function fetchRoadNetworks() {
     networksLoading.value = true
+    rangeError.value = ''
     try {
       const response = await fetch(`${routeApiBase}/networks`)
       const res = await safeParseJson(response)
@@ -56,17 +93,23 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
         if (!selectedNetworkId.value || !res.data.some(n => n.id === selectedNetworkId.value)) {
           selectedNetworkId.value = res.data[0].id
         }
+        focusNetworkCenter(selectedNetworkId.value)
         loadRoadNetworkRange(selectedNetworkId.value)
       } else {
         networksList.value = []
         editableNetworks.value = []
-        loadRoadNetworkRange(null)
+        rangeError.value = '暂无可用路网配置'
       }
     } catch (err) {
       console.error('获取路网配置列表异常:', err)
       networksList.value = []
       editableNetworks.value = []
-      loadRoadNetworkRange(null)
+      rangeError.value = `路网配置加载失败: ${err.message || '网络异常'}`
+      const map = getMap?.()
+      if (roadNetworkLayer && map) {
+        map.removeLayer(roadNetworkLayer)
+        roadNetworkLayer = null
+      }
     } finally {
       networksLoading.value = false
     }
@@ -75,43 +118,65 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   function onNetworkChange() {
     // 切路网时清掉上一批起终点与路径（由页面注入，composable 不反向依赖 useRoutePlan）
     onNetworkSwitch?.()
+    focusNetworkCenter(selectedNetworkId.value)
     loadRoadNetworkRange(selectedNetworkId.value)
   }
 
   async function loadRoadNetworkRange(networkId) {
+    abortPendingRange()
+    const loadSeq = ++rangeLoadSeq
+    const controller = new AbortController()
+    rangeAbortController = controller
+    rangeLoading.value = true
+    rangeError.value = ''
+
     const map = getMap?.()
     if (roadNetworkLayer && map) {
       map.removeLayer(roadNetworkLayer)
       roadNetworkLayer = null
     }
-    const url = `${routeApiBase}/range` + (networkId ? `?networkId=${networkId}` : '')
+    const url = `${routeApiBase}/range` + (networkId ? `?networkId=${encodeURIComponent(networkId)}` : '')
     try {
-      const response = await fetch(url)
+      const response = await fetch(url, { signal: controller.signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const res = await safeParseJson(response)
-      if (res.code === 200 && res.data) {
+      if (loadSeq !== rangeLoadSeq) return
+      const activeMap = getMap?.()
+      if (res.code === 200 && res.data && activeMap) {
         roadNetworkLayer = L.geoJSON(res.data, {
-          renderer: L.canvas({ padding: 0.5 }),
+          renderer: getRoadCanvasRenderer(),
           style: {
-            color: '#475569',
-            weight: 1.5,
-            opacity: 0.5,
+            color: '#5ece90',
+            weight: 1.8,
+            opacity: 0.78,
             lineCap: 'round',
             lineJoin: 'round'
           }
         })
-        if (chkShowRoads.value && map) {
-          roadNetworkLayer.addTo(map)
+        if (chkShowRoads.value) {
+          roadNetworkLayer.addTo(activeMap)
         }
         const bounds = roadNetworkLayer.getBounds()
-        if (bounds && bounds.isValid() && map) {
-          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true, duration: 0.8 })
+        if (bounds && bounds.isValid()) {
+          activeMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true, duration: 0.8 })
         }
         const featureCount = (res.data && res.data.features) ? res.data.features.length : 0
         console.log(`[路网切换成功] 当前切换至路网 ID: ${networkId}, 查得渲染要素总数: ${featureCount} 条`)
+      } else if (res.code !== 200) {
+        rangeError.value = res.msg || '路网矢量数据加载失败'
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return
+      if (loadSeq !== rangeLoadSeq) return
+      rangeError.value = `路网图层加载失败: ${err.message || '网络异常'}`
       console.error('加载路网背景 route_range 异常:', err)
+    } finally {
+      if (loadSeq === rangeLoadSeq) {
+        rangeLoading.value = false
+        if (rangeAbortController === controller) {
+          rangeAbortController = null
+        }
+      }
     }
   }
 
@@ -138,7 +203,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     }
 
     try {
-      const url = `${routeApiBase}/update-name?networkId=${net.id}&name=${encodeURIComponent(newName)}`
+      const url = `${routeApiBase}/update-name?networkId=${encodeURIComponent(net.id)}&name=${encodeURIComponent(newName)}`
       const response = await fetch(url, { method: 'POST' })
       const res = await safeParseJson(response)
       if (res.code === 200) {
@@ -158,7 +223,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     }
 
     try {
-      const response = await fetch(`${routeApiBase}/delete?networkId=${net.id}`, { method: 'POST' })
+      const response = await fetch(`${routeApiBase}/delete?networkId=${encodeURIComponent(net.id)}`, { method: 'POST' })
       const res = await safeParseJson(response)
       if (res.code === 200) {
         alert(`✅ ${res.msg || '删除成功！'}`)
@@ -283,6 +348,8 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     networksList,
     editableNetworks,
     networksLoading,
+    rangeLoading,
+    rangeError,
     selectedNetworkId,
     chkShowRoads,
     showManageModal,
@@ -293,6 +360,8 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     onNetworkChange,
     loadRoadNetworkRange,
     toggleRoadNetworkVisibility,
+    redrawRoadLayer,
+    abortPendingRange,
     openManageModal,
     openUploadFromManage,
     saveNetworkName,

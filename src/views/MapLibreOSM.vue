@@ -37,7 +37,7 @@
         <div class="anim-bar-stats">
           <span>步骤: <b id="animStepCur" style="color:#fbbf24;">{{ animUi.stepCur }}</b> / <span id="animStepTotal">{{ animUi.stepTotal }}</span></span>
           <span class="anim-stat-sep">|</span>
-          <span>节点: <span id="animNodeInfo" style="color:#38bdf8; font-family:monospace;">--</span></span>
+          <span>节点: <span id="animNodeInfo" style="color:#5ece90; font-family:'JetBrains Mono', ui-monospace, monospace;">{{ animUi.nodeInfoText }}</span></span>
           <button type="button" id="btnCloseAnimBar" class="anim-close-btn" title="关闭动画" @click="closeAnimBar">&times;</button>
         </div>
       </div>
@@ -60,10 +60,10 @@
           <span id="animSpeedVal" class="anim-speed-badge">{{ animUi.speedMs }}ms</span>
         </div>
         <div class="anim-legend-group">
-          <span class="legend-item"><span class="legend-red-dot"></span> 出堆顶点</span>
-          <span class="legend-item"><span class="legend-blue-dot"></span> 堆顶/已出堆</span>
-          <span class="legend-item"><span class="legend-green-line"></span> 堆顶连线</span>
-          <span class="legend-item"><span class="legend-gold-line"></span> 待拓展边</span>
+          <span class="legend-item"><span class="legend-red-dot"></span> 当前出堆</span>
+          <span class="legend-item"><span class="legend-blue-dot"></span> 已出堆顶点</span>
+          <span class="legend-item"><span class="legend-green-line"></span> 已出堆绿边</span>
+          <span class="legend-item"><span class="legend-gold-line"></span> 待拓展金边</span>
           <span class="legend-item"><span class="legend-cyan-line"></span> 最优路径</span>
         </div>
       </div>
@@ -944,8 +944,8 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background-color: #0b1120;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background-color: #041311;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 #map {
@@ -956,6 +956,6 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #0b1120;
+  background-color: #041311;
 }
 </style>

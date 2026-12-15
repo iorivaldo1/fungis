@@ -75,7 +75,7 @@
               <tr v-for="net in filteredEditableNetworks" :key="net.id">
                 <td class="net-id-cell">
                   <div>{{ net.id }} <span class="pgrb-level-badge">{{ getNetworkLevel(net) }}</span></div>
-                  <div v-if="net.buildTime" style="font-size: 11px; color: #64748b; margin-top: 2px;">🕒 {{
+                  <div v-if="net.buildTime" style="font-size: 11px; color: #64877c; margin-top: 2px;">🕒 {{
                     net.buildTime }}
                   </div>
                 </td>
@@ -85,9 +85,9 @@
                 <td>
                   <div>
                     <span v-if="net.fileSizeFmt" class="pgrb-size-badge">{{ net.fileSizeFmt }}</span>
-                    <span v-else style="color:#64748b; font-size:11px;">未落盘</span>
+                    <span v-else style="color:#64877c; font-size:11px;">未落盘</span>
                   </div>
-                  <div v-if="net.nodeCount || net.edgeCount" style="font-size: 11px; color: #94a3b8; margin-top: 2px;">
+                  <div v-if="net.nodeCount || net.edgeCount" style="font-size: 11px; color: #90afa5; margin-top: 2px; font-variant-numeric: tabular-nums;">
                     {{ (net.nodeCount || 0).toLocaleString() }} 节点 / {{ (net.edgeCount || 0).toLocaleString() }} 边
                   </div>
                 </td>
@@ -139,20 +139,20 @@ const emit = defineEmits(['close', 'save', 'recompile', 'delete', 'open-upload',
 <style scoped>
 /* 共用控件类副本（父页 <style scoped> 不作用于子组件内部元素，需本地复制） */
 .coord-input {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
   border-radius: 6px;
   padding: 6px 10px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
 }
 
 .full-width-select {
@@ -168,9 +168,9 @@ const emit = defineEmits(['close', 'save', 'recompile', 'delete', 'open-upload',
   gap: 8px;
   margin: 6px 0 8px 0;
   padding: 4px 6px;
-  background: rgba(15, 23, 42, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  border-radius: 7px;
 }
 
 .level-radio-item {
@@ -180,16 +180,16 @@ const emit = defineEmits(['close', 'save', 'recompile', 'delete', 'open-upload',
   cursor: pointer;
   user-select: none;
   font-size: 12px;
-  color: #94a3b8;
-  transition: all 0.2s ease;
+  color: #90afa5;
+  transition: color 0.2s ease;
 }
 
 .level-radio-item:hover {
-  color: #e2e8f0;
+  color: #edf7f3;
 }
 
 .level-radio-item.active {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 600;
 }
 
@@ -201,23 +201,23 @@ const emit = defineEmits(['close', 'save', 'recompile', 'delete', 'open-upload',
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid rgba(94, 206, 144, 0.35);
+  background: rgba(4, 18, 17, 0.88);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
   flex-shrink: 0;
 }
 
 .level-radio-item:hover .radio-dot {
-  border-color: rgba(56, 189, 248, 0.7);
+  border-color: rgba(94, 206, 144, 0.7);
 }
 
 .level-radio-item.active .radio-dot {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.15);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+  border-color: #5ece90;
+  background: rgba(94, 206, 144, 0.16);
+  box-shadow: 0 0 8px rgba(94, 206, 144, 0.45);
 }
 
 .level-radio-item.active .radio-dot::after {
@@ -225,99 +225,110 @@ const emit = defineEmits(['close', 'save', 'recompile', 'delete', 'open-upload',
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #38bdf8;
+  background: #5ece90;
 }
 
-
 select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #061817;
+  color: #edf7f3;
 }
 
 .pick-btn {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.34);
+  color: #5ece90;
   border-radius: 6px;
   padding: 3px 10px;
   font-size: 11.5px;
+  font-weight: 600;
   line-height: 18px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
 .pick-btn:hover {
-  background: rgba(56, 189, 248, 0.3);
+  background: rgba(94, 206, 144, 0.22);
+  border-color: rgba(94, 206, 144, 0.52);
+  color: #edf7f3;
 }
 
 .pick-btn.active {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  color: #edf7f3;
+  border-color: rgba(94, 206, 144, 0.65);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.32);
 }
-
-
-.btn-upload-shp-badge {
-  padding: 2px 10px;
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.45);
-}
-
-.btn-upload-shp-badge:hover {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: #34d399;
-  color: #ffffff;
-}
-
-
-
 
 .btn-submit {
   flex: 2;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .btn-submit:hover {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
 
+.btn-upload-shp-badge {
+  padding: 4px 12px;
+  background: rgba(11, 35, 33, 0.8);
+  color: #5ece90;
+  border: 1px solid rgba(94, 206, 144, 0.38);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.btn-upload-shp-badge:hover {
+  background: rgba(94, 206, 144, 0.2);
+  border-color: #5ece90;
+  color: #edf7f3;
+  box-shadow: 0 4px 14px rgba(94, 206, 144, 0.2);
+}
+
 .btn-reset {
   flex: 1;
-  background: rgba(51, 65, 85, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  color: #bed5cd;
+  font-weight: 600;
   border-radius: 8px;
-  padding: 9px;
+  padding: 9px 18px;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .btn-reset:hover {
-  background: rgba(71, 85, 105, 0.8);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.36);
+  color: #edf7f3;
+}
+
+.pick-btn:focus-visible,
+.btn-submit:focus-visible,
+.btn-reset:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 /* Modal 弹窗样式 */
@@ -327,8 +338,9 @@ select.coord-input option {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(11, 17, 32, 0.75);
+  background: rgba(3, 14, 13, 0.78);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -336,14 +348,15 @@ select.coord-input option {
 }
 
 .modal-content {
-  background: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  border-radius: 14px;
   width: 90%;
   max-width: 600px;
   padding: 20px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-  color: #f8fafc;
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(94, 206, 144, 0.08);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .manage-modal-width {
@@ -355,9 +368,9 @@ select.coord-input option {
   padding: 1px 6px;
   font-size: 10px;
   font-weight: 600;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.14);
+  border: 1px solid rgba(94, 206, 144, 0.34);
   border-radius: 4px;
   margin-left: 4px;
 }
@@ -367,7 +380,9 @@ select.coord-input option {
   padding: 1px 6px;
   font-size: 11px;
   font-weight: 600;
-  color: #10b981;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #34d399;
   background: rgba(16, 185, 129, 0.15);
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 4px;
@@ -379,23 +394,24 @@ select.coord-input option {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .modal-title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
 }
 
 .modal-close {
   font-size: 20px;
   cursor: pointer;
-  color: #94a3b8;
+  color: #90afa5;
+  transition: color 0.18s ease;
 }
 
 .modal-close:hover {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .max-modal-body {
@@ -408,15 +424,17 @@ select.coord-input option {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .sub-header-desc {
   font-size: 13px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .btn-sm {
-  padding: 4px 12px;
+  padding: 5px 12px;
   font-size: 12px;
   flex: none;
   width: auto;
@@ -429,8 +447,8 @@ select.coord-input option {
 }
 
 .manage-table thead tr {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-  color: #94a3b8;
+  border-bottom: 1px solid rgba(94, 206, 144, 0.2);
+  color: #90afa5;
   text-align: left;
 }
 
@@ -440,17 +458,18 @@ select.coord-input option {
 }
 
 .manage-table tbody tr {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.1);
 }
 
 .net-id-cell {
-  font-family: monospace;
-  color: #38bdf8;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #5ece90;
 }
 
 .edit-name-input {
   width: 180px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   font-size: 12px;
 }
 
@@ -477,15 +496,21 @@ select.coord-input option {
 
 .protected-badge {
   font-size: 11px;
-  color: #64748b;
+  color: #64877c;
   padding: 2px 6px;
 }
 
 .btn-del-net {
   padding: 2px 8px;
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(239, 68, 68, 0.16);
   color: #f87171;
-  border-color: rgba(239, 68, 68, 0.4);
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.btn-del-net:hover {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fee2e2;
 }
 
 .modal-footer {
@@ -494,18 +519,23 @@ select.coord-input option {
   justify-content: flex-end;
 }
 
+.modal-footer .btn-reset {
+  flex: none;
+}
+
 .empty-td {
   padding: 12px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .manage-level-radio {
   margin: 10px 0 14px 0;
-  padding: 6px 12px;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 7px 12px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.18);
   border-radius: 8px;
   justify-content: flex-start;
   gap: 20px;
+  flex-wrap: wrap;
 }
 </style>

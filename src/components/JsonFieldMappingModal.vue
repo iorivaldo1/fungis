@@ -287,8 +287,8 @@ const handleConfirm = () => {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
+  background: rgba(2, 12, 10, 0.68);
+  backdrop-filter: blur(8px);
   z-index: 2500;
   display: flex;
   align-items: center;
@@ -368,61 +368,73 @@ const handleConfirm = () => {
   border-top: 1px solid #e2e8f0;
 }
 
-/* Dark Theme */
+/* Dark Theme (Emerald Terrain Dark) */
 .json-mapping-modal.dark {
-  background: rgba(15, 23, 42, 0.95);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
   backdrop-filter: blur(16px);
-  color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #edf7f3;
+  border: 1px solid rgba(94, 206, 144, 0.20);
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(164, 236, 198, 0.06);
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .json-mapping-modal.dark .modal-header {
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(4, 18, 17, 0.72);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .json-mapping-modal.dark .modal-title {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .json-mapping-modal.dark .file-name-bar {
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  color: #bed5cd;
 }
 
 .json-mapping-modal.dark .form-select {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #f8fafc;
+  background: rgba(4, 18, 17, 0.82);
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  color: #edf7f3;
+}
+
+.json-mapping-modal.dark .form-select:focus {
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.16);
+}
+
+.json-mapping-modal.dark .form-select option {
+  background: #061817;
+  color: #edf7f3;
 }
 
 .json-mapping-modal.dark .radio-label {
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.65);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  color: #bed5cd;
 }
 
 .json-mapping-modal.dark .radio-label.active {
-  background: rgba(59, 130, 246, 0.25);
-  border-color: #3b82f6;
-  color: #60a5fa;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.90) 0%, rgba(0, 102, 76, 0.76) 100%);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: #5ece90;
 }
 
 .json-mapping-modal.dark .preview-table th {
-  background: rgba(30, 41, 59, 0.9);
-  color: rgba(255, 255, 255, 0.8);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(6, 24, 23, 0.96);
+  color: #90afa5;
+  border-bottom: 1px solid rgba(94, 206, 144, 0.16);
 }
 
 .json-mapping-modal.dark .preview-table td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.9);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.10);
+  color: #bed5cd;
 }
 
 .json-mapping-modal.dark .modal-footer {
-  background: rgba(30, 41, 59, 0.8);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(4, 18, 17, 0.76);
+  border-top: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 /* Header */
@@ -472,7 +484,7 @@ const handleConfirm = () => {
 
 .file-name {
   font-weight: 600;
-  color: #3b82f6;
+  color: #5ece90;
 }
 
 .form-item {
@@ -522,7 +534,8 @@ const handleConfirm = () => {
 }
 
 .json-mapping-modal.dark .mapping-fields-section {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(4, 18, 17, 0.62);
+  border: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .form-grid {
@@ -568,7 +581,7 @@ const handleConfirm = () => {
 }
 
 .json-mapping-modal.dark .preview-table-wrapper {
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(94, 206, 144, 0.16);
 }
 
 .preview-table {
@@ -591,21 +604,22 @@ const handleConfirm = () => {
   font-size: 9px;
   padding: 1px 4px;
   border-radius: 3px;
-  color: white;
+  color: #031712;
+  font-weight: 700;
   margin-left: 4px;
 }
 
 .field-badge.lon {
-  background: #10b981;
+  background: #5ece90;
 }
 
 .field-badge.lat {
-  background: #3b82f6;
+  background: #38bdf8;
 }
 
 .no-preview {
   font-size: 12px;
-  color: #94a3b8;
+  color: #90afa5;
   text-align: center;
   padding: 10px;
 }
@@ -625,26 +639,30 @@ const handleConfirm = () => {
   font-size: 13px;
   cursor: pointer;
   font-weight: 500;
-  transition: all 0.2s;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .cancel-btn {
-  background: none;
-  border: 1px solid #cbd5e1;
-  color: inherit;
+  background: rgba(11, 35, 33, 0.65);
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  color: #bed5cd;
 }
 
 .cancel-btn:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: rgba(94, 206, 144, 0.12);
+  border-color: rgba(94, 206, 144, 0.40);
+  color: #edf7f3;
 }
 
 .confirm-btn {
-  background: #10b981;
-  color: white;
-  border: none;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  color: #031712;
+  font-weight: 600;
+  border: 1px solid rgba(134, 239, 172, 0.65);
 }
 
 .confirm-btn:hover {
-  background: #059669;
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
+  border-color: #a7f3d0;
 }
 </style>

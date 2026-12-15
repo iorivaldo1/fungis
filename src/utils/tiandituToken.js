@@ -7,7 +7,8 @@ let cachedToken = null
  */
 export const getTiandituToken = async () => {
   try {
-    const url = `${import.meta.env.VITE_API_BASE_URL || ''}/get_geo_pg/api/tianditu/token`
+    const base = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || '')
+    const url = `${base}/get_geo_pg/api/tianditu/token`
     const res = await fetch(url, {
       method: 'GET',
       headers: {

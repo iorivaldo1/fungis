@@ -121,8 +121,9 @@ function handleSubmit() {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(11, 17, 32, 0.75);
+  background: rgba(3, 14, 13, 0.78);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -130,13 +131,14 @@ function handleSubmit() {
 }
 
 .modal-content {
-  background: rgba(15, 23, 42, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.22);
   border-radius: 14px;
   width: 420px;
   padding: 20px;
-  color: #f8fafc;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(94, 206, 144, 0.08);
 }
 
 .modal-header {
@@ -145,23 +147,24 @@ function handleSubmit() {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .modal-title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
 }
 
 .modal-close {
   font-size: 20px;
   cursor: pointer;
-  color: #94a3b8;
+  color: #90afa5;
+  transition: color 0.18s ease;
 }
 
 .modal-close:hover {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .form-group {
@@ -172,7 +175,7 @@ function handleSubmit() {
   display: block;
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #90afa5;
   margin-bottom: 7px;
   line-height: 1.2;
 }
@@ -180,22 +183,26 @@ function handleSubmit() {
 .coord-input {
   min-width: 0;
   box-sizing: border-box;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
   padding: 7px 10px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   -moz-appearance: textfield;
   appearance: textfield;
 }
 
+.coord-input::placeholder {
+  color: #64877c;
+}
+
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
 }
 
 .full-width-select,
@@ -204,32 +211,42 @@ function handleSubmit() {
   box-sizing: border-box;
 }
 
+select.coord-input {
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
 select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #061817;
+  color: #edf7f3;
 }
 
 .btn-submit {
   width: 100%;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .btn-submit:hover {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
+}
+
+.btn-submit:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
@@ -246,9 +263,9 @@ select.coord-input option {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.6;
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(4, 18, 17, 0.82);
   padding: 10px 14px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  border: 1px solid rgba(94, 206, 144, 0.18);
 }
 </style>

@@ -19,16 +19,16 @@
     </template>
 
     <!-- 多路线汇总与列表 (1:N 与 N:1) -->
-    <div v-else style="border-top: 1px dashed rgba(255,255,255,0.15); margin-top: 8px; padding-top: 8px;">
+    <div v-else style="border-top: 1px dashed rgba(94, 206, 144, 0.22); margin-top: 8px; padding-top: 8px;">
       <div class="result-item">
         <span class="result-key">已规划路线数:</span>
-        <span class="result-val" style="color: #38bdf8;">{{ multiCount }}</span>
+        <span class="result-val" style="color: #5ece90;">{{ multiCount }}</span>
       </div>
       <div class="result-item">
         <span class="result-key">最优 / 最远路线:</span>
-        <span class="result-val" style="color: #10b981;">{{ multiExtremes }}</span>
+        <span class="result-val" style="color: #34d399;">{{ multiExtremes }}</span>
       </div>
-      <div style="margin-top: 6px; font-size: 11px; color: #94a3b8;">
+      <div style="margin-top: 6px; font-size: 11px; color: #90afa5;">
         路线列表 (点击居中聚焦高亮):
       </div>
       <div class="multi-route-card-list">
@@ -36,11 +36,11 @@
           :class="{ selected: selectedRouteIdx === rt.id }" @click="emit('focus-route', rt.id)">
           <div style="display: flex; align-items: center; gap: 6px;">
             <span class="point-tag-badge" :style="{ background: rt.color }">{{ rt.label }}</span>
-            <span style="color: #e2e8f0; font-weight: 600;">路线 {{ rt.id + 1 }}</span>
+            <span style="color: #edf7f3; font-weight: 600;">路线 {{ rt.id + 1 }}</span>
           </div>
           <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="color: #38bdf8; font-weight: 700; font-family: monospace;">{{ rt.distKm }} km</span>
-            <span style="font-size: 10px; color: #94a3b8;">({{ rt.nodeCount }}节点)</span>
+            <span style="color: #5ece90; font-weight: 700; font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums;">{{ rt.distKm }} km</span>
+            <span style="font-size: 10px; color: #90afa5;">({{ rt.nodeCount }}节点)</span>
           </div>
         </div>
       </div>
@@ -62,7 +62,7 @@ const props = defineProps({
   visible: { type: Boolean, default: false },
   // 父页 resStatus / resStatusColor
   statusText: { type: String, default: '未运行' },
-  statusColor: { type: String, default: '#38bdf8' },
+  statusColor: { type: String, default: '#5ece90' },
   // 父页 currentParadigm：1_to_1 显示单路线结果，其余显示多路线汇总
   paradigm: { type: String, default: '1_to_1' },
   // 父页 resDistance / resNodes
@@ -108,32 +108,32 @@ const emit = defineEmits(['focus-route', 'open-nav-guide'])
   align-items: center;
   justify-content: space-between;
   padding: 6px 8px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(11, 35, 33, 0.68);
+  border: 1px solid rgba(94, 206, 144, 0.14);
   border-radius: 6px;
   cursor: pointer;
   font-size: 11px;
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .multi-route-card-item:hover {
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.4);
   transform: translateX(2px);
 }
 
 .multi-route-card-item.selected {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.22);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+  border-color: #5ece90;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.78) 0%, rgba(0, 102, 76, 0.62) 100%);
+  box-shadow: 0 0 10px rgba(94, 206, 144, 0.28);
 }
 
 /* 结果展示卡片 */
 .result-card {
   margin-top: 6px;
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.18);
+  border-radius: 9px;
   padding: 10px 12px;
   font-size: 12px;
   display: none;
@@ -154,20 +154,21 @@ const emit = defineEmits(['focus-route', 'open-nav-guide'])
 }
 
 .result-key {
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .result-val {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 700;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-nav-guide {
   width: 100%;
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(99, 102, 241, 0.25));
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #38bdf8;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.84) 0%, rgba(0, 102, 76, 0.68) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.46);
+  color: #edf7f3;
   padding: 8px 12px;
   border-radius: 8px;
   font-weight: 600;
@@ -176,15 +177,20 @@ const emit = defineEmits(['focus-route', 'open-nav-guide'])
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 4px 14px rgba(0, 10, 9, 0.28);
 }
 
 .btn-nav-guide:hover {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.4), rgba(99, 102, 241, 0.4));
-  border-color: #38bdf8;
+  background: linear-gradient(160deg, rgba(0, 96, 72, 0.94) 0%, rgba(16, 130, 96, 0.82) 100%);
+  border-color: #5ece90;
   color: #ffffff;
   transform: translateY(-1px);
-  box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
+  box-shadow: 0 6px 18px rgba(94, 206, 144, 0.3);
+}
+
+.btn-nav-guide:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 </style>

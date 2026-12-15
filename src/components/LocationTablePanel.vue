@@ -300,7 +300,7 @@ onUnmounted(() => {
   max-height: 300px;
   overflow-y: auto;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.56);
+  background: var(--hud-surface-recessed, rgba(4, 18, 17, 0.72));
   border: 1px solid var(--hud-border);
 }
 
@@ -319,7 +319,7 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   color: var(--hud-text-muted);
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(6, 24, 23, 0.96);
   border-bottom: 1px solid var(--hud-border);
 }
 
@@ -340,7 +340,7 @@ onUnmounted(() => {
 }
 
 .location-table tbody tr:hover {
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(94, 206, 144, 0.08);
 }
 
 .location-table tr.is-hidden {
@@ -349,7 +349,7 @@ onUnmounted(() => {
 
 .location-table tr.is-selected td {
   background: var(--hud-accent-soft);
-  color: #e0f2fe;
+  color: #edf7f3;
 }
 
 .col-id {
@@ -408,10 +408,10 @@ onUnmounted(() => {
 
 @keyframes rowPulse {
   0% {
-    background-color: rgba(56, 189, 248, 0.36);
+    background-color: rgba(94, 206, 144, 0.36);
   }
   100% {
-    background-color: rgba(56, 189, 248, 0.14);
+    background-color: rgba(94, 206, 144, 0.14);
   }
 }
 
@@ -419,12 +419,12 @@ onUnmounted(() => {
   animation: rowPulse 1.1s ease-out;
 }
 
-/* ---------- 导航选择弹窗（深岩灰精密风） ---------- */
+/* ---------- 导航选择弹窗（深邃翠绿暗夜风） ---------- */
 .nav-modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(2, 6, 23, 0.65);
-  backdrop-filter: blur(6px);
+  background: rgba(2, 12, 10, 0.70);
+  backdrop-filter: blur(8px);
   z-index: 9999;
   display: flex;
   align-items: center;
@@ -435,13 +435,13 @@ onUnmounted(() => {
 .nav-modal-content {
   width: 100%;
   max-width: 372px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.96);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  color: #f8fafc;
-  box-shadow: 0 24px 48px rgba(2, 6, 23, 0.68);
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.20);
+  color: #edf7f3;
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(164, 236, 198, 0.06);
   overflow: hidden;
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .nav-modal-header {
@@ -449,7 +449,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 13px 14px 13px 16px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(4, 18, 17, 0.65);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .nav-title {
@@ -458,11 +459,11 @@ onUnmounted(() => {
   gap: 8px;
   font-size: 13.5px;
   font-weight: 600;
-  color: #f8fafc;
+  color: #edf7f3;
 }
 
 .nav-title svg {
-  color: #38bdf8;
+  color: #5ece90;
 }
 
 .nav-close-btn {
@@ -474,13 +475,19 @@ onUnmounted(() => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #94a3b8;
+  color: #90afa5;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .nav-close-btn:hover {
-  background: rgba(148, 163, 184, 0.14);
-  color: #f8fafc;
+  background: rgba(94, 206, 144, 0.14);
+  color: #edf7f3;
+}
+
+.nav-close-btn:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 1px;
 }
 
 .nav-modal-body {
@@ -494,9 +501,9 @@ onUnmounted(() => {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: #cbd5e1;
-  background: rgba(30, 41, 59, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  color: #bed5cd;
+  background: rgba(4, 18, 17, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.16);
   padding: 8px 10px;
   border-radius: 6px;
   word-break: break-all;
@@ -515,15 +522,20 @@ onUnmounted(() => {
   padding: 10px 12px;
   border-radius: 8px;
   text-decoration: none;
-  color: #f8fafc;
-  background: rgba(30, 41, 59, 0.52);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  color: #edf7f3;
+  background: rgba(11, 35, 33, 0.65);
+  border: 1px solid rgba(94, 206, 144, 0.14);
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .nav-app-item:hover {
-  background: rgba(51, 65, 85, 0.7);
-  border-color: rgba(56, 189, 248, 0.36);
+  background: rgba(94, 206, 144, 0.12);
+  border-color: rgba(94, 206, 144, 0.36);
+}
+
+.nav-app-item:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 1px;
 }
 
 .app-mark {
@@ -536,14 +548,14 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 700;
   flex-shrink: 0;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.8);
-  color: #e2e8f0;
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  background: rgba(4, 18, 17, 0.85);
+  color: #edf7f3;
 }
 
-.app-mark.amap { color: #38bdf8; border-color: rgba(56, 189, 248, 0.3); }
-.app-mark.baidu { color: #60a5fa; border-color: rgba(96, 165, 250, 0.3); }
-.app-mark.tencent { color: #34d399; border-color: rgba(52, 211, 153, 0.3); }
+.app-mark.amap { color: #38bdf8; border-color: rgba(56, 189, 248, 0.32); }
+.app-mark.baidu { color: #60a5fa; border-color: rgba(96, 165, 250, 0.32); }
+.app-mark.tencent { color: #5ece90; border-color: rgba(94, 206, 144, 0.36); }
 
 .app-info {
   display: flex;
@@ -559,15 +571,15 @@ onUnmounted(() => {
 
 .app-desc {
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .app-arrow {
-  color: #64748b;
+  color: #64877c;
   flex-shrink: 0;
 }
 
 .nav-app-item:hover .app-arrow {
-  color: #38bdf8;
+  color: #5ece90;
 }
 </style>

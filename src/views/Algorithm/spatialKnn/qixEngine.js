@@ -230,7 +230,9 @@ export function createEngine({ map, step, state, ui }) {
         initAlgorithm()
       }).catch(err => {
         console.error(err)
-        alert(`加载文件失败，请确保 ${qixUrl} 文件存在且可访问。`)
+        logMsg(0, `<span class="log-hit">加载 QIX 索引失败</span>`, [
+          `请确保 ${qixUrl} 文件存在且可访问 (${err.message || err})`
+        ])
         ui.startBtnText.value = "开始分析"
         ui.loading.value = false
       })
@@ -242,10 +244,10 @@ export function createEngine({ map, step, state, ui }) {
   const dispatch = async (topItem) => {
     // 1. 如果出队的是已经完成精确几何计算的要素 (isFetched === true)
     if (topItem.type === 'shape' && topItem.isFetched) {
-      logMsg(state.stepCount, `<span class="log-highlight" style="color: #d32f2f; font-weight: bold;">🎉 触底！找到最近要素</span>`, [
+      logMsg(state.stepCount, `<span class="log-hit">触底！找到最近要素</span>`, [
         `出队要素: <b>Shape ID = ${topItem.shapeId}</b>`,
         `该要素真实精确几何距离 = <b>${topItem.minDist.toFixed(4)}</b>`,
-        `<span style="color:#d32f2f;">基于优先队列升序单调性，堆中剩余所有节点/BBox 的最近可能距离 (>= ${topItem.minDist.toFixed(4)}) 绝对无法超越此要素的真实几何距离。寻找成功！</span>`
+        `<span class="log-hit">基于优先队列升序单调性，堆中剩余所有节点/BBox 的最近可能距离 (>= ${topItem.minDist.toFixed(4)}) 绝对无法超越此要素的真实几何距离。寻找成功！</span>`
       ])
       topItem.isFinal = true
       pq.value.unshift(topItem)
@@ -259,10 +261,10 @@ export function createEngine({ map, step, state, ui }) {
     // 2. 如果出队的是未核算的包围盒 (isFetched === false)
     if (topItem.type === 'shape') {
       if (topItem.minDist > state.bestDist) {
-        logMsg(state.stepCount, `<span style="color:#d32f2f; font-weight:bold;">🎉 触发数学完备早停剪枝！寻找成功！</span>`, [
+        logMsg(state.stepCount, `<span class="log-hit">触发数学完备早停剪枝！寻找成功！</span>`, [
           `堆顶包围盒: <b>Shape_${topItem.shapeId}</b> (BBox 下界距离 = ${topItem.minDist.toFixed(4)})`,
           `当前最优真实几何要素: <b>Shape_${state.bestItem.shapeId}</b>, 真实距离 = <b>${state.bestDist.toFixed(4)}</b>`,
-          `<span style="color:#d32f2f; font-weight:bold;">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(4)}) 绝对无法超越 ${state.bestDist.toFixed(4)}。提前结束！</span>`
+          `<span class="log-hit">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(4)}) 绝对无法超越 ${state.bestDist.toFixed(4)}。提前结束！</span>`
         ])
         canStep.value = false
         canPrev.value = true
@@ -293,7 +295,7 @@ export function createEngine({ map, step, state, ui }) {
       if (realDist !== null && realDist < state.bestDist) {
         state.bestDist = realDist
         state.bestItem = fetchedFeature
-        actions.push(`<span style="color:#4caf50; font-weight:bold;">刷新最佳候选记录! 当前 Best_Dist = ${state.bestDist.toFixed(4)}</span>`)
+        actions.push(`<span class="log-best">刷新最佳候选记录! 当前 Best_Dist = ${state.bestDist.toFixed(4)}</span>`)
       } else {
         actions.push(`真实距离 (${realDist !== null ? realDist.toFixed(4) : 'N/A'}) 大于当前最佳值 (${state.bestDist.toFixed(4)}), 淘汰此项。`)
       }

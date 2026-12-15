@@ -111,7 +111,7 @@ export function createEngine({ map, step, state, ui }) {
 
     const rootPage = pageMap.get(0)
     if (!rootPage) {
-      alert("未找到 GiST 根节点 Page 0！")
+      logMsg(0, `<span class="log-hit">索引初始化失败</span>`, [`未找到 GiST 根节点 Page 0`])
       return
     }
 
@@ -124,8 +124,8 @@ export function createEngine({ map, step, state, ui }) {
     })
 
     logMsg(0, "PostgreSQL GiST KNN 搜索初始化", [
-      `<b>执行 KNN 搜索 SQL:</b><br><code style="background:#f5f5f5; color:#c62828; padding:2px 4px;">SELECT name, geom &lt;-&gt; ST_SetSRID(ST_Point(${state.px}, ${state.py}), 4326) AS dist FROM ya_data.rivers ORDER BY dist LIMIT 1;</code>`,
-      `<b>动态读取实时 GiST 索引二进制流 SQL:</b><br><code style="background:#f5f5f5; color:#1565c6; padding:2px 4px;">SELECT pg_read_binary_file(pg_relation_filepath(i.indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.relname = 'rivers';</code>`,
+      `<b>执行 KNN 搜索 SQL:</b><code class="log-sql log-sql--knn">SELECT name, geom &lt;-&gt; ST_SetSRID(ST_Point(${state.px}, ${state.py}), 4326) AS dist FROM ya_data.rivers ORDER BY dist LIMIT 1;</code>`,
+      `<b>动态读取实时 GiST 索引二进制流 SQL:</b><code class="log-sql log-sql--meta">SELECT pg_read_binary_file(pg_relation_filepath(i.indexrelid)) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.relname = 'rivers';</code>`,
       `PostgreSQL 数据库内核中定位物理索引文件: <b>${relFilePath || 'PostgreSQL 动态索引流'}</b>`,
       `<b>压入根节点:</b> 物理页 Page 0 压入优先队列 (MinDist = 0.0000)`
     ])
@@ -179,7 +179,7 @@ export function createEngine({ map, step, state, ui }) {
         initAlgorithm()
       }).catch(err => {
         console.error(err)
-        alert(`加载物理索引失败: ${err.message}`)
+        logMsg(0, `<span class="log-hit">加载物理索引失败</span>`, [err.message || String(err)])
         ui.startBtnText.value = "开始分析"
         ui.loading.value = false
       })
@@ -191,10 +191,10 @@ export function createEngine({ map, step, state, ui }) {
   const dispatch = async (topItem) => {
     // 1. 如果出队的是已经完成 CTID 回表的物理要素 (isFetched === true)
     if (topItem.type === 'tuple' && topItem.isFetched) {
-      logMsg(state.stepCount, `<span style="color:#d32f2f; font-weight:bold;">🎉 触发数学完备早停剪枝！寻找成功！</span>`, [
+      logMsg(state.stepCount, `<span class="log-hit">触发数学完备早停剪枝！寻找成功！</span>`, [
         `堆顶已回表要素: <b>CTID(${topItem.op_blkid}, ${topItem.ip_posid})</b> (精确折线距离 = <b>${topItem.minDist.toFixed(6)}</b>)`,
         `数据表中记录名: <b>${topItem.riverName}</b>`,
-        `<span style="color:#d32f2f; font-weight:bold;">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(6)}) 绝对无法超越此要素的真实距离。SQL 引擎触发 Early Stopping 完美剪枝提前结束！</span>`
+        `<span class="log-hit">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(6)}) 绝对无法超越此要素的真实距离。SQL 引擎触发 Early Stopping 完美剪枝提前结束！</span>`
       ])
       topItem.isFinal = true
       pq.value.unshift(topItem)
@@ -211,10 +211,10 @@ export function createEngine({ map, step, state, ui }) {
 
       // 早停判定（Early Stopping Check）：如果堆顶的 BBox 最短下界距离 > 当前找到的最好真实几何距离
       if (topItem.minDist > state.bestDist) {
-        logMsg(state.stepCount, `<span style="color:#d32f2f; font-weight:bold;">🎉 触发数学完备早停剪枝！寻找成功！</span>`, [
+        logMsg(state.stepCount, `<span class="log-hit">触发数学完备早停剪枝！寻找成功！</span>`, [
           `堆顶元素: <b>CTID(${blkid}, ${posid})</b> (BBox 下界距离 = ${topItem.minDist.toFixed(6)})`,
           `当前最优真实几何要素: <b>${state.bestItem.riverName} (CTID: ${state.bestItem.op_blkid},${state.bestItem.ip_posid})</b>, 真实距离 = <b>${state.bestDist.toFixed(6)}</b>`,
-          `<span style="color:#d32f2f; font-weight:bold;">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(6)}) 绝对无法超越 ${state.bestDist.toFixed(6)}。SQL 引擎触发 Early Stopping 完美剪枝提前结束！</span>`
+          `<span class="log-hit">基于小顶堆单调性，堆中剩余所有节点/BBox的最近可能距离 (>= ${topItem.minDist.toFixed(6)}) 绝对无法超越 ${state.bestDist.toFixed(6)}。SQL 引擎触发 Early Stopping 完美剪枝提前结束！</span>`
         ])
         canStep.value = false
         canPrev.value = true
@@ -244,7 +244,7 @@ export function createEngine({ map, step, state, ui }) {
       const riverName = res.river ? (res.river.name || `GID_${res.river.id}`) : `TID(${blkid},${posid})`
 
       let actions = [
-        `<b>物理 CTID 回表 SQL:</b><br><code style="background:#f5f5f5; color:#2e7d32; padding:2px 4px;">SELECT ctid, name, ST_AsGeoJSON(geom) FROM ya_data.rivers WHERE ctid = '(${blkid},${posid})'::tid;</code>`,
+        `<b>物理 CTID 回表 SQL:</b><code class="log-sql log-sql--fetch">SELECT ctid, name, ST_AsGeoJSON(geom) FROM ya_data.rivers WHERE ctid = '(${blkid},${posid})'::tid;</code>`,
         `数据表中记录名: <b>${riverName}</b>`,
         `<b>PostGIS ST_Distance 精确折线距离算数:</b> ${exactDist !== null ? exactDist.toFixed(6) : 'N/A'}`
       ]
@@ -264,7 +264,7 @@ export function createEngine({ map, step, state, ui }) {
       if (exactDist !== null && exactDist < state.bestDist) {
         state.bestDist = exactDist
         state.bestItem = fetchedFeature
-        actions.push(`<span style="color:#4caf50; font-weight:bold;">刷新最佳候选记录! 当前 Best_Dist = ${state.bestDist.toFixed(6)}</span>`)
+        actions.push(`<span class="log-best">刷新最佳候选记录! 当前 Best_Dist = ${state.bestDist.toFixed(6)}</span>`)
       } else {
         actions.push(`真实距离 (${exactDist !== null ? exactDist.toFixed(6) : 'N/A'}) 大于当前最佳值 (${state.bestDist.toFixed(6)}), 淘汰此项。`)
       }

@@ -45,8 +45,8 @@
           v-else-if="!hasSteps"
           class="nav-loading-placeholder">
           <div style="font-size: 26px; margin-bottom: 6px;"></div>
-          <div style="font-weight: 600; color: #cbd5e1; margin-bottom: 4px;">暂无分步指引内容</div>
-          <div style="color: #64748b; font-size: 11.5px;">请完成路径规划后点击“查看详细导航指引”</div>
+          <div style="font-weight: 600; color: #bed5cd; margin-bottom: 4px;">暂无分步指引内容</div>
+          <div style="color: #64877c; font-size: 11.5px;">请完成路径规划后点击“查看详细导航指引”</div>
         </div>
         <template v-else>
           <!-- 前一步卡片 -->
@@ -184,16 +184,17 @@ function getManeuverBadge(maneuver, icon) {
   z-index: 2000;
   width: 380px;
   max-height: calc(100vh - 32px);
-  background: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(94, 206, 144, 0.22);
   border-radius: 14px;
   display: flex;
   flex-direction: column;
   padding: 0;
-  color: #f8fafc;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 20px 44px rgba(0, 10, 9, 0.68), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   overflow: hidden;
   transform: translateX(-115%);
   transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
@@ -207,8 +208,8 @@ function getManeuverBadge(maneuver, icon) {
 
 .nav-drawer-header {
   padding: 14px 16px 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.92);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
+  background: rgba(4, 18, 17, 0.78);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -224,20 +225,20 @@ function getManeuverBadge(maneuver, icon) {
 .nav-drawer-title {
   font-size: 14px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
   letter-spacing: 0.3px;
 }
 
 .nav-drawer-subtitle {
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
   margin-top: 2px;
 }
 
 .nav-close-btn {
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #90afa5;
   font-size: 22px;
   cursor: pointer;
   width: 28px;
@@ -246,12 +247,12 @@ function getManeuverBadge(maneuver, icon) {
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .nav-close-btn:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: #edf7f3;
+  background: rgba(94, 206, 144, 0.14);
 }
 
 .nav-drawer-body {
@@ -269,11 +270,11 @@ function getManeuverBadge(maneuver, icon) {
 }
 
 .nav-drawer-body::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(4, 18, 17, 0.45);
 }
 
 .nav-drawer-body::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.28);
+  background: rgba(94, 206, 144, 0.28);
   border-radius: 10px;
 }
 
@@ -283,17 +284,18 @@ function getManeuverBadge(maneuver, icon) {
   justify-content: space-between;
   font-size: 12.5px;
   font-weight: 700;
-  color: #e2e8f0;
+  color: #edf7f3;
   padding: 2px 0 6px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .nav-step-counter {
   font-size: 11px;
-  color: #38bdf8;
-  font-family: 'Courier New', monospace;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.32);
   border-radius: 6px;
   padding: 2px 8px;
 }
@@ -303,8 +305,8 @@ function getManeuverBadge(maneuver, icon) {
   align-items: center;
   gap: 8px;
   padding: 6px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.16);
   border-radius: 8px;
 }
 
@@ -319,36 +321,36 @@ function getManeuverBadge(maneuver, icon) {
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
   user-select: none;
   white-space: nowrap;
 }
 
 .nav-ctrl-btn.btn-prev,
 .nav-ctrl-btn.btn-next {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.18);
+  color: #bed5cd;
 }
 
 .nav-ctrl-btn.btn-prev:hover:not(:disabled),
 .nav-ctrl-btn.btn-next:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.16);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: #5ece90;
   transform: translateY(-1px);
 }
 
 .nav-ctrl-btn.btn-curr {
-  background: rgba(14, 165, 233, 0.18);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.86) 0%, rgba(0, 102, 76, 0.7) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.46);
+  color: #edf7f3;
 }
 
 .nav-ctrl-btn.btn-curr:hover:not(:disabled) {
-  background: #38bdf8;
-  color: #0f172a;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  color: #031712;
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.4);
   transform: translateY(-1px);
 }
 
@@ -371,16 +373,16 @@ function getManeuverBadge(maneuver, icon) {
   gap: 8px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(11, 35, 33, 0.66);
+  border: 1px solid rgba(94, 206, 144, 0.14);
   cursor: pointer;
-  transition: all 0.22s ease;
+  transition: background 0.22s ease, border-color 0.22s ease, transform 0.22s ease, box-shadow 0.22s ease;
   position: relative;
 }
 
 .nav-three-node-item:hover {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.12);
+  border-color: rgba(94, 206, 144, 0.4);
   transform: translateX(3px);
 }
 
@@ -399,16 +401,16 @@ function getManeuverBadge(maneuver, icon) {
 }
 
 .step-role-tag.prev {
-  color: #94a3b8;
-  background: rgba(148, 163, 184, 0.15);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #90afa5;
+  background: rgba(144, 175, 165, 0.14);
+  border: 1px solid rgba(144, 175, 165, 0.24);
 }
 
 .step-role-tag.curr {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.22);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.18);
+  border: 1px solid rgba(94, 206, 144, 0.48);
+  box-shadow: 0 0 8px rgba(94, 206, 144, 0.22);
 }
 
 .step-role-tag.next {
@@ -419,11 +421,11 @@ function getManeuverBadge(maneuver, icon) {
 
 .node-click-hint {
   font-size: 10.5px;
-  color: #64748b;
+  color: #64877c;
 }
 
 .nav-three-node-item:hover .node-click-hint {
-  color: #38bdf8;
+  color: #5ece90;
 }
 
 .node-body {
@@ -433,27 +435,27 @@ function getManeuverBadge(maneuver, icon) {
 }
 
 .nav-three-node-item.role-curr {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(30, 41, 59, 0.8));
-  border: 1.5px solid #38bdf8;
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+  background: linear-gradient(150deg, rgba(0, 77, 58, 0.48) 0%, rgba(11, 35, 33, 0.84) 100%);
+  border: 1.5px solid #5ece90;
+  box-shadow: 0 0 18px rgba(94, 206, 144, 0.22);
 }
 
 .nav-three-node-item.role-curr:hover {
   transform: none;
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
+  box-shadow: 0 0 22px rgba(94, 206, 144, 0.32);
 }
 
 .nav-three-node-item.empty-node {
-  background: rgba(15, 23, 42, 0.4);
-  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(4, 18, 17, 0.52);
+  border: 1px dashed rgba(94, 206, 144, 0.18);
   cursor: default;
-  opacity: 0.65;
+  opacity: 0.72;
   transform: none !important;
 }
 
 .empty-hint {
   font-size: 12px;
-  color: #64748b;
+  color: #64877c;
   text-align: center;
   padding: 8px 0;
   font-weight: 500;
@@ -478,9 +480,9 @@ function getManeuverBadge(maneuver, icon) {
 }
 
 .maneuver-badge.badge-straight {
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.18);
+  color: #5ece90;
+  border: 1px solid rgba(94, 206, 144, 0.42);
 }
 
 .maneuver-badge.badge-left {
@@ -515,12 +517,12 @@ function getManeuverBadge(maneuver, icon) {
 .nav-step-main {
   font-size: 12.5px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: #edf7f3;
   line-height: 1.4;
 }
 
 :deep(.nav-step-main strong) {
-  color: #38bdf8;
+  color: #5ece90;
 }
 
 .nav-step-sub {
@@ -529,19 +531,20 @@ function getManeuverBadge(maneuver, icon) {
   justify-content: flex-start;
   margin-top: 4px;
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .nav-step-dist {
-  font-family: 'Courier New', monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
-  color: #10b981;
+  color: #34d399;
 }
 
 .nav-drawer-footer {
   padding: 10px 16px 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(15, 23, 42, 0.98);
+  border-top: 1px solid rgba(94, 206, 144, 0.14);
+  background: rgba(4, 18, 17, 0.86);
   flex-shrink: 0;
   display: flex;
   gap: 10px;
@@ -554,30 +557,40 @@ function getManeuverBadge(maneuver, icon) {
   font-weight: 600;
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   text-align: center;
   border: 1px solid transparent;
 }
 
 .btn-fit-route {
-  background: rgba(56, 189, 248, 0.15);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(94, 206, 144, 0.14);
+  color: #5ece90;
+  border-color: rgba(94, 206, 144, 0.36);
 }
 
 .btn-fit-route:hover {
-  background: rgba(56, 189, 248, 0.3);
+  background: rgba(94, 206, 144, 0.26);
+  border-color: rgba(94, 206, 144, 0.56);
+  color: #edf7f3;
 }
 
 .btn-close-nav {
-  background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(11, 35, 33, 0.76);
+  color: #bed5cd;
+  border-color: rgba(94, 206, 144, 0.2);
 }
 
 .btn-close-nav:hover {
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.36);
+  color: #edf7f3;
+}
+
+.nav-close-btn:focus-visible,
+.nav-ctrl-btn:focus-visible,
+.nav-footer-btn:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 .nav-loading-placeholder {
@@ -587,15 +600,15 @@ function getManeuverBadge(maneuver, icon) {
   justify-content: center;
   gap: 10px;
   padding: 30px 10px;
-  color: #94a3b8;
+  color: #90afa5;
   font-size: 12px;
 }
 
 .nav-spinner {
   width: 24px;
   height: 24px;
-  border: 2.5px solid rgba(56, 189, 248, 0.2);
-  border-top-color: #38bdf8;
+  border: 2.5px solid rgba(94, 206, 144, 0.2);
+  border-top-color: #5ece90;
   border-radius: 50%;
   animation: navSpin 0.8s linear infinite;
 }
@@ -603,6 +616,15 @@ function getManeuverBadge(maneuver, icon) {
 @keyframes navSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-drawer-panel {
+    transition: none;
+  }
+  .nav-spinner {
+    animation: none;
   }
 }
 </style>

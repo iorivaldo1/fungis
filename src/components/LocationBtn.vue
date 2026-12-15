@@ -44,10 +44,27 @@
 
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
-import * as Cesium from 'cesium'
 import L from 'leaflet'
 import IconLocation from '@/components/icons/IconLocation.vue'
 import { wgs84ToGcj02, gcj02ToBd09 } from '@/utils/baiduUtils.js'
+
+// 按需获取 Cesium，避免 Leaflet/百度/天地图页面被迫拉取 11MB+ 的 cesium.js
+let cesiumApi = typeof window !== 'undefined' ? window.Cesium || null : null
+let cesiumLoadPromise = null
+const loadCesiumApi = async () => {
+  if (cesiumApi) return cesiumApi
+  if (typeof window !== 'undefined' && window.Cesium) {
+    cesiumApi = window.Cesium
+    return cesiumApi
+  }
+  if (!cesiumLoadPromise) {
+    cesiumLoadPromise = import('cesium').then((mod) => {
+      cesiumApi = mod?.default || mod
+      return cesiumApi
+    })
+  }
+  return cesiumLoadPromise
+}
 
 const props = defineProps({
   map: {
@@ -374,7 +391,7 @@ const useIPLocation = (currentRequestId) => {
 /**
  * 将定位渲染并聚焦至地图
  */
-const applyLocationToMap = ({ longitude, latitude, isIp, city }) => {
+const applyLocationToMap = async ({ longitude, latitude, isIp, city }) => {
   // 如果此时已变成弹起状态，则不渲染
   if (!isActive.value) {
     return
@@ -406,6 +423,8 @@ const applyLocationToMap = ({ longitude, latitude, isIp, city }) => {
   if (!m) return
 
   if (currentMapType === 'cesium') {
+    const Cesium = await loadCesiumApi()
+    if (!isActive.value || !Cesium) return
     try {
       m.entities.removeById('currentLocation')
     } catch (_) {}
@@ -585,17 +604,17 @@ defineExpose({
   position: absolute;
   width: 56px;
   height: 56px;
-  background-color: #ffffff;
-  border: 2px solid #3085d6;
+  background: linear-gradient(160deg, rgba(6, 25, 23, 0.94) 0%, rgba(8, 31, 29, 0.95) 100%);
+  border: 1.5px solid rgba(94, 206, 144, 0.36);
   border-radius: 50%;
   cursor: pointer;
   z-index: 999;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(48, 133, 214, 0.2);
-  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
-  color: #3085d6;
+  box-shadow: 0 8px 24px rgba(0, 12, 10, 0.45);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  color: #5ece90;
   padding: 0;
   outline: none;
   user-select: none;
@@ -603,34 +622,29 @@ defineExpose({
 
 /* 默认弹起状态下的悬浮状态 */
 .location-btn:hover {
-  background-color: #f0f7ff;
-  color: #2563eb;
+  background: rgba(11, 38, 35, 0.96);
+  border-color: rgba(94, 206, 144, 0.58);
+  color: #edf7f3;
   transform: translateY(-2px) scale(1.05);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), 0 4px 10px rgba(48, 133, 214, 0.3);
+  box-shadow: 0 10px 26px rgba(0, 12, 10, 0.52);
 }
 
-/* 压下状态（激活状态）：凹陷内阴影、深色背景、白色图标、轻微下沉 */
+/* 压下状态（激活状态） */
 .location-btn.active {
-  background-color: #2563eb;
-  border-color: #1d4ed8;
-  color: #ffffff;
-  transform: translateY(2px) scale(0.94);
-  box-shadow: 
-    inset 0 4px 8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 3px rgba(0, 0, 0, 0.3),
-    0 1px 3px rgba(0, 0, 0, 0.2);
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border-color: #a7f3d0;
+  color: #031712;
+  transform: translateY(1px) scale(0.96);
+  box-shadow:
+    inset 0 3px 6px rgba(0, 20, 14, 0.35),
+    0 2px 8px rgba(94, 206, 144, 0.35);
 }
 
-/* 压下状态下的悬停状态：保持凹陷质感与下沉感，微加深背景色 */
 .location-btn.active:hover {
-  background-color: #1d4ed8;
-  border-color: #1e40af;
-  color: #ffffff;
-  transform: translateY(2px) scale(0.94);
-  box-shadow: 
-    inset 0 5px 10px rgba(0, 0, 0, 0.55),
-    inset 0 2px 4px rgba(0, 0, 0, 0.35),
-    0 1px 2px rgba(0, 0, 0, 0.2);
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
+  border-color: #bbf7d0;
+  color: #031712;
+  transform: translateY(1px) scale(0.96);
 }
 
 /* 图标过渡与样式 */
@@ -652,17 +666,17 @@ defineExpose({
 
 @keyframes pulse-active {
   0%, 100% {
-    filter: drop-shadow(0 0 2px rgba(37, 99, 235, 0.5));
+    filter: drop-shadow(0 0 2px rgba(94, 206, 144, 0.45));
     opacity: 1;
   }
   50% {
-    filter: drop-shadow(0 0 10px rgba(37, 99, 235, 0.85));
+    filter: drop-shadow(0 0 10px rgba(94, 206, 144, 0.85));
     opacity: 0.82;
   }
 }
 
 .dock-location-btn.loading .dock-icon {
-  color: var(--hud-accent, #38bdf8);
+  color: var(--hud-accent, #5ece90);
 }
 
 .dock-spin-icon {

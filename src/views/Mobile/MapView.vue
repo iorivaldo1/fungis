@@ -1498,23 +1498,23 @@ onBeforeUnmount(() => {
 }
 
 /* ========================================================================== *
- * 蓝调夜景 3D 模式自适应暗色悬浮控件与编辑抽屉
+ * 深邃翠绿暗夜 3D 模式自适应暗色悬浮控件与编辑抽屉
  * ========================================================================== */
 .is-night-3d,
 .is-night-3d .gl-map {
-  background-color: #0b1526;
+  background-color: #041311;
 }
 
 .is-night-3d .zoom-badge,
 .is-night-3d .mode-btn,
 .is-night-3d .layer-btn,
 .is-night-3d .locate-btn {
-  background: rgba(15, 23, 42, 0.88);
-  color: #f1f5f9;
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+  color: #edf7f3;
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 10, 9, 0.56);
 }
 
 .is-night-3d .theme-btn.active {
@@ -1523,91 +1523,93 @@ onBeforeUnmount(() => {
 }
 
 .is-night-3d .road-flow-btn.active {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.65);
-  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.78);
+  color: #5ece90;
+  border-color: rgba(94, 206, 144, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(94, 206, 144, 0.42);
 }
 
 .is-night-3d .edit-btn.active {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.7);
-  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.85);
+  color: #5ece90;
+  border-color: rgba(94, 206, 144, 0.7);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(94, 206, 144, 0.48);
 }
 
 .is-night-3d .locate-tip {
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(6, 24, 23, 0.94);
+  border: 1px solid rgba(94, 206, 144, 0.24);
 }
 
 .is-night-3d .building-card {
-  background: rgba(15, 23, 42, 0.92);
-  border-color: rgba(148, 163, 184, 0.24);
-  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.65);
-  color: #f1f5f9;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.95) 0%, rgba(6, 22, 26, 0.97) 100%);
+  border-color: rgba(94, 206, 144, 0.24);
+  box-shadow: 0 14px 34px rgba(0, 10, 9, 0.68);
+  color: #edf7f3;
 }
 
 .is-night-3d .card-header {
-  border-bottom-color: rgba(148, 163, 184, 0.16);
+  border-bottom-color: rgba(94, 206, 144, 0.16);
 }
 
 .is-night-3d .card-title,
 .is-night-3d .info-val {
-  color: #f8fafc;
+  color: #edf7f3;
 }
 
 .is-night-3d .info-label,
 .is-night-3d .floor-edit-label,
 .is-night-3d .floor-unit,
 .is-night-3d .height-calc-tip {
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .is-night-3d .close-card-btn {
-  background: rgba(51, 65, 85, 0.7);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.78);
+  color: #bed5cd;
 }
 
 .is-night-3d .close-card-btn:active {
-  background: rgba(71, 85, 105, 0.9);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.16);
+  color: #edf7f3;
 }
 
 .is-night-3d .badge-baked {
-  background: rgba(51, 65, 85, 0.75);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.8);
+  color: #bed5cd;
 }
 
 .is-night-3d .badge-edited {
-  background: rgba(14, 116, 144, 0.35);
-  color: #7dd3fc;
+  background: rgba(16, 185, 129, 0.22);
+  color: #5ece90;
 }
 
 .is-night-3d .floor-edit-section {
-  background: rgba(30, 41, 59, 0.65);
-  border-color: rgba(148, 163, 184, 0.18);
+  background: rgba(4, 18, 17, 0.72);
+  border-color: rgba(94, 206, 144, 0.18);
 }
 
 .is-night-3d .step-btn,
 .is-night-3d .floor-input {
-  background: rgba(15, 23, 42, 0.9);
-  border-color: rgba(148, 163, 184, 0.3);
-  color: #f8fafc;
+  background: rgba(4, 18, 17, 0.88);
+  border-color: rgba(94, 206, 144, 0.28);
+  color: #edf7f3;
 }
 
 .is-night-3d .step-btn:active:not([disabled]) {
-  background: rgba(30, 41, 59, 0.95);
+  background: rgba(94, 206, 144, 0.16);
 }
 
 .is-night-3d .height-val {
-  color: #38bdf8;
+  color: #5ece90;
 }
 
 .is-night-3d .save-btn {
-  background: #0284c7;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  color: #031712;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(52, 211, 153, 0.32);
 }
 
 .is-night-3d .save-btn:active:not([disabled]) {
-  background: #0369a1;
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
 }
 </style>

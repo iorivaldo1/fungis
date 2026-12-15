@@ -762,7 +762,7 @@ const handleJsonClearAll = () => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background-color: #0b1120;
+  background-color: #041311;
 }
 
 #map {
@@ -780,35 +780,37 @@ const handleJsonClearAll = () => {
   bottom: 20px;
   left: 20px;
   z-index: 1000;
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(94, 206, 144, 0.2);
   border-radius: 10px;
   padding: 6px 14px;
-  color: #f8fafc;
-  font-family: system-ui, -apple-system, sans-serif;
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.48), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   pointer-events: none;
   user-select: none;
 }
 
 .zoom-label {
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  font-weight: 600;
 }
 
 .zoom-num {
   font-weight: 700;
-  color: #38bdf8;
-  font-family: 'Courier New', Courier, monospace;
-  font-size: 15px;
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 14.5px;
 }
 
 /* 嵌入式面板在抽屉内占满宽度 */

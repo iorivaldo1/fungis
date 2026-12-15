@@ -322,7 +322,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     optimizeDeps: {
-      include: ['vue', 'vue-router', 'cesium']
+      include: ['vue', 'vue-router', 'leaflet', 'exifr', 'cesium']
     },
     build: {
       outDir: env.VITE_OUT_DIR || (process.env.GITHUB_ACTIONS ? 'fungis' : 'dist'),

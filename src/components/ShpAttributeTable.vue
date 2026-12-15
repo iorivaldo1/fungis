@@ -580,41 +580,52 @@ defineExpose({
   color: #334155;
 }
 
-/* Dark Theme Styling (Cesium) */
+/* Dark Theme Styling (Emerald Terrain Dark) */
 .shp-table-modal.dark {
-  background: rgba(15, 23, 42, 0.95);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
   backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #f8fafc;
+  border: 1px solid rgba(94, 206, 144, 0.20);
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(164, 236, 198, 0.06);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .shp-table-modal.dark .modal-header {
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(4, 18, 17, 0.72);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .shp-table-modal.dark .modal-title {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .shp-table-modal.dark .count-badge {
-  color: rgba(255, 255, 255, 0.6);
+  color: #90afa5;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .shp-table-modal.dark .search-input {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #f8fafc;
+  background: rgba(4, 18, 17, 0.80);
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  color: #edf7f3;
+}
+
+.shp-table-modal.dark .search-input:focus {
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.16);
 }
 
 .shp-table-modal.dark .action-btn {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.8);
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  color: #bed5cd;
 }
 
 .shp-table-modal.dark .action-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.34);
+  color: #edf7f3;
 }
 
 .toggle-vis-btn {
@@ -631,9 +642,9 @@ defineExpose({
 }
 
 .shp-table-modal.dark .toggle-vis-btn.active {
-  background: rgba(37, 99, 235, 0.4) !important;
-  color: #93c5fd !important;
-  border: 1px solid #3b82f6 !important;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.90) 0%, rgba(0, 102, 76, 0.76) 100%) !important;
+  color: #5ece90 !important;
+  border: 1px solid rgba(94, 206, 144, 0.40) !important;
 }
 
 .shp-table-modal.light .toggle-vis-btn.active {
@@ -643,42 +654,43 @@ defineExpose({
 }
 
 .shp-table-modal.dark .data-table th {
-  background: rgba(30, 41, 59, 0.9);
-  color: rgba(255, 255, 255, 0.8);
-  border-bottom: 2px solid rgba(255, 255, 255, 0.1);
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(6, 24, 23, 0.96);
+  color: #90afa5;
+  border-bottom: 1px solid rgba(94, 206, 144, 0.18);
+  border-right: 1px solid rgba(94, 206, 144, 0.08);
 }
 
 .shp-table-modal.dark .data-table td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  border-right: 1px solid rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.9);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.10);
+  border-right: 1px solid rgba(94, 206, 144, 0.06);
+  color: #bed5cd;
 }
 
 .shp-table-modal.dark .table-row:hover {
-  background: rgba(59, 130, 246, 0.2);
+  background: rgba(94, 206, 144, 0.10);
 }
 
 .shp-table-modal.dark .modal-footer {
-  background: rgba(30, 41, 59, 0.8);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(4, 18, 17, 0.76);
+  border-top: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .shp-table-modal.dark .page-btn {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #f8fafc;
+  background: rgba(11, 35, 33, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  color: #edf7f3;
 }
 
 .shp-table-modal.dark .page-btn:hover:not(:disabled) {
-  background: #3b82f6;
-  color: #ffffff;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border-color: #a7f3d0;
+  color: #031712;
 }
 
 .shp-table-modal.dark .page-select {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #f8fafc;
+  background: rgba(4, 18, 17, 0.85);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  color: #edf7f3;
 }
 
 /* 统一 box-sizing，避免带 padding/border 的控件被挤出容器 */
@@ -784,9 +796,9 @@ defineExpose({
 }
 
 .shp-table-modal.dark .no-dbf-banner {
-  background: rgba(30, 58, 138, 0.4);
-  border-bottom: 1px solid rgba(59, 130, 246, 0.3);
-  color: #93c5fd;
+  background: rgba(94, 206, 144, 0.12);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.28);
+  color: #c8f5dc;
 }
 
 .empty-tip {
@@ -795,7 +807,7 @@ defineExpose({
   justify-content: center;
   height: 100%;
   font-size: 14px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .table-container {
@@ -803,13 +815,13 @@ defineExpose({
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+  scrollbar-color: rgba(94, 206, 144, 0.30) transparent;
 }
 
 /* 细窄滚动条，尽量不遮挡表格内容 */
 .table-container::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 .table-container::-webkit-scrollbar-track {
@@ -817,12 +829,12 @@ defineExpose({
 }
 
 .table-container::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.45);
-  border-radius: 4px;
+  background: rgba(94, 206, 144, 0.24);
+  border-radius: 999px;
 }
 
 .table-container::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.7);
+  background: rgba(94, 206, 144, 0.44);
 }
 
 .table-container::-webkit-scrollbar-corner {
@@ -865,14 +877,14 @@ defineExpose({
 
 .label-toggle-btn:hover {
   opacity: 1;
-  background: rgba(59, 130, 246, 0.15);
+  background: rgba(94, 206, 144, 0.16);
 }
 
 .label-toggle-btn.active {
   opacity: 1;
-  background: rgba(59, 130, 246, 0.25);
-  border-color: #3b82f6;
-  box-shadow: 0 0 6px rgba(59, 130, 246, 0.4);
+  background: rgba(94, 206, 144, 0.24);
+  border-color: #5ece90;
+  box-shadow: 0 0 6px rgba(94, 206, 144, 0.38);
 }
 
 .data-table th,
@@ -895,6 +907,8 @@ defineExpose({
   width: 44px;
   min-width: 44px;
   text-align: center;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .table-row {
@@ -904,15 +918,15 @@ defineExpose({
 
 @keyframes shpRowPulse {
   0% {
-    background-color: rgba(59, 130, 246, 0.8) !important;
-    box-shadow: inset 0 0 16px rgba(59, 130, 246, 0.9);
+    background-color: rgba(94, 206, 144, 0.48) !important;
+    box-shadow: inset 0 0 16px rgba(94, 206, 144, 0.65);
   }
   50% {
-    background-color: rgba(59, 130, 246, 0.45) !important;
-    box-shadow: inset 0 0 8px rgba(59, 130, 246, 0.6);
+    background-color: rgba(94, 206, 144, 0.28) !important;
+    box-shadow: inset 0 0 8px rgba(94, 206, 144, 0.42);
   }
   100% {
-    background-color: rgba(59, 130, 246, 0.3) !important;
+    background-color: rgba(94, 206, 144, 0.18) !important;
     box-shadow: none;
   }
 }
@@ -922,8 +936,8 @@ defineExpose({
 }
 
 .table-row.is-selected {
-  background: rgba(59, 130, 246, 0.3) !important;
-  color: #38bdf8 !important;
+  background: rgba(94, 206, 144, 0.18) !important;
+  color: #5ece90 !important;
   font-weight: 600;
 }
 

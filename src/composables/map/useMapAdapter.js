@@ -126,7 +126,7 @@ const ENGINE_IMPLS = {
             if (prop === 'on' || prop === 'addEventListener') {
               return (type, fn, ctx) => {
                 const wrapped = (...args) => { if (visible) fn.apply(ctx, args) }
-                wrappers.set(key(type, fn), wrapped)
+                wrappers.set(key(type, fn), { type, wrapped, ctx })
                 target.on(type, wrapped, ctx)
                 return facade
               }
@@ -134,7 +134,8 @@ const ENGINE_IMPLS = {
             if (prop === 'off' || prop === 'removeEventListener') {
               return (type, fn, ctx) => {
                 const k = key(type, fn)
-                target.off(type, wrappers.get(k) || fn, ctx)
+                const rec = wrappers.get(k)
+                target.off(type, rec ? rec.wrapped : fn, ctx)
                 wrappers.delete(k)
                 return facade
               }
@@ -177,7 +178,13 @@ const ENGINE_IMPLS = {
         isVisible: () => visible,
         size: () => Object.keys(group._layers || {}).length,
         dispose() {
-          if (host.map && host.map.hasLayer(group)) host.map.removeLayer(group)
+          visible = false
+          if (host.map) {
+            if (host.map.hasLayer(group)) host.map.removeLayer(group)
+            wrappers.forEach((rec) => {
+              host.map.off(rec.type, rec.wrapped, rec.ctx)
+            })
+          }
           group.clearLayers()
           wrappers.clear()
           host.scopes.delete(scope)

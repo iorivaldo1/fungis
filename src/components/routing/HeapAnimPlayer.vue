@@ -10,7 +10,7 @@
       <div class="anim-bar-stats">
         <span>步骤: <b style="color:#fbbf24;">{{ stepIndex }}</b> / <span>{{ totalSteps }}</span></span>
         <span class="anim-stat-sep">|</span>
-        <span>节点: <span style="color:#38bdf8; font-family:monospace;">{{ nodeInfoText }}</span></span>
+        <span>节点: <span style="color:#5ece90; font-family:'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums;">{{ nodeInfoText }}</span></span>
         <button type="button" class="anim-close-btn" @click="emit('clear')" title="关闭动画">&times;</button>
       </div>
     </div>
@@ -95,14 +95,15 @@ function onSpeedInput(e) {
   z-index: 1050;
   width: 780px;
   max-width: calc(100vw - 360px);
-  background: rgba(15, 23, 42, 0.95);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.95) 0%, rgba(6, 22, 26, 0.98) 100%);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  border: 1px solid rgba(94, 206, 144, 0.26);
   border-radius: 14px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 24px rgba(245, 158, 11, 0.15);
+  box-shadow: 0 20px 48px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   padding: 12px 18px;
-  color: #f8fafc;
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -141,7 +142,7 @@ function onSpeedInput(e) {
 .anim-title {
   font-size: 13.5px;
   font-weight: 700;
-  color: #fbbf24;
+  color: #edf7f3;
   letter-spacing: 0.3px;
 }
 
@@ -153,9 +154,9 @@ function onSpeedInput(e) {
 }
 
 .anim-badge-idle {
-  background: rgba(148, 163, 184, 0.15);
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(144, 175, 165, 0.14);
+  color: #90afa5;
+  border: 1px solid rgba(144, 175, 165, 0.28);
 }
 
 .anim-badge-push {
@@ -187,13 +188,12 @@ function onSpeedInput(e) {
 }
 
 .anim-badge-done {
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(94, 206, 144, 0.2);
+  color: #5ece90;
+  border: 1px solid rgba(94, 206, 144, 0.5);
 }
 
 @keyframes badgePulse {
-
   0%,
   100% {
     opacity: 0.85;
@@ -201,7 +201,7 @@ function onSpeedInput(e) {
 
   50% {
     opacity: 1;
-    filter: brightness(1.2);
+    filter: brightness(1.18);
   }
 }
 
@@ -210,19 +210,20 @@ function onSpeedInput(e) {
   align-items: center;
   gap: 10px;
   font-size: 12px;
-  color: #cbd5e1;
+  color: #bed5cd;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
 }
 
 .anim-stat-sep {
-  color: rgba(255, 255, 255, 0.2);
+  color: rgba(94, 206, 144, 0.26);
 }
 
 .anim-close-btn {
   background: none;
   border: none;
-  color: #94a3b8;
+  color: #90afa5;
   font-size: 18px;
   cursor: pointer;
   padding: 0 4px;
@@ -231,13 +232,14 @@ function onSpeedInput(e) {
 }
 
 .anim-close-btn:hover {
-  color: #ef4444;
+  color: #f87171;
 }
 
 .anim-progress-track {
   width: 100%;
   height: 5px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(4, 18, 17, 0.82);
+  border: 1px solid rgba(94, 206, 144, 0.14);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -245,7 +247,7 @@ function onSpeedInput(e) {
 .anim-progress-fill {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, #f59e0b, #10b981, #38bdf8);
+  background: linear-gradient(90deg, #f59e0b, #34d399, #5ece90);
   border-radius: 4px;
   transition: width 0.08s linear;
 }
@@ -265,15 +267,15 @@ function onSpeedInput(e) {
 }
 
 .anim-ctrl-btn {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: #f8fafc;
+  background: rgba(11, 35, 33, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  color: #edf7f3;
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -281,9 +283,15 @@ function onSpeedInput(e) {
 }
 
 .anim-ctrl-btn:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.18);
+  border-color: rgba(94, 206, 144, 0.46);
+  color: #5ece90;
+}
+
+.anim-ctrl-btn:focus-visible,
+.anim-close-btn:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 .anim-ctrl-btn:disabled {
@@ -295,7 +303,7 @@ function onSpeedInput(e) {
 
 .btn-anim-stop:hover {
   background: rgba(239, 68, 68, 0.2) !important;
-  border-color: rgba(239, 68, 68, 0.4) !important;
+  border-color: rgba(239, 68, 68, 0.44) !important;
   color: #f87171 !important;
 }
 
@@ -304,23 +312,24 @@ function onSpeedInput(e) {
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
-  color: #cbd5e1;
+  color: #bed5cd;
 }
 
 .anim-speed-group input[type="range"] {
   width: 75px;
   cursor: pointer;
-  accent-color: #f59e0b;
+  accent-color: #5ece90;
 }
 
 .anim-speed-badge {
   font-size: 10.5px;
-  font-family: monospace;
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  background: rgba(94, 206, 144, 0.14);
+  color: #5ece90;
   padding: 1px 5px;
   border-radius: 4px;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  border: 1px solid rgba(94, 206, 144, 0.32);
   display: inline-block;
   min-width: 62px;
   text-align: center;
@@ -332,7 +341,17 @@ function onSpeedInput(e) {
   align-items: center;
   gap: 12px;
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ctrl-bar,
+  .anim-badge-push,
+  .anim-badge-pop,
+  .anim-badge-top,
+  .anim-badge-edge {
+    animation: none;
+  }
 }
 
 .legend-item {

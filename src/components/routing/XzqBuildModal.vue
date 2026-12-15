@@ -203,15 +203,15 @@ const emit = defineEmits(['close', 'switch-level', 'select-item', 'scroll', 'sub
 </script>
 
 <style scoped>
-/* 共用控件与 Modal 外壳副本（父页 <style scoped> 不作用于子组件内部元素，需本地复制） */
+/* 共用控件与 Modal 外壳副本 */
 .form-group {
-  margin-bottom: 4px;
+  margin-bottom: 12px;
 }
 
 .form-label {
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #90afa5;
   margin-bottom: 7px;
   display: flex;
   justify-content: space-between;
@@ -220,185 +220,95 @@ const emit = defineEmits(['close', 'switch-level', 'select-item', 'scroll', 'sub
 }
 
 .coord-input {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  padding: 6px 10px;
-  color: #e2e8f0;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   outline: none;
-  transition: all 0.2s ease;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.coord-input::placeholder {
+  color: #64877c;
 }
 
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
 }
 
+.full-width-input,
 .full-width-select {
   width: 100%;
-  cursor: pointer;
-}
-
-/* 行政级别单选圆点样式 */
-.level-radio-group {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 6px 0 8px 0;
-  padding: 4px 6px;
-  background: rgba(15, 23, 42, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-}
-
-.level-radio-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 12px;
-  color: #94a3b8;
-  transition: all 0.2s ease;
-}
-
-.level-radio-item:hover {
-  color: #e2e8f0;
-}
-
-.level-radio-item.active {
-  color: #38bdf8;
-  font-weight: 600;
-}
-
-.level-radio-item input[type="radio"] {
-  display: none;
-}
-
-.radio-dot {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(15, 23, 42, 0.85);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-
-.level-radio-item:hover .radio-dot {
-  border-color: rgba(56, 189, 248, 0.7);
-}
-
-.level-radio-item.active .radio-dot {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.15);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
-}
-
-.level-radio-item.active .radio-dot::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #38bdf8;
-}
-
-
-select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
 }
 
 .pick-btn {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.34);
+  color: #5ece90;
   border-radius: 6px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   font-size: 11.5px;
+  font-weight: 600;
   line-height: 18px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
 }
 
 .pick-btn:hover {
-  background: rgba(56, 189, 248, 0.3);
+  background: rgba(94, 206, 144, 0.22);
+  border-color: rgba(94, 206, 144, 0.52);
+  color: #edf7f3;
 }
 
 .pick-btn.active {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  color: #edf7f3;
+  border-color: rgba(94, 206, 144, 0.65);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.3);
 }
-
-
-.btn-upload-shp-badge {
-  padding: 2px 10px;
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.45);
-}
-
-.btn-upload-shp-badge:hover {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: #34d399;
-  color: #ffffff;
-}
-
-
-
 
 .btn-submit {
   flex: 2;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
-  padding: 9px;
+  padding: 9px 14px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
 
-.btn-reset {
-  flex: 1;
-  background: rgba(51, 65, 85, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
-  border-radius: 8px;
-  padding: 9px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-reset:hover {
-  background: rgba(71, 85, 105, 0.8);
-  color: #ffffff;
+.pick-btn:focus-visible,
+.btn-submit:focus-visible,
+.btn-enter-network:focus-visible,
+.btn-retry-build:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 /* Modal 弹窗样式 */
@@ -408,8 +318,9 @@ select.coord-input option {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(11, 17, 32, 0.75);
+  background: rgba(3, 14, 13, 0.78);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -417,16 +328,16 @@ select.coord-input option {
 }
 
 .modal-content {
-  background: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  border-radius: 14px;
   width: 90%;
   max-width: 600px;
   padding: 20px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-  color: #f8fafc;
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(94, 206, 144, 0.08);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
-
 
 .modal-header {
   display: flex;
@@ -434,23 +345,24 @@ select.coord-input option {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .modal-title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
 }
 
 .modal-close {
   font-size: 20px;
   cursor: pointer;
-  color: #94a3b8;
+  color: #90afa5;
+  transition: color 0.18s ease;
 }
 
 .modal-close:hover {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .modal-footer {
@@ -460,15 +372,14 @@ select.coord-input option {
 }
 
 /* 行政区划相交 Modal 特有样式 */
-
 .existing-filter-tip {
   margin-top: 8px;
   padding: 6px 12px;
   font-size: 12px;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  border-radius: 6px;
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.1);
+  border: 1px solid rgba(94, 206, 144, 0.28);
+  border-radius: 7px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -487,42 +398,49 @@ select.coord-input option {
 
 .loading-hint {
   font-size: 12px;
-  color: #38bdf8;
+  color: #5ece90;
   padding: 4px;
 }
 
 .scroll-more-hint {
   text-align: center;
   font-size: 11.5px;
-  color: #38bdf8;
+  color: #5ece90;
   padding: 8px;
-  background: rgba(56, 189, 248, 0.08);
-  border-top: 1px dashed rgba(56, 189, 248, 0.25);
+  background: rgba(94, 206, 144, 0.08);
+  border-top: 1px dashed rgba(94, 206, 144, 0.24);
   user-select: none;
 }
 
 .scroll-more-hint.end-hint {
-  color: #64748b;
+  color: #64877c;
   background: transparent;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid rgba(94, 206, 144, 0.1);
 }
 
 .xzq-list-wrapper {
   max-height: 260px;
   overflow-y: auto;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
+  background: rgba(4, 18, 17, 0.72);
   margin-top: 8px;
 }
 
-.loading-state {
+.xzq-list-wrapper::-webkit-scrollbar {
+  width: 5px;
+}
+
+.xzq-list-wrapper::-webkit-scrollbar-thumb {
+  background: rgba(94, 206, 144, 0.26);
+  border-radius: 6px;
+}
+
+.loading-state,
+.empty-state {
   padding: 16px;
   text-align: center;
-  color: #38bdf8;
-  padding: 16px;
-  text-align: center;
-  color: #94a3b8;
+  color: #90afa5;
   font-size: 12px;
 }
 
@@ -535,24 +453,24 @@ select.coord-input option {
 .xzq-table thead {
   position: sticky;
   top: 0;
-  background: #1e293b;
+  background: #07201e;
   z-index: 2;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 4px rgba(0, 10, 9, 0.45);
 }
 
 .xzq-table th {
   padding: 8px 10px;
   text-align: left;
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 600;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.18);
   white-space: nowrap;
 }
 
 .xzq-table td {
   padding: 8px 10px;
-  color: #e2e8f0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: #edf7f3;
+  border-bottom: 1px solid rgba(94, 206, 144, 0.08);
   white-space: nowrap;
 }
 
@@ -562,7 +480,7 @@ select.coord-input option {
 }
 
 .xzq-table tbody tr:hover {
-  background: rgba(56, 189, 248, 0.12);
+  background: rgba(94, 206, 144, 0.12);
 }
 
 .selected-summary-bar {
@@ -571,40 +489,44 @@ select.coord-input option {
   gap: 8px;
   margin-top: 8px;
   padding: 6px 10px;
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  border-radius: 6px;
+  background: rgba(94, 206, 144, 0.1);
+  border: 1px solid rgba(94, 206, 144, 0.3);
+  border-radius: 7px;
   font-size: 12px;
 }
 
 .summary-label {
-  color: #94a3b8;
+  color: #90afa5;
   white-space: nowrap;
 }
 
 .summary-value {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 700;
 }
 
 .xzq-table tbody tr.selected {
-  background: rgba(2, 132, 199, 0.35);
-  border-left: 3px solid #38bdf8;
+  background: rgba(0, 96, 72, 0.42);
+  border-left: 3px solid #5ece90;
 }
 
 .upload-msg {
   margin-top: 10px;
   font-size: 12px;
+  padding: 8px 12px;
+  background: rgba(4, 18, 17, 0.8);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  border-radius: 7px;
 }
 
 /* 实时百分比进度卡片样式 */
 .xzq-progress-card {
   margin-top: 14px;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(4, 18, 17, 0.86);
+  border: 1px solid rgba(94, 206, 144, 0.32);
   border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 10, 9, 0.52), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   animation: cardFadeIn 0.3s ease-out;
@@ -635,15 +557,15 @@ select.coord-input option {
   align-items: center;
   gap: 8px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: #edf7f3;
 }
 
 .pulse-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #38bdf8;
-  box-shadow: 0 0 8px #38bdf8;
+  background: #5ece90;
+  box-shadow: 0 0 8px #5ece90;
   animation: pulseGlow 1.5s infinite;
 }
 
@@ -651,34 +573,35 @@ select.coord-input option {
   0% {
     transform: scale(0.9);
     opacity: 0.8;
-    box-shadow: 0 0 4px #38bdf8;
+    box-shadow: 0 0 4px #5ece90;
   }
 
   50% {
     transform: scale(1.3);
     opacity: 1;
-    box-shadow: 0 0 12px #38bdf8;
+    box-shadow: 0 0 12px #5ece90;
   }
 
   100% {
     transform: scale(0.9);
     opacity: 0.8;
-    box-shadow: 0 0 4px #38bdf8;
+    box-shadow: 0 0 4px #5ece90;
   }
 }
 
 .progress-timer-pill {
   padding: 3px 10px;
   border-radius: 20px;
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #94a3b8;
+  background: rgba(11, 35, 33, 0.86);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  color: #90afa5;
   font-size: 11.5px;
 }
 
 .progress-timer-pill strong {
-  color: #38bdf8;
-  font-family: monospace;
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
 
@@ -700,9 +623,9 @@ select.coord-input option {
   padding: 2px 7px;
   font-size: 10.5px;
   font-weight: 700;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.14);
+  border: 1px solid rgba(94, 206, 144, 0.34);
   border-radius: 4px;
   letter-spacing: 0.5px;
 }
@@ -710,7 +633,7 @@ select.coord-input option {
 .stage-title-text {
   font-size: 13.5px;
   font-weight: 600;
-  color: #e2e8f0;
+  color: #edf7f3;
 }
 
 .percent-num-col {
@@ -722,8 +645,9 @@ select.coord-input option {
 .percent-num {
   font-size: 32px;
   font-weight: 800;
-  font-family: 'JetBrains Mono', 'Roboto Mono', monospace;
-  background: linear-gradient(135deg, #38bdf8, #818cf8, #c084fc);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(135deg, #5ece90, #34d399, #a7f3d0);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -731,29 +655,29 @@ select.coord-input option {
 .percent-symbol {
   font-size: 16px;
   font-weight: 700;
-  color: #818cf8;
+  color: #5ece90;
   margin-left: 2px;
 }
 
 .progress-track {
   height: 8px;
   width: 100%;
-  background: rgba(30, 41, 59, 0.8);
+  background: rgba(11, 35, 33, 0.85);
   border-radius: 6px;
   overflow: hidden;
   position: relative;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 3px rgba(0, 10, 9, 0.55);
+  border: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #0284c7, #38bdf8, #818cf8, #a855f7);
+  background: linear-gradient(90deg, #059669, #34d399, #5ece90, #a7f3d0);
   background-size: 200% 100%;
   border-radius: 6px;
   transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.55);
 }
 
 .progress-shimmer {
@@ -762,7 +686,7 @@ select.coord-input option {
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
   animation: shimmerMove 2s infinite linear;
 }
 
@@ -782,7 +706,7 @@ select.coord-input option {
   gap: 6px;
   margin-top: 8px;
   font-size: 12px;
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .detail-icon {
@@ -800,7 +724,7 @@ select.coord-input option {
   justify-content: space-between;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(94, 206, 144, 0.14);
   position: relative;
 }
 
@@ -811,7 +735,7 @@ select.coord-input option {
   gap: 4px;
   flex: 1;
   text-align: center;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease;
 }
 
 .step-circle {
@@ -823,47 +747,47 @@ select.coord-input option {
   justify-content: center;
   font-size: 10.5px;
   font-weight: 700;
-  background: #1e293b;
-  border: 2px solid #475569;
-  color: #64748b;
+  background: rgba(11, 35, 33, 0.85);
+  border: 2px solid rgba(94, 206, 144, 0.28);
+  color: #64877c;
   transition: all 0.3s;
 }
 
 .step-name {
   font-size: 10.5px;
-  color: #64748b;
+  color: #64877c;
   transition: color 0.3s;
   white-space: nowrap;
 }
 
 .step-item.active .step-circle {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: #38bdf8;
-  color: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+  background: rgba(94, 206, 144, 0.18);
+  border-color: #5ece90;
+  color: #5ece90;
+  box-shadow: 0 0 10px rgba(94, 206, 144, 0.5);
 }
 
 .step-item.active .step-name {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 600;
 }
 
 .step-item.completed .step-circle {
-  background: #10b981;
-  border-color: #10b981;
-  color: #ffffff;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+  background: #34d399;
+  border-color: #34d399;
+  color: #031712;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
 }
 
 .step-item.completed .step-name {
-  color: #10b981;
+  color: #34d399;
 }
 
 .step-spinner {
   width: 10px;
   height: 10px;
   border: 2px solid transparent;
-  border-top-color: #38bdf8;
+  border-top-color: #5ece90;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -880,9 +804,9 @@ select.coord-input option {
 
 /* 成功卡片样式 */
 .xzq-progress-card.card-success {
-  border-color: rgba(16, 185, 129, 0.5);
-  box-shadow: 0 8px 32px rgba(16, 185, 129, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  background: rgba(6, 78, 59, 0.35);
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: 0 8px 32px rgba(16, 185, 129, 0.2), inset 0 1px 0 rgba(94, 206, 144, 0.14);
+  background: rgba(6, 52, 42, 0.52);
 }
 
 .success-icon {
@@ -890,9 +814,9 @@ select.coord-input option {
 }
 
 .tag-success {
-  color: #10b981 !important;
+  color: #34d399 !important;
   background: rgba(16, 185, 129, 0.18) !important;
-  border-color: rgba(16, 185, 129, 0.35) !important;
+  border-color: rgba(52, 211, 153, 0.4) !important;
 }
 
 .num-success {
@@ -903,13 +827,13 @@ select.coord-input option {
 
 .fill-success {
   background: linear-gradient(90deg, #059669, #10b981, #34d399) !important;
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.8) !important;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.7) !important;
 }
 
 .build-success-action-bar {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(16, 185, 129, 0.25);
+  border-top: 1px solid rgba(52, 211, 153, 0.25);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -918,12 +842,13 @@ select.coord-input option {
 
 .countdown-hint {
   font-size: 12px;
-  color: #a7f3d0;
+  color: #bed5cd;
 }
 
 .countdown-hint strong {
-  color: #34d399;
-  font-family: monospace;
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
 }
 
@@ -931,31 +856,32 @@ select.coord-input option {
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 700;
-  color: #ffffff;
-  background: linear-gradient(135deg, #059669, #10b981);
-  border: 1px solid #34d399;
+  color: #031712;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.55);
   border-radius: 6px;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.34);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
   white-space: nowrap;
 }
 
 .btn-enter-network:hover {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.6);
+  box-shadow: 0 6px 18px rgba(94, 206, 144, 0.44);
 }
 
 .btn-success-done {
-  background: linear-gradient(135deg, #059669, #10b981) !important;
-  border-color: #34d399 !important;
-  color: #ffffff !important;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%) !important;
+  border-color: rgba(116, 221, 162, 0.55) !important;
+  color: #031712 !important;
 }
 
 /* 失败卡片样式 */
 .xzq-progress-card.card-failed {
   border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(127, 29, 29, 0.2);
+  background: rgba(127, 29, 29, 0.22);
 }
 
 .fail-icon {
@@ -963,9 +889,9 @@ select.coord-input option {
 }
 
 .tag-fail {
-  color: #ef4444 !important;
-  background: rgba(239, 68, 68, 0.15) !important;
-  border-color: rgba(239, 68, 68, 0.3) !important;
+  color: #f87171 !important;
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.34) !important;
 }
 
 .num-fail {
@@ -982,17 +908,17 @@ select.coord-input option {
 .step-item.failed .step-circle {
   background: rgba(239, 68, 68, 0.2);
   border-color: #ef4444;
-  color: #ef4444;
+  color: #f87171;
 }
 
 .step-item.failed .step-name {
-  color: #ef4444;
+  color: #f87171;
 }
 
 .build-failed-action-bar {
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(239, 68, 68, 0.2);
+  border-top: 1px solid rgba(239, 68, 68, 0.22);
   display: flex;
   justify-content: flex-end;
 }
@@ -1006,10 +932,19 @@ select.coord-input option {
   border: 1px solid #ef4444;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.2s ease;
 }
 
 .btn-retry-build:hover {
   background: #ef4444;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xzq-progress-card,
+  .pulse-dot,
+  .progress-shimmer,
+  .step-spinner {
+    animation: none;
+  }
 }
 </style>

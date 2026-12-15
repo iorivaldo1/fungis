@@ -1,6 +1,6 @@
 /* =========================================================================
    OSM 矢量切片页专用浮层样式（瓦片查询按钮 / 提示 / 坐标胶囊 / 瓦片弹窗）
-   由 MapLibreOSM.vue 按需加载，类名统一 osm- 前缀避免与旗舰页冲突
+   由 MapLibreOSM.vue 按需加载，统一对齐首页深邃翠绿暗夜风（Emerald Terrain Dark）
    ========================================================================= */
 
 /* 1. 左上角瓦片查询按钮（贴在 Zoom 徽章右侧） */
@@ -12,61 +12,69 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    height: 34px;
+    height: 36px;
     padding: 0 12px;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(94, 206, 144, 0.2);
+    background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    color: #e2e8f0;
+    color: #bed5cd;
     font-size: 12.5px;
     font-weight: 600;
-    font-family: inherit;
+    font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
     cursor: pointer;
     user-select: none;
-    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 6px 20px rgba(0, 10, 9, 0.44), inset 0 1px 0 rgba(94, 206, 144, 0.08);
+    transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .osm-tile-query-btn:hover {
-    border-color: #38bdf8;
-    color: #38bdf8;
-    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.22);
+    border-color: rgba(94, 206, 144, 0.48);
+    color: #5ece90;
+    box-shadow: 0 8px 22px rgba(0, 10, 9, 0.54), 0 0 14px rgba(94, 206, 144, 0.16);
+}
+
+.osm-tile-query-btn:focus-visible {
+    outline: 2px solid #5ece90;
+    outline-offset: 2px;
 }
 
 .osm-tile-query-btn.active {
-    background: #0284c7;
-    border-color: #38bdf8;
-    color: #ffffff;
-    box-shadow: 0 0 16px rgba(56, 189, 248, 0.42);
+    background: linear-gradient(160deg, rgba(0, 77, 58, 0.94) 0%, rgba(0, 102, 76, 0.86) 100%);
+    border-color: rgba(94, 206, 144, 0.65);
+    color: #edf7f3;
+    box-shadow: 0 6px 20px rgba(0, 10, 9, 0.5), 0 0 16px rgba(94, 206, 144, 0.28);
 }
 
 .osm-tile-query-btn .osm-status-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background-color: #64748b;
-    transition: all 0.2s ease;
+    background-color: #64877c;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .osm-tile-query-btn.active .osm-status-dot {
-    background-color: #4ade80;
-    box-shadow: 0 0 8px #4ade80;
+    background-color: #5ece90;
+    box-shadow: 0 0 8px rgba(94, 206, 144, 0.8);
 }
 
 /* 2. 开启后的操作提示 */
 .osm-query-hint {
     position: absolute;
-    top: 58px;
+    top: 60px;
     left: 112px;
     z-index: 1000;
-    padding: 4px 10px;
-    border-radius: 7px;
-    background: rgba(15, 23, 42, 0.86);
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    color: #38bdf8;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+    border: 1px solid rgba(94, 206, 144, 0.3);
+    color: #5ece90;
     font-size: 11.5px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 6px 18px rgba(0, 10, 9, 0.42);
     pointer-events: none;
 }
 
@@ -78,56 +86,58 @@
     z-index: 1000;
     padding: 6px 14px;
     border-radius: 20px;
-    background: rgba(15, 23, 42, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #94a3b8;
+    background: linear-gradient(155deg, rgba(8, 28, 26, 0.9) 0%, rgba(6, 22, 26, 0.92) 100%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(94, 206, 144, 0.18);
+    color: #90afa5;
     font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 8px 24px rgba(0, 10, 9, 0.46), inset 0 1px 0 rgba(94, 206, 144, 0.08);
     pointer-events: none;
     white-space: nowrap;
 }
 
 .osm-coord-pill b {
-    color: #38bdf8;
+    color: #5ece90;
     font-weight: 600;
 }
 
-/* 4. 瓦片信息弹窗（深色磨砂玻璃） */
+/* 4. 瓦片信息弹窗（深邃翠绿磨砂玻璃） */
 .osm-tile-popup .maplibregl-popup-content {
-    background: rgba(15, 23, 42, 0.94) !important;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-    padding: 8px 10px;
-    color: #f1f5f9;
+    background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%) !important;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(94, 206, 144, 0.34);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0, 10, 9, 0.65);
+    padding: 9px 11px;
+    color: #edf7f3;
 }
 
 .osm-tile-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip {
-    border-bottom-color: rgba(15, 23, 42, 0.94);
+    border-bottom-color: rgba(8, 28, 26, 0.96);
 }
 
 .osm-tile-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
-    border-top-color: rgba(15, 23, 42, 0.94);
+    border-top-color: rgba(6, 22, 26, 0.98);
 }
 
 .osm-tile-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-    border-right-color: rgba(15, 23, 42, 0.94);
+    border-right-color: rgba(8, 28, 26, 0.96);
 }
 
 .osm-tile-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-    border-left-color: rgba(15, 23, 42, 0.94);
+    border-left-color: rgba(8, 28, 26, 0.96);
 }
 
 .osm-tile-popup .maplibregl-popup-close-button {
-    color: #94a3b8;
+    color: #90afa5;
     padding: 2px 6px;
     font-size: 14px;
     outline: none;
+    transition: color 0.15s ease;
 }
 
 .osm-tile-popup .maplibregl-popup-close-button:hover {
@@ -137,11 +147,11 @@
 
 .osm-tile-popup-body {
     min-width: 200px;
-    max-width: 240px;
+    max-width: 248px;
     font-size: 11px;
-    line-height: 1.45;
-    color: #e2e8f0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+    line-height: 1.48;
+    color: #bed5cd;
+    font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 .osm-tile-popup-header {
@@ -150,8 +160,8 @@
     align-items: center;
     margin-bottom: 6px;
     padding-bottom: 5px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    color: #38bdf8;
+    border-bottom: 1px solid rgba(94, 206, 144, 0.16);
+    color: #5ece90;
     font-size: 11.5px;
     font-weight: 700;
 }
@@ -164,39 +174,47 @@
 }
 
 .osm-tile-popup-label {
-    color: #94a3b8;
+    color: #90afa5;
 }
 
 .osm-tile-popup-val {
-    color: #f8fafc;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #edf7f3;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
 }
 
 .osm-tile-popup-path {
-    margin-top: 5px;
-    padding: 4px 6px;
-    border-radius: 5px;
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    background: rgba(56, 189, 248, 0.08);
-    color: #7dd3fc;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    margin-top: 6px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(94, 206, 144, 0.26);
+    background: rgba(94, 206, 144, 0.08);
+    color: #a7f3d0;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 10px;
     word-break: break-all;
 }
 
 .osm-tile-popup-path b {
-    color: #38bdf8;
+    color: #5ece90;
 }
 
 .osm-tile-overscaled-badge {
     display: inline-block;
-    margin-top: 4px;
+    margin-top: 5px;
     padding: 2px 6px;
     border-radius: 4px;
-    border: 1px solid #f59e0b;
-    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.16);
     color: #fbbf24;
     font-size: 10.5px;
-    font-weight: 500;
+    font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .osm-tile-query-btn,
+    .osm-tile-query-btn .osm-status-dot {
+        transition: none;
+    }
 }

@@ -31,7 +31,8 @@ const EMPTY_ANIM = {
   stepCur: 0,
   stepTotal: 0,
   progress: 0,
-  speedMs: 40
+  speedMs: 40,
+  nodeInfoText: '--'
 }
 
 // 步骤切换只换三张卡，内容相同时不换引用，避免整列重绘
@@ -80,6 +81,7 @@ export function useRouteNav({ getManager = () => window.PgrbRouteManager } = {})
     anim.stepTotal = animData.stepTotal
     anim.progress = animData.progress
     anim.speedMs = animData.speedMs
+    anim.nodeInfoText = animData.nodeInfoText || '--'
 
     routeVisible.value = snapshot.routeVisible !== false
   }
@@ -135,7 +137,10 @@ export function useRouteNav({ getManager = () => window.PgrbRouteManager } = {})
     closeAnimBar: () => call('stopAndClearAnimation'),
     stopAnim: () => call('stopAndClearAnimation'),
     togglePlay: () => call('toggleAnimPlayPause'),
-    firstStep: () => call('renderUpToStep', 1),
+    firstStep: () => {
+      call('pauseAnim')
+      call('renderUpToStep', 1)
+    },
     prevAnim: () => call('stepAnim', -1),
     nextAnim: () => call('stepAnim', 1),
     lastStep: () => call('jumpAnimLast'),

@@ -257,6 +257,8 @@
             this.currentAnimEdgesGeojson = { type: 'FeatureCollection', features: [] };
             this.currentAnimNodesGeojson = { type: 'FeatureCollection', features: [] };
             this.currentAnimOptimalGeojson = { type: 'FeatureCollection', features: [] };
+            this.currentAnimDashGeojson = { type: 'FeatureCollection', features: [] };
+            this.routeVisibleBeforeAnim = null;
             this.currentWarningPopup = null;
             this.isOptimalPathDrawn = false;
             this.lastNavClickTime = 0;
@@ -315,7 +317,8 @@
                 stepCur: 0,
                 stepTotal: 0,
                 progress: 0,
-                speedMs: 40
+                speedMs: 40,
+                nodeInfoText: '--'
             };
             this.routeVisible = true;
 
@@ -732,7 +735,7 @@
                 });
             }
 
-            // 7. A* 演进动画图层
+            // 7. A* 演进动画图层（渲染叠序：待拓展金边/已出堆绿边 → 最优路径光晕与核心线 → 吸附虚线 → 顶点圆点）
             if (!map.getSource('anim-edges-source')) {
                 map.addSource('anim-edges-source', {
                     type: 'geojson',
@@ -748,6 +751,50 @@
                         'line-color': ['coalesce', ['get', 'color'], '#d97706'],
                         'line-width': ['coalesce', ['get', 'weight'], 3],
                         'line-opacity': ['coalesce', ['get', 'opacity'], 0.8]
+                    },
+                    layout: { 'line-cap': 'round', 'line-join': 'round' }
+                });
+            }
+            if (!map.getSource('anim-optimal-source')) {
+                map.addSource('anim-optimal-source', {
+                    type: 'geojson',
+                    data: this.currentAnimOptimalGeojson
+                });
+            }
+            if (!map.getLayer('anim-optimal-glow')) {
+                map.addLayer({
+                    id: 'anim-optimal-glow',
+                    type: 'line',
+                    source: 'anim-optimal-source',
+                    paint: { 'line-color': '#0284c7', 'line-width': 9, 'line-opacity': 0.55 },
+                    layout: { 'line-cap': 'round', 'line-join': 'round' }
+                });
+            }
+            if (!map.getLayer('anim-optimal-core')) {
+                map.addLayer({
+                    id: 'anim-optimal-core',
+                    type: 'line',
+                    source: 'anim-optimal-source',
+                    paint: { 'line-color': '#38bdf8', 'line-width': 4.5, 'line-opacity': 1.0 },
+                    layout: { 'line-cap': 'round', 'line-join': 'round' }
+                });
+            }
+            if (!map.getSource('anim-optimal-dash-source')) {
+                map.addSource('anim-optimal-dash-source', {
+                    type: 'geojson',
+                    data: this.currentAnimDashGeojson
+                });
+            }
+            if (!map.getLayer('anim-optimal-dash')) {
+                map.addLayer({
+                    id: 'anim-optimal-dash',
+                    type: 'line',
+                    source: 'anim-optimal-dash-source',
+                    paint: {
+                        'line-color': '#38bdf8',
+                        'line-width': 2.8,
+                        'line-opacity': 0.92,
+                        'line-dasharray': [2, 2]
                     },
                     layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
@@ -770,21 +817,6 @@
                         'circle-stroke-width': ['coalesce', ['get', 'strokeWidth'], 2],
                         'circle-opacity': 1.0
                     }
-                });
-            }
-            if (!map.getSource('anim-optimal-source')) {
-                map.addSource('anim-optimal-source', {
-                    type: 'geojson',
-                    data: this.currentAnimOptimalGeojson
-                });
-            }
-            if (!map.getLayer('anim-optimal-core')) {
-                map.addLayer({
-                    id: 'anim-optimal-core',
-                    type: 'line',
-                    source: 'anim-optimal-source',
-                    paint: { 'line-color': '#38bdf8', 'line-width': 4.5, 'line-opacity': 1.0 },
-                    layout: { 'line-cap': 'round', 'line-join': 'round' }
                 });
             }
 
@@ -909,6 +941,20 @@
                 map.getSource('nav-segment-source').setData(this.currentNavSegmentGeojson);
             }
 
+            // 6.5 恢复 A* 演进动画边、顶点、最优路径与吸附虚线数据
+            if (this.currentAnimEdgesGeojson && map.getSource('anim-edges-source')) {
+                map.getSource('anim-edges-source').setData(this.currentAnimEdgesGeojson);
+            }
+            if (this.currentAnimNodesGeojson && map.getSource('anim-nodes-source')) {
+                map.getSource('anim-nodes-source').setData(this.currentAnimNodesGeojson);
+            }
+            if (this.currentAnimOptimalGeojson && map.getSource('anim-optimal-source')) {
+                map.getSource('anim-optimal-source').setData(this.currentAnimOptimalGeojson);
+            }
+            if (this.currentAnimDashGeojson && map.getSource('anim-optimal-dash-source')) {
+                map.getSource('anim-optimal-dash-source').setData(this.currentAnimDashGeojson);
+            }
+
             // 7. 恢复起终点与多点 3D 模型 WebGL 数据
             if (this.pinModel3DLayer) {
                 this.pinModel3DLayer.setModelMode(this.pinShaderStyle);
@@ -978,7 +1024,8 @@
             const routeLayers = [
                 'route-single-casing', 'route-single-glow', 'route-single-core',
                 'route-rolling-dash-layer',
-                'route-multi-glow', 'route-multi-core'
+                'route-dash-casing', 'route-dash-layer',
+                'route-multi-casing', 'route-multi-glow', 'route-multi-core'
             ];
             routeLayers.forEach(id => {
                 if (this.map && this.map.getLayer(id)) {
@@ -2404,7 +2451,7 @@
         }
 
         // ==========================================
-        // A* 堆演进动画控制
+        // A* 堆演进动画控制（简洁两态：已出堆绿边 + 待拓展金边）
         // ==========================================
         async startRouteAnimation() {
             const { startLng: sLng, startLat: sLat, endLng: eLng, endLat: eLat } = this.getRouteCoords();
@@ -2431,12 +2478,30 @@
                 }).then(r => r.json());
 
                 this.setAnim({ busy: false, label: '分析演进' });
-                if (resp.code === 200 && resp.data && Array.isArray(resp.data.steps)) {
+                if (resp.code === 200 && resp.data && Array.isArray(resp.data.steps) && resp.data.steps.length > 0) {
                     this.currentAnimateData = resp.data;
                     this.currentAnimationFrames = this.buildAnimationFrames(resp.data.steps);
+                    if (this.currentAnimationFrames.length === 0) {
+                        alert('演进帧数据为空，无法播放');
+                        return;
+                    }
+
+                    // 开始演进时暂隐原规划路线，避免与搜索边重叠干扰视线
+                    if (this.routeVisibleBeforeAnim === null) {
+                        this.routeVisibleBeforeAnim = this.routeVisible !== false;
+                    }
+                    if (this.routeVisible !== false) {
+                        this.setRouteVisible(false);
+                    }
+
                     this.setAnim({ visible: true, stepTotal: this.currentAnimationFrames.length });
-                    this.renderUpToStep(1);
-                    this.playAnim();
+
+                    if (this.animSpeed === 0) {
+                        this.renderUpToStep(this.currentAnimationFrames.length);
+                    } else {
+                        this.renderUpToStep(1);
+                        this.playAnim();
+                    }
                 } else {
                     alert((resp && resp.msg) || '获取动画数据失败');
                 }
@@ -2448,59 +2513,326 @@
 
         buildAnimationFrames(rawSteps) {
             const frames = [];
+            if (!Array.isArray(rawSteps)) return frames;
             for (let i = 0; i < rawSteps.length; i++) {
                 const st = rawSteps[i];
+                if (!st) continue;
                 if (st.action === 'PUSH') {
-                    frames.push({ type: 'PUSH', rawIndex: i, node: st.node, coord: st.coord });
+                    const fromNode = (st.fromNode !== undefined && st.fromNode !== -1) ? st.fromNode : st.node;
+                    const branches = Array.isArray(st.branches) && st.branches.length > 0
+                        ? st.branches
+                        : (st.coord ? [{ node: st.node, coord: st.coord, edgeCoords: st.edgeCoords, cost: st.cost }] : []);
+                    frames.push({
+                        type: 'PUSH',
+                        rawIndex: i,
+                        node: st.node,
+                        fromNode,
+                        coord: st.coord || null,
+                        fromCoord: st.fromCoord || null,
+                        edgeCoords: Array.isArray(st.edgeCoords) ? st.edgeCoords : null,
+                        branches
+                    });
                 } else if (st.action === 'POP') {
-                    frames.push({ type: 'POP', rawIndex: i, node: st.node, coord: st.coord });
+                    frames.push({
+                        type: 'POP',
+                        rawIndex: i,
+                        node: st.node,
+                        fromNode: st.fromNode,
+                        coord: st.coord || null,
+                        fromCoord: st.fromCoord || null,
+                        edgeCoords: Array.isArray(st.edgeCoords) ? st.edgeCoords : null
+                    });
                 }
             }
             return frames;
         }
 
+        _buildOptimalGeojsons(isFinalStep) {
+            const emptyFc = { type: 'FeatureCollection', features: [] };
+            if (!this.currentAnimateData) {
+                return { optimalFc: emptyFc, dashFc: emptyFc };
+            }
+
+            const { startLng, startLat, endLng, endLat } = this.getRouteCoords();
+            const sLng = (this.currentAnimateData.start && Number.isFinite(this.currentAnimateData.start.lng))
+                ? this.currentAnimateData.start.lng : startLng;
+            const sLat = (this.currentAnimateData.start && Number.isFinite(this.currentAnimateData.start.lat))
+                ? this.currentAnimateData.start.lat : startLat;
+            const eLng = (this.currentAnimateData.end && Number.isFinite(this.currentAnimateData.end.lng))
+                ? this.currentAnimateData.end.lng : endLng;
+            const eLat = (this.currentAnimateData.end && Number.isFinite(this.currentAnimateData.end.lat))
+                ? this.currentAnimateData.end.lat : endLat;
+
+            let pathCoords = null;
+            if (this.currentAnimateData.finalPath && Array.isArray(this.currentAnimateData.finalPath.coordinates)) {
+                pathCoords = this.currentAnimateData.finalPath.coordinates;
+            } else if (this.currentAnimateData.geometry) {
+                const geom = this.currentAnimateData.geometry;
+                if (geom.type === 'LineString' && Array.isArray(geom.coordinates)) {
+                    pathCoords = geom.coordinates;
+                } else if (geom.type === 'FeatureCollection' && Array.isArray(geom.features) && geom.features.length > 0) {
+                    const firstGeom = geom.features[0].geometry;
+                    if (firstGeom && firstGeom.type === 'LineString') pathCoords = firstGeom.coordinates;
+                }
+            }
+
+            const dashFeatures = [];
+            if (Array.isArray(pathCoords) && pathCoords.length >= 2) {
+                const firstPt = pathCoords[0];
+                const lastPt = pathCoords[pathCoords.length - 1];
+                if (Number.isFinite(sLng) && Number.isFinite(sLat) && Array.isArray(firstPt) && firstPt.length >= 2) {
+                    if (Math.abs(firstPt[0] - sLng) > 1e-6 || Math.abs(firstPt[1] - sLat) > 1e-6) {
+                        dashFeatures.push({
+                            type: 'Feature',
+                            properties: { role: 'start-snap' },
+                            geometry: { type: 'LineString', coordinates: [[sLng, sLat], [firstPt[0], firstPt[1]]] }
+                        });
+                    }
+                }
+                if (isFinalStep && Number.isFinite(eLng) && Number.isFinite(eLat) && Array.isArray(lastPt) && lastPt.length >= 2) {
+                    if (Math.abs(lastPt[0] - eLng) > 1e-6 || Math.abs(lastPt[1] - eLat) > 1e-6) {
+                        dashFeatures.push({
+                            type: 'Feature',
+                            properties: { role: 'end-snap' },
+                            geometry: { type: 'LineString', coordinates: [[lastPt[0], lastPt[1]], [eLng, eLat]] }
+                        });
+                    }
+                }
+            }
+
+            let optimalFc = emptyFc;
+            if (isFinalStep) {
+                if (Array.isArray(pathCoords) && pathCoords.length >= 2) {
+                    optimalFc = {
+                        type: 'FeatureCollection',
+                        features: [{
+                            type: 'Feature',
+                            properties: { role: 'optimal-path' },
+                            geometry: { type: 'LineString', coordinates: pathCoords }
+                        }]
+                    };
+                } else if (this.currentAnimateData.geometry && this.currentAnimateData.geometry.type === 'FeatureCollection') {
+                    optimalFc = this.currentAnimateData.geometry;
+                }
+            }
+
+            return {
+                optimalFc,
+                dashFc: { type: 'FeatureCollection', features: dashFeatures }
+            };
+        }
+
         renderUpToStep(stepIdx) {
             if (!this.currentAnimationFrames || this.currentAnimationFrames.length === 0) return;
-            this.animStepIndex = Math.max(1, Math.min(stepIdx, this.currentAnimationFrames.length));
-            const progress = (this.animStepIndex / this.currentAnimationFrames.length) * 100;
-            this.setAnim({ stepCur: this.animStepIndex, progress });
+            const totalFrames = this.currentAnimationFrames.length;
+            this.animStepIndex = Math.max(1, Math.min(stepIdx, totalFrames));
+            const isFinalStep = this.animStepIndex === totalFrames;
+            const progress = (this.animStepIndex / totalFrames) * 100;
+            const currFrame = this.currentAnimationFrames[this.animStepIndex - 1];
 
-            const nodeFeatures = [];
-            const edgeFeatures = [];
+            // 1. 收集已出堆节点集合与已出堆确认边集合（POP 出堆即视为确认绿边）
+            const poppedHistoryNodes = new Set();
+            const greenEdgeKeys = new Set();
             for (let i = 0; i < this.animStepIndex; i++) {
                 const f = this.currentAnimationFrames[i];
-                if (f.coord) {
-                    nodeFeatures.push({
+                if (f.type === 'POP') {
+                    if (i < this.animStepIndex - 1 && f.node !== undefined && f.node !== -1) {
+                        poppedHistoryNodes.add(f.node);
+                    }
+                    if (f.fromNode !== undefined && f.fromNode !== -1 && f.node !== undefined && f.node !== -1) {
+                        greenEdgeKeys.add(`${f.fromNode}_${f.node}`);
+                        greenEdgeKeys.add(`${f.node}_${f.fromNode}`);
+                    }
+                }
+            }
+
+            let currentPoppedNode = (currFrame.type === 'POP' && currFrame.node !== undefined && currFrame.node !== -1)
+                ? currFrame.node : null;
+            if (isFinalStep && currentPoppedNode !== null) {
+                poppedHistoryNodes.add(currentPoppedNode);
+                currentPoppedNode = null;
+            }
+
+            // 2. 聚合截至当前帧的所有边与节点（去重，优先保留真实道路折线 edgeCoords）
+            const edgesMap = new Map();
+            const nodesMap = new Map();
+
+            const putNode = (nodeId, coord) => {
+                if (!Array.isArray(coord) || coord.length < 2) return;
+                const key = (nodeId !== undefined && nodeId !== -1) ? nodeId : `${coord[0]}_${coord[1]}`;
+                nodesMap.set(key, { node: nodeId, coord: [coord[0], coord[1]] });
+            };
+
+            const putEdge = (fromNode, toNode, edgeCoords, fromCoord, toCoord) => {
+                let coords = null;
+                if (Array.isArray(edgeCoords) && edgeCoords.length >= 2) {
+                    coords = edgeCoords;
+                } else if (Array.isArray(fromCoord) && fromCoord.length >= 2 && Array.isArray(toCoord) && toCoord.length >= 2) {
+                    coords = [[fromCoord[0], fromCoord[1]], [toCoord[0], toCoord[1]]];
+                }
+                if (!coords || coords.length < 2) return;
+                const key = (fromNode !== undefined && fromNode !== -1 && toNode !== undefined && toNode !== -1)
+                    ? `${fromNode}_${toNode}`
+                    : `${coords[0][0]},${coords[0][1]}_${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`;
+                const existing = edgesMap.get(key);
+                if (!existing || (coords.length > existing.coords.length)) {
+                    edgesMap.set(key, { key, fromNode, toNode, coords });
+                }
+            };
+
+            for (let i = 0; i < this.animStepIndex; i++) {
+                const f = this.currentAnimationFrames[i];
+                if (f.type === 'PUSH') {
+                    if (f.fromCoord) putNode(f.fromNode, f.fromCoord);
+                    if (Array.isArray(f.branches) && f.branches.length > 0) {
+                        for (let bIdx = 0; bIdx < f.branches.length; bIdx++) {
+                            const b = f.branches[bIdx];
+                            if (!b) continue;
+                            putNode(b.node, b.coord);
+                            putEdge(f.fromNode, b.node, b.edgeCoords, f.fromCoord, b.coord);
+                        }
+                    } else {
+                        putNode(f.node, f.coord);
+                        putEdge(f.fromNode, f.node, f.edgeCoords, f.fromCoord, f.coord);
+                    }
+                } else if (f.type === 'POP') {
+                    putNode(f.node, f.coord);
+                    if (f.fromCoord) putNode(f.fromNode, f.fromCoord);
+                    putEdge(f.fromNode, f.node, f.edgeCoords, f.fromCoord, f.coord);
+                }
+            }
+
+            // 3. 边两态分层：待拓展金边在下，已出堆绿边在上
+            const goldEdgeFeatures = [];
+            const greenEdgeFeatures = [];
+            edgesMap.forEach(e => {
+                const isGreen = greenEdgeKeys.has(`${e.fromNode}_${e.toNode}`) || greenEdgeKeys.has(`${e.toNode}_${e.fromNode}`);
+                const feature = {
+                    type: 'Feature',
+                    properties: isGreen
+                        ? { state: 'popped', color: '#10b981', weight: 4.0, opacity: 0.95 }
+                        : { state: 'queued', color: '#d97706', weight: 2.6, opacity: 0.72 },
+                    geometry: { type: 'LineString', coordinates: e.coords }
+                };
+                if (isGreen) greenEdgeFeatures.push(feature);
+                else goldEdgeFeatures.push(feature);
+            });
+
+            // 4. 顶点分层：待拓展琥珀点 → 已出堆蓝点 → 当前出堆红点
+            const queuedNodeFeatures = [];
+            const poppedNodeFeatures = [];
+            const activeNodeFeatures = [];
+            nodesMap.forEach(n => {
+                if (currentPoppedNode !== null && n.node === currentPoppedNode) {
+                    activeNodeFeatures.push({
                         type: 'Feature',
-                        properties: { color: (f.type === 'POP') ? '#ef4444' : '#3b82f6', radius: 4 },
-                        geometry: { type: 'Point', coordinates: f.coord }
+                        properties: { color: '#ef4444', strokeColor: '#991b1b', radius: 6.0, strokeWidth: 2.0 },
+                        geometry: { type: 'Point', coordinates: n.coord }
+                    });
+                } else if (poppedHistoryNodes.has(n.node)) {
+                    poppedNodeFeatures.push({
+                        type: 'Feature',
+                        properties: { color: '#3b82f6', strokeColor: '#1e3a8a', radius: 4.8, strokeWidth: 1.8 },
+                        geometry: { type: 'Point', coordinates: n.coord }
+                    });
+                } else {
+                    queuedNodeFeatures.push({
+                        type: 'Feature',
+                        properties: { color: '#f59e0b', strokeColor: '#78350f', radius: 3.8, strokeWidth: 1.5 },
+                        geometry: { type: 'Point', coordinates: n.coord }
                     });
                 }
-            }
+            });
 
-            if (this.map && this.map.getSource('anim-nodes-source')) {
-                this.map.getSource('anim-nodes-source').setData({ type: 'FeatureCollection', features: nodeFeatures });
-            }
+            // 5. 写入缓存与 MapLibre GeoJSON 数据源（兼顾底图切换重绘）
+            this.currentAnimEdgesGeojson = {
+                type: 'FeatureCollection',
+                features: [...goldEdgeFeatures, ...greenEdgeFeatures]
+            };
+            this.currentAnimNodesGeojson = {
+                type: 'FeatureCollection',
+                features: [...queuedNodeFeatures, ...poppedNodeFeatures, ...activeNodeFeatures]
+            };
+            const { optimalFc, dashFc } = this._buildOptimalGeojsons(isFinalStep);
+            this.currentAnimOptimalGeojson = optimalFc;
+            this.currentAnimDashGeojson = dashFc;
 
-            if (this.animStepIndex === this.currentAnimationFrames.length && this.currentAnimateData && this.currentAnimateData.geometry) {
-                if (this.map && this.map.getSource('anim-optimal-source')) {
-                    this.map.getSource('anim-optimal-source').setData(this.currentAnimateData.geometry);
+            if (this.map) {
+                if (this.map.getSource('anim-edges-source')) {
+                    this.map.getSource('anim-edges-source').setData(this.currentAnimEdgesGeojson);
                 }
-                this.pauseAnim();
+                if (this.map.getSource('anim-nodes-source')) {
+                    this.map.getSource('anim-nodes-source').setData(this.currentAnimNodesGeojson);
+                }
+                if (this.map.getSource('anim-optimal-source')) {
+                    this.map.getSource('anim-optimal-source').setData(this.currentAnimOptimalGeojson);
+                }
+                if (this.map.getSource('anim-optimal-dash-source')) {
+                    this.map.getSource('anim-optimal-dash-source').setData(this.currentAnimDashGeojson);
+                }
+            }
+
+            // 6. 同步控制栏实时节点文案与阶段徽章
+            let badgeText = this.animBar.badgeText;
+            let badgeCls = this.animBar.badgeCls;
+            let nodeInfoText = '--';
+            if (isFinalStep) {
+                badgeText = '最优路径生成完成';
+                badgeCls = 'anim-badge-done';
+                const stats = (this.currentAnimateData && this.currentAnimateData.statistics) || {};
+                const distKm = this.currentAnimateData && this.currentAnimateData.finalPath
+                    ? `${((this.currentAnimateData.finalPath.totalDistance || 0) / 1000).toFixed(2)} km`
+                    : '--';
+                nodeInfoText = `终点命中 | 最优 ${distKm} | 已出堆 ${stats.popCount || poppedHistoryNodes.size} 点`;
+            } else if (currFrame.type === 'POP') {
+                badgeText = '顶点出堆松弛';
+                badgeCls = 'anim-badge-pop';
+                const poppedTotal = poppedHistoryNodes.size + (currentPoppedNode !== null ? 1 : 0);
+                nodeInfoText = `POP Node ${currFrame.node} | 绿边 ${greenEdgeFeatures.length} / 已出堆 ${poppedTotal}`;
+            } else {
+                badgeText = '邻接分支入堆';
+                badgeCls = 'anim-badge-push';
+                const bCount = Array.isArray(currFrame.branches) ? currFrame.branches.length : 1;
+                nodeInfoText = `PUSH Node ${currFrame.fromNode} → +${bCount} 分支 | 待拓展 ${goldEdgeFeatures.length} 边`;
+            }
+
+            this.setAnim({
+                stepCur: this.animStepIndex,
+                progress,
+                badgeText,
+                badgeCls,
+                nodeInfoText
+            });
+
+            if (isFinalStep && this.isAnimPlaying) {
+                this.isAnimPlaying = false;
+                clearInterval(this.animTimer);
+                this.animTimer = null;
+                this.setAnim({ playing: false, playLabel: '播放', badgeText: '最优路径生成完成', badgeCls: 'anim-badge-done' });
             }
         }
 
         stepAnim(delta) {
+            if (this.isAnimPlaying) this.pauseAnim();
             this.renderUpToStep(this.animStepIndex + delta);
         }
 
         jumpAnimLast() {
+            if (this.isAnimPlaying) this.pauseAnim();
             this.renderUpToStep(this.currentAnimationFrames.length);
         }
 
         playAnim() {
+            if (!this.currentAnimationFrames || this.currentAnimationFrames.length === 0) return;
+            if (this.animSpeed === 0) {
+                this.renderUpToStep(this.currentAnimationFrames.length);
+                return;
+            }
+            if (this.animStepIndex >= this.currentAnimationFrames.length) {
+                this.renderUpToStep(1);
+            }
             this.isAnimPlaying = true;
-            this.setAnim({ playing: true, playLabel: '暂停', badgeText: '播放中', badgeCls: 'anim-badge-push' });
+            this.setAnim({ playing: true, playLabel: '暂停' });
             clearInterval(this.animTimer);
             this.animTimer = setInterval(() => {
                 if (this.animStepIndex < this.currentAnimationFrames.length) {
@@ -2513,8 +2845,15 @@
 
         pauseAnim() {
             this.isAnimPlaying = false;
-            this.setAnim({ playing: false, playLabel: '播放', badgeText: '暂停', badgeCls: 'anim-badge-idle' });
             clearInterval(this.animTimer);
+            this.animTimer = null;
+            const isFinal = this.currentAnimationFrames.length > 0 && this.animStepIndex >= this.currentAnimationFrames.length;
+            this.setAnim({
+                playing: false,
+                playLabel: '播放',
+                badgeText: isFinal ? '最优路径生成完成' : '已暂停',
+                badgeCls: isFinal ? 'anim-badge-done' : 'anim-badge-idle'
+            });
         }
 
         toggleAnimPlayPause() {
@@ -2523,12 +2862,45 @@
         }
 
         stopAndClearAnimation() {
-            this.pauseAnim();
-            this.setAnim({ visible: false, stepCur: 0, progress: 0 });
+            this.isAnimPlaying = false;
+            clearInterval(this.animTimer);
+            this.animTimer = null;
+            this.currentAnimateData = null;
+            this.currentAnimationFrames = [];
+            this.animStepIndex = 0;
+
+            const emptyFc = { type: 'FeatureCollection', features: [] };
+            this.currentAnimEdgesGeojson = emptyFc;
+            this.currentAnimNodesGeojson = emptyFc;
+            this.currentAnimOptimalGeojson = emptyFc;
+            this.currentAnimDashGeojson = emptyFc;
+
+            this.setAnim({
+                visible: false,
+                playing: false,
+                playLabel: '播放',
+                badgeText: '准备中',
+                badgeCls: 'anim-badge-idle',
+                stepCur: 0,
+                stepTotal: 0,
+                progress: 0,
+                nodeInfoText: '--'
+            });
+
             if (this.map) {
-                if (this.map.getSource('anim-nodes-source')) this.map.getSource('anim-nodes-source').setData({ type: 'FeatureCollection', features: [] });
-                if (this.map.getSource('anim-edges-source')) this.map.getSource('anim-edges-source').setData({ type: 'FeatureCollection', features: [] });
-                if (this.map.getSource('anim-optimal-source')) this.map.getSource('anim-optimal-source').setData({ type: 'FeatureCollection', features: [] });
+                if (this.map.getSource('anim-nodes-source')) this.map.getSource('anim-nodes-source').setData(emptyFc);
+                if (this.map.getSource('anim-edges-source')) this.map.getSource('anim-edges-source').setData(emptyFc);
+                if (this.map.getSource('anim-optimal-source')) this.map.getSource('anim-optimal-source').setData(emptyFc);
+                if (this.map.getSource('anim-optimal-dash-source')) this.map.getSource('anim-optimal-dash-source').setData(emptyFc);
+            }
+
+            // 恢复演进前的原路线显隐状态
+            if (this.routeVisibleBeforeAnim !== null) {
+                const prevVisible = this.routeVisibleBeforeAnim;
+                this.routeVisibleBeforeAnim = null;
+                if (this.routeVisible !== prevVisible) {
+                    this.setRouteVisible(prevVisible);
+                }
             }
         }
 

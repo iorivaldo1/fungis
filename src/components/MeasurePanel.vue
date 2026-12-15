@@ -253,10 +253,15 @@ defineExpose({
 }
 
 .measure-card.active {
-  background: var(--hud-accent-soft);
-  border-color: var(--hud-accent);
-  color: #e0f2fe;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.90) 0%, rgba(0, 102, 76, 0.76) 100%);
+  border-color: var(--hud-accent-border);
+  color: #edf7f3;
   font-weight: 600;
+}
+
+.measure-card:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
 }
 
 .measure-card.active svg {

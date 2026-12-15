@@ -111,15 +111,15 @@ watch(uploadMode, () => {
 </script>
 
 <style scoped>
-/* 共用控件与 Modal 外壳副本（父页 <style scoped> 不作用于子组件内部元素，需本地复制） */
+/* 共用控件与 Modal 外壳副本 */
 .form-group {
-  margin-bottom: 4px;
+  margin-bottom: 12px;
 }
 
 .form-label {
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #90afa5;
   margin-bottom: 7px;
   display: flex;
   justify-content: space-between;
@@ -127,201 +127,95 @@ watch(uploadMode, () => {
   line-height: 1.2;
 }
 
-.coord-field .coord-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 6px 8px;
-  color: #e2e8f0;
+.coord-input {
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   outline: none;
-  min-width: 0;
-  width: 100%;
-  box-shadow: none;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.coord-input {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  padding: 6px 10px;
-  color: #e2e8f0;
-  font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
-  outline: none;
-  transition: all 0.2s ease;
+.coord-input::placeholder {
+  color: #64877c;
 }
 
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
+}
+
+.full-width-input,
+.full-width-select {
+  width: 100%;
 }
 
 .full-width-select {
-  width: 100%;
   cursor: pointer;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
-
-/* 行政级别单选圆点样式 */
-.level-radio-group {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 6px 0 8px 0;
-  padding: 4px 6px;
-  background: rgba(15, 23, 42, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-}
-
-.level-radio-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 12px;
-  color: #94a3b8;
-  transition: all 0.2s ease;
-}
-
-.level-radio-item:hover {
-  color: #e2e8f0;
-}
-
-.level-radio-item.active {
-  color: #38bdf8;
-  font-weight: 600;
-}
-
-.level-radio-item input[type="radio"] {
-  display: none;
-}
-
-.radio-dot {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(15, 23, 42, 0.85);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-
-.level-radio-item:hover .radio-dot {
-  border-color: rgba(56, 189, 248, 0.7);
-}
-
-.level-radio-item.active .radio-dot {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.15);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
-}
-
-.level-radio-item.active .radio-dot::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #38bdf8;
-}
-
 
 select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #061817;
+  color: #edf7f3;
 }
-
-.pick-btn {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
-  border-radius: 6px;
-  padding: 3px 10px;
-  font-size: 11.5px;
-  line-height: 18px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.pick-btn:hover {
-  background: rgba(56, 189, 248, 0.3);
-}
-
-.pick-btn.active {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
-}
-
-
-.btn-upload-shp-badge {
-  padding: 2px 10px;
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.45);
-}
-
-.btn-upload-shp-badge:hover {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: #34d399;
-  color: #ffffff;
-}
-
-
-
 
 .btn-submit {
   flex: 2;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
-  padding: 9px;
+  padding: 9px 14px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
 
+.btn-cancel,
 .btn-reset {
   flex: 1;
-  background: rgba(51, 65, 85, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  color: #bed5cd;
+  font-weight: 600;
   border-radius: 8px;
-  padding: 9px;
+  padding: 9px 14px;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
+.btn-cancel:hover,
 .btn-reset:hover {
-  background: rgba(71, 85, 105, 0.8);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.36);
+  color: #edf7f3;
+}
+
+.upload-mode-btn:focus-visible,
+.btn-cancel:focus-visible,
+.btn-submit:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 /* Modal 弹窗样式 */
@@ -331,8 +225,9 @@ select.coord-input option {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(11, 17, 32, 0.75);
+  background: rgba(3, 14, 13, 0.78);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   z-index: 2000;
   display: flex;
   align-items: center;
@@ -340,16 +235,16 @@ select.coord-input option {
 }
 
 .modal-content {
-  background: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  border-radius: 14px;
   width: 90%;
   max-width: 600px;
   padding: 20px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-  color: #f8fafc;
+  box-shadow: 0 24px 52px rgba(0, 10, 9, 0.72), inset 0 1px 0 rgba(94, 206, 144, 0.08);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
-
 
 .modal-header {
   display: flex;
@@ -357,34 +252,40 @@ select.coord-input option {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .modal-title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
 }
 
 .modal-close {
   font-size: 20px;
   cursor: pointer;
-  color: #94a3b8;
+  color: #90afa5;
+  transition: color 0.18s ease;
 }
 
 .modal-close:hover {
-  color: #ffffff;
+  color: #edf7f3;
 }
 
 .modal-footer {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
 }
 
 .upload-msg {
   margin-top: 10px;
   font-size: 12px;
+  padding: 8px 12px;
+  background: rgba(4, 18, 17, 0.8);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  border-radius: 7px;
 }
 
 /* 上传方案切换按钮组 */
@@ -397,34 +298,39 @@ select.coord-input option {
 .upload-mode-btn {
   flex: 1;
   padding: 8px 12px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.2);
   border-radius: 8px;
-  color: #94a3b8;
+  color: #90afa5;
   font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   text-align: center;
 }
 
 .upload-mode-btn:hover {
-  background: rgba(56, 189, 248, 0.15);
-  color: #e2e8f0;
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.14);
+  color: #edf7f3;
+  border-color: rgba(94, 206, 144, 0.4);
 }
 
 .upload-mode-btn.active {
-  background: rgba(16, 185, 129, 0.2);
-  border-color: #10b981;
-  color: #34d399;
-  font-weight: 600;
-  box-shadow: 0 0 12px rgba(16, 185, 129, 0.25);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.9) 0%, rgba(0, 102, 76, 0.76) 100%);
+  border-color: #5ece90;
+  color: #edf7f3;
+  font-weight: 700;
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.24);
 }
 
 .input-sub-tip {
   font-size: 11px;
-  color: #94a3b8;
-  margin-top: 4px;
-  line-height: 1.4;
+  color: #90afa5;
+  margin-top: 5px;
+  line-height: 1.45;
+}
+
+.input-sub-tip strong {
+  color: #5ece90;
 }
 </style>

@@ -21,7 +21,7 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const props = defineProps({
@@ -34,14 +34,58 @@ const props = defineProps({
 const route = useRoute()
 const router = useRouter()
 
+const TabLoadingView = defineComponent({
+  name: 'TabLoadingView',
+  setup() {
+    return () => h('div', { class: 'tab-state-view' }, [
+      h('div', { class: 'tab-state-card' }, [
+        h('span', { class: 'tab-spinner' }),
+        h('span', '正在加载工作台模块...')
+      ])
+    ])
+  }
+})
+
+const TabErrorView = defineComponent({
+  name: 'TabErrorView',
+  setup() {
+    const reload = () => window.location.reload()
+    return () => h('div', { class: 'tab-state-view' }, [
+      h('div', { class: 'tab-state-card is-error' }, [
+        h('span', '模块加载失败，请刷新重试'),
+        h('button', { type: 'button', class: 'tab-retry-btn', onClick: reload }, '重新加载')
+      ])
+    ])
+  }
+})
+
 // tabs[].component 约定传入懒加载函数（() => import('...')）。
 // 若直接把裸函数交给 <component :is>，Vue 会当成函数式组件立即调用，
 // 于是渲染出 "[object Promise]" —— 这里统一用 defineAsyncComponent 包一层，
 // 且只在 setup 时包一次（不能放 computed，否则每次渲染都重建组件导致 keep-alive 失效）。
 const isLazyLoader = (c) => typeof c === 'function' && !c.render && !c.setup && !c.__vccOpts
+const wrapLazyTab = (loader) => defineAsyncComponent({
+  loader,
+  delay: 150,
+  loadingComponent: TabLoadingView,
+  errorComponent: TabErrorView,
+  onError(error, retry, fail, attempts) {
+    const msg = String(error?.message || error || '')
+    const isDynamicImportError =
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('error loading dynamically imported module') ||
+      msg.includes('Loading chunk')
+    if (isDynamicImportError && attempts <= 2) {
+      setTimeout(retry, attempts * 400)
+      return
+    }
+    fail()
+  }
+})
 const resolvedTabs = props.tabs.map(t => ({
   ...t,
-  component: isLazyLoader(t.component) ? defineAsyncComponent(t.component) : t.component
+  component: isLazyLoader(t.component) ? wrapLazyTab(t.component) : t.component
 }))
 
 // 当前 Tab 由 URL ?tab=xxx 决定：可分享、可后退，非法值回落到第一个 Tab
@@ -122,5 +166,61 @@ const switchTo = (key) => {
 .tab-body {
   position: absolute;
   inset: 0;
+}
+
+.tab-body :deep(.tab-state-view) {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #041311;
+  color: #dbf6de;
+}
+
+.tab-body :deep(.tab-state-card) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: rgba(8, 28, 26, 0.94);
+  border: 1px solid rgba(94, 206, 144, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 10, 9, 0.55);
+  font-size: 13px;
+}
+
+.tab-body :deep(.tab-state-card.is-error) {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.tab-body :deep(.tab-spinner) {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(94, 206, 144, 0.25);
+  border-top-color: #5ece90;
+  animation: tab-spin 0.8s linear infinite;
+}
+
+.tab-body :deep(.tab-retry-btn) {
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(94, 206, 144, 0.45);
+  background: rgba(94, 206, 144, 0.16);
+  color: #edf7f3;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tab-body :deep(.tab-retry-btn:hover) {
+  background: rgba(94, 206, 144, 0.28);
+}
+
+@keyframes tab-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

@@ -125,7 +125,7 @@
           </div>
           <div class="multi-points-card">
             <div v-if="multiOrigPoints.length === 0"
-              style="color: #64748b; font-size: 11px; text-align: center; padding: 10px 0;">
+              style="color: #64877c; font-size: 11px; text-align: center; padding: 10px 0;">
               暂未添加起点，请点击上方按钮在地图选点
             </div>
             <div v-else v-for="(pt, idx) in multiOrigPoints" :key="pt.id" class="multi-point-row">
@@ -164,7 +164,7 @@
         <!-- 多终点管理容器 (1:N 显示) -->
         <div class="form-group" v-if="currentParadigm === '1_to_n'">
           <div class="form-label">
-            <span>🏁 终点集合 (已选 <b style="color:#38bdf8;">{{ multiDestPoints.length }}</b> 个)</span>
+            <span>🏁 终点集合 (已选 <b style="color:#5ece90;">{{ multiDestPoints.length }}</b> 个)</span>
           </div>
           <div class="multi-action-bar">
             <button type="button" class="btn-multi-pick" :class="{ active: isContinuousPicking === 'dests' }"
@@ -175,7 +175,7 @@
           </div>
           <div class="multi-points-card">
             <div v-if="multiDestPoints.length === 0"
-              style="color: #64748b; font-size: 11px; text-align: center; padding: 10px 0;">
+              style="color: #64877c; font-size: 11px; text-align: center; padding: 10px 0;">
               暂未添加终点，请点击上方按钮在地图选点
             </div>
             <div v-else v-for="(pt, idx) in multiDestPoints" :key="pt.id" class="multi-point-row">
@@ -276,7 +276,7 @@ const props = defineProps({
   // 结果区（透传给 RouteResultPanel）
   showResultCard: { type: Boolean, default: false },
   resStatus: { type: String, default: '' },
-  resStatusColor: { type: String, default: '#38bdf8' },
+  resStatusColor: { type: String, default: '#5ece90' },
   resDistance: { type: String, default: '' },
   resNodes: { type: String, default: '' },
   resMultiCount: { type: String, default: '' },
@@ -305,23 +305,24 @@ const emit = defineEmits([
   z-index: 1000;
   width: 350px;
   max-height: calc(100vh - 32px);
-  background: rgba(15, 23, 42, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(94, 206, 144, 0.22);
   border-radius: 14px;
   display: flex;
   flex-direction: column;
   padding: 0;
-  color: #f8fafc;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 20px 44px rgba(0, 10, 9, 0.66), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   overflow: hidden;
 }
 
 .route-panel-header {
   padding: 14px 16px 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.92);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
+  background: rgba(4, 18, 17, 0.78);
   flex-shrink: 0;
 }
 
@@ -346,24 +347,24 @@ const emit = defineEmits([
 }
 
 .route-panel-body::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(4, 18, 17, 0.45);
 }
 
 .route-panel-body::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.28);
+  background: rgba(94, 206, 144, 0.28);
   border-radius: 10px;
 }
 
 .route-panel-body::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.55);
+  background: rgba(94, 206, 144, 0.52);
 }
 
 .route-panel-footer {
   padding: 10px 16px 12px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(15, 23, 42, 0.98);
+  border-top: 1px solid rgba(94, 206, 144, 0.14);
+  background: rgba(4, 18, 17, 0.86);
   flex-shrink: 0;
-  box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 -8px 20px rgba(0, 10, 9, 0.42);
 }
 
 .mode-badge {
@@ -376,21 +377,21 @@ const emit = defineEmits([
 }
 
 .mode-badge.badge-3d {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.14);
+  border: 1px solid rgba(94, 206, 144, 0.36);
 }
 
 .mode-badge.badge-1ton {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
 }
 
 .mode-badge.badge-nto1 {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.38);
 }
 
 .panel-header {
@@ -402,7 +403,7 @@ const emit = defineEmits([
 .panel-title {
   font-size: 14px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -415,7 +416,7 @@ const emit = defineEmits([
 .form-label {
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #90afa5;
   margin-bottom: 7px;
   display: flex;
   justify-content: space-between;
@@ -428,10 +429,10 @@ const emit = defineEmits([
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
   gap: 6px;
-  background: rgba(15, 23, 42, 0.75);
+  background: rgba(4, 18, 17, 0.78);
   padding: 4px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(94, 206, 144, 0.18);
   margin: 4px 0 6px 0;
 }
 
@@ -442,10 +443,10 @@ const emit = defineEmits([
   justify-content: center;
   padding: 6px 4px;
   font-size: 11.5px;
-  color: #94a3b8;
+  color: #90afa5;
   border-radius: 7px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   font-weight: 500;
   border: 1px solid transparent;
   user-select: none;
@@ -453,22 +454,22 @@ const emit = defineEmits([
 }
 
 .paradigm-item:hover {
-  color: #f1f5f9;
-  background: rgba(255, 255, 255, 0.05);
+  color: #edf7f3;
+  background: rgba(94, 206, 144, 0.1);
 }
 
 .paradigm-item.active {
-  color: #38bdf8;
-  background: rgba(14, 165, 233, 0.18);
-  border-color: rgba(56, 189, 248, 0.4);
+  color: #edf7f3;
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.9) 0%, rgba(0, 102, 76, 0.76) 100%);
+  border-color: rgba(94, 206, 144, 0.48);
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 10, 9, 0.28);
 }
 
 /* 多点动态列表卡片 */
 .multi-points-card {
-  background: rgba(15, 23, 42, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.16);
   border-radius: 8px;
   padding: 6px 8px;
   margin-top: 6px;
@@ -484,7 +485,7 @@ const emit = defineEmits([
 }
 
 .multi-points-card::-webkit-scrollbar-thumb {
-  background: rgba(56, 189, 248, 0.25);
+  background: rgba(94, 206, 144, 0.26);
   border-radius: 6px;
 }
 
@@ -492,11 +493,11 @@ const emit = defineEmits([
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(11, 35, 33, 0.74);
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 11.5px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .point-tag-badge {
@@ -512,26 +513,27 @@ const emit = defineEmits([
 }
 
 .point-coords-text {
-  color: #cbd5e1;
-  font-family: 'Courier New', monospace;
+  color: #bed5cd;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 
 .btn-del-point {
   background: none;
   border: none;
-  color: #ef4444;
+  color: #f87171;
   cursor: pointer;
   font-size: 14px;
   padding: 1px 4px;
   border-radius: 4px;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
   line-height: 1;
 }
 
 .btn-del-point:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
 }
 
 .multi-action-bar {
@@ -548,50 +550,57 @@ const emit = defineEmits([
   gap: 4px;
   padding: 6px 8px;
   font-size: 11.5px;
-  background: rgba(14, 165, 233, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-weight: 600;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.34);
   border-radius: 6px;
-  color: #38bdf8;
+  color: #5ece90;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn-multi-pick:hover {
+  background: rgba(94, 206, 144, 0.2);
+  border-color: rgba(94, 206, 144, 0.5);
+  color: #edf7f3;
 }
 
 .btn-multi-pick.active {
-  background: #38bdf8;
-  color: #0f172a;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  color: #031712;
+  border-color: #74dda2;
   font-weight: 700;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.45);
   animation: pulsePicking 1.5s infinite;
 }
 
 @keyframes pulsePicking {
-
   0%,
   100% {
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+    box-shadow: 0 0 10px rgba(94, 206, 144, 0.45);
   }
 
   50% {
-    box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
+    box-shadow: 0 0 18px rgba(94, 206, 144, 0.78);
   }
 }
 
 .btn-multi-clear {
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
   color: #f87171;
   padding: 6px 10px;
   font-size: 11px;
+  font-weight: 600;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .btn-multi-clear:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #ffffff;
+  background: rgba(239, 68, 68, 0.26);
+  color: #fee2e2;
 }
-
 
 .coord-row {
   display: flex;
@@ -603,26 +612,26 @@ const emit = defineEmits([
   flex: 1;
   display: flex;
   align-items: center;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
   overflow: hidden;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .coord-field:focus-within {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
-  background: rgba(30, 41, 59, 0.95);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
+  background: rgba(4, 20, 19, 0.94);
 }
 
 .coord-tag {
   padding: 6px 8px;
   font-size: 11px;
   font-weight: 600;
-  color: #94a3b8;
-  background: rgba(15, 23, 42, 0.6);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #90afa5;
+  background: rgba(11, 35, 33, 0.76);
+  border-right: 1px solid rgba(94, 206, 144, 0.14);
   user-select: none;
   white-space: nowrap;
 }
@@ -633,9 +642,10 @@ const emit = defineEmits([
   border: none;
   border-radius: 0;
   padding: 6px 8px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   outline: none;
   min-width: 0;
   width: 100%;
@@ -643,25 +653,31 @@ const emit = defineEmits([
 }
 
 .coord-input {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
   padding: 6px 10px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.coord-input::placeholder {
+  color: #64877c;
 }
 
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
 }
 
 .full-width-select {
   width: 100%;
   cursor: pointer;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
 /* 行政级别单选圆点样式 */
@@ -671,29 +687,29 @@ const emit = defineEmits([
   justify-content: space-between;
   gap: 8px;
   margin: 6px 0 8px 0;
-  padding: 4px 6px;
-  background: rgba(15, 23, 42, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  padding: 5px 7px;
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  border-radius: 7px;
 }
 
 .level-radio-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   user-select: none;
   font-size: 12px;
-  color: #94a3b8;
-  transition: all 0.2s ease;
+  color: #90afa5;
+  transition: color 0.2s ease;
 }
 
 .level-radio-item:hover {
-  color: #e2e8f0;
+  color: #edf7f3;
 }
 
 .level-radio-item.active {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 600;
 }
 
@@ -705,23 +721,23 @@ const emit = defineEmits([
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid rgba(94, 206, 144, 0.35);
+  background: rgba(4, 18, 17, 0.88);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
   flex-shrink: 0;
 }
 
 .level-radio-item:hover .radio-dot {
-  border-color: rgba(56, 189, 248, 0.7);
+  border-color: rgba(94, 206, 144, 0.7);
 }
 
 .level-radio-item.active .radio-dot {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.15);
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+  border-color: #5ece90;
+  background: rgba(94, 206, 144, 0.16);
+  box-shadow: 0 0 8px rgba(94, 206, 144, 0.45);
 }
 
 .level-radio-item.active .radio-dot::after {
@@ -729,7 +745,7 @@ const emit = defineEmits([
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #38bdf8;
+  background: #5ece90;
 }
 
 .full-width-input {
@@ -737,55 +753,58 @@ const emit = defineEmits([
 }
 
 select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #061817;
+  color: #edf7f3;
 }
 
 .pick-btn {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.34);
+  color: #5ece90;
   border-radius: 6px;
   padding: 3px 10px;
   font-size: 11.5px;
+  font-weight: 600;
   line-height: 18px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
 .pick-btn:hover {
-  background: rgba(56, 189, 248, 0.3);
+  background: rgba(94, 206, 144, 0.22);
+  border-color: rgba(94, 206, 144, 0.52);
+  color: #edf7f3;
 }
 
 .pick-btn.active {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  color: #edf7f3;
+  border-color: rgba(94, 206, 144, 0.65);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.32);
 }
 
 .btn-manage-badge {
   padding: 2px 10px;
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.14);
+  color: #5ece90;
+  border-color: rgba(94, 206, 144, 0.34);
 }
 
 .btn-upload-shp-badge {
   padding: 2px 10px;
-  background: rgba(16, 185, 129, 0.2);
+  background: rgba(16, 185, 129, 0.16);
   color: #34d399;
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: rgba(52, 211, 153, 0.42);
 }
 
 .btn-upload-shp-badge:hover {
-  background: rgba(16, 185, 129, 0.35);
-  border-color: #34d399;
-  color: #ffffff;
+  background: rgba(16, 185, 129, 0.3);
+  border-color: #5ece90;
+  color: #edf7f3;
 }
 
 .option-row {
@@ -794,13 +813,13 @@ select.coord-input option {
   gap: 8px;
   margin: 4px 0;
   font-size: 12px;
-  color: #cbd5e1;
+  color: #bed5cd;
   cursor: pointer;
 }
 
 .option-row input {
   cursor: pointer;
-  accent-color: #0284c7;
+  accent-color: #5ece90;
 }
 
 .action-row {
@@ -809,47 +828,90 @@ select.coord-input option {
   margin-top: 0;
 }
 
+.btn-animate-action {
+  width: 100%;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.btn-animate-action:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+  transform: translateY(-1px);
+}
+
+.btn-animate-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .btn-submit {
   flex: 2;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
 
 .btn-reset {
   flex: 1;
-  background: rgba(51, 65, 85, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  color: #bed5cd;
+  font-weight: 600;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .btn-reset:hover {
-  background: rgba(71, 85, 105, 0.8);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.36);
+  color: #edf7f3;
 }
 
+.pick-btn:focus-visible,
+.btn-multi-pick:focus-visible,
+.btn-multi-clear:focus-visible,
+.btn-animate-action:focus-visible,
+.btn-submit:focus-visible,
+.btn-reset:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
+}
 
+@media (prefers-reduced-motion: reduce) {
+  .btn-multi-pick.active {
+    animation: none;
+  }
+}
 </style>

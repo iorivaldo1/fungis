@@ -191,7 +191,7 @@ defineProps({
   isPlanning: { type: Boolean, default: false },
   showResultCard: { type: Boolean, default: false },
   resStatus: { type: String, default: '未运行' },
-  resStatusColor: { type: String, default: '#38bdf8' },
+  resStatusColor: { type: String, default: '#5ece90' },
   resDistance: { type: String, default: '-- km' },
   resNodes: { type: String, default: '-- -> --' }
 })
@@ -205,14 +205,15 @@ defineProps({
   right: 20px;
   z-index: 1000;
   width: 340px;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(94, 206, 144, 0.22);
   border-radius: 14px;
   padding: 18px;
-  color: #f8fafc;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: 0 18px 40px rgba(0, 10, 9, 0.62), inset 0 1px 0 rgba(94, 206, 144, 0.08);
 }
 
 .panel-header {
@@ -221,13 +222,13 @@ defineProps({
   justify-content: space-between;
   margin-bottom: 14px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
 }
 
 .panel-title {
   font-size: 15px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #edf7f3;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -240,7 +241,7 @@ defineProps({
 .form-label {
   font-size: 12px;
   font-weight: 600;
-  color: #94a3b8;
+  color: #90afa5;
   margin-bottom: 7px;
   display: flex;
   justify-content: space-between;
@@ -260,26 +261,26 @@ defineProps({
   flex: 1;
   display: flex;
   align-items: center;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
   overflow: hidden;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .coord-field:focus-within {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
-  background: rgba(30, 41, 59, 0.95);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
+  background: rgba(4, 20, 19, 0.94);
 }
 
 .coord-tag {
   padding: 6px 8px;
   font-size: 11px;
   font-weight: 600;
-  color: #94a3b8;
-  background: rgba(15, 23, 42, 0.6);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #90afa5;
+  background: rgba(11, 35, 33, 0.76);
+  border-right: 1px solid rgba(94, 206, 144, 0.14);
   user-select: none;
   white-space: nowrap;
 }
@@ -290,9 +291,10 @@ defineProps({
   border: none;
   border-radius: 0;
   padding: 6px 8px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   outline: none;
   min-width: 0;
   width: 100%;
@@ -311,22 +313,27 @@ defineProps({
   min-width: 0;
   width: 100%;
   box-sizing: border-box;
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+  background: rgba(4, 18, 17, 0.78);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 7px;
   padding: 7px 10px;
-  color: #e2e8f0;
+  color: #edf7f3;
   font-size: 12px;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   -moz-appearance: textfield;
   appearance: textfield;
 }
 
+.coord-input::placeholder {
+  color: #64877c;
+}
+
 .coord-input:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.22);
 }
 
 .full-width-select,
@@ -335,43 +342,57 @@ defineProps({
   box-sizing: border-box;
 }
 
+select.coord-input {
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
 select.coord-input option {
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #061817;
+  color: #edf7f3;
 }
 
 .pick-btn {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: rgba(94, 206, 144, 0.12);
+  border: 1px solid rgba(94, 206, 144, 0.32);
+  color: #5ece90;
   border-radius: 6px;
   padding: 3px 10px;
   font-size: 11.5px;
+  font-weight: 600;
   line-height: 18px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
 .pick-btn:hover {
-  background: rgba(56, 189, 248, 0.3);
+  background: rgba(94, 206, 144, 0.22);
+  border-color: rgba(94, 206, 144, 0.5);
+  color: #edf7f3;
+}
+
+.pick-btn:focus-visible,
+.btn-submit:focus-visible,
+.btn-reset:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 .pick-btn.active {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #38bdf8;
-  box-shadow: 0 0 10px rgba(2, 132, 199, 0.6);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  color: #edf7f3;
+  border-color: rgba(94, 206, 144, 0.65);
+  box-shadow: 0 0 12px rgba(94, 206, 144, 0.3);
 }
 
 .btn-manage-badge {
   padding: 2px 10px;
-  background: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(94, 206, 144, 0.14);
+  color: #5ece90;
+  border-color: rgba(94, 206, 144, 0.34);
 }
 
 .option-row {
@@ -380,13 +401,13 @@ select.coord-input option {
   gap: 8px;
   margin: 8px 0;
   font-size: 12px;
-  color: #cbd5e1;
+  color: #bed5cd;
   cursor: pointer;
 }
 
 .option-row input {
   cursor: pointer;
-  accent-color: #0284c7;
+  accent-color: #5ece90;
 }
 
 .action-row {
@@ -397,52 +418,55 @@ select.coord-input option {
 
 .btn-submit {
   flex: 2;
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border: none;
-  color: #ffffff;
-  font-weight: 600;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border: 1px solid rgba(116, 221, 162, 0.5);
+  color: #031712;
+  font-weight: 700;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .btn-submit:hover {
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.6);
+  box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
 .btn-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
   transform: none;
 }
 
 .btn-reset {
   flex: 1;
-  background: rgba(51, 65, 85, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #cbd5e1;
+  background: rgba(11, 35, 33, 0.76);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  color: #bed5cd;
+  font-weight: 600;
   border-radius: 8px;
   padding: 9px;
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .btn-reset:hover {
-  background: rgba(71, 85, 105, 0.8);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.14);
+  border-color: rgba(94, 206, 144, 0.36);
+  color: #edf7f3;
 }
 
 /* 结果展示卡片 */
 .result-card {
   margin-top: 14px;
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  background: rgba(4, 18, 17, 0.72);
+  border: 1px solid rgba(94, 206, 144, 0.18);
+  border-radius: 9px;
   padding: 10px 12px;
   font-size: 12px;
   display: none;
@@ -463,12 +487,13 @@ select.coord-input option {
 }
 
 .result-key {
-  color: #94a3b8;
+  color: #90afa5;
 }
 
 .result-val {
-  color: #38bdf8;
+  color: #5ece90;
   font-weight: 700;
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 </style>

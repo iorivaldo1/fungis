@@ -9,8 +9,13 @@ export class RiverRouteTool {
 
         // 可配置的API地址和面板选择器
         this.apiUrl = options.apiUrl || 'http://localhost:8085/get_geo_pg/geo/ya_river_route';
+        this.wfsUrl = options.wfsUrl || this.apiUrl.replace(/\/get_geo_pg\/.*$/, '/geoserver/hydro/ows');
+        if (this.wfsUrl === this.apiUrl) {
+            this.wfsUrl = '/geoserver/hydro/ows';
+        }
         this.panelSelector = options.panelSelector || '#route_info_panel';
         this.bodySelector = options.bodySelector || '#route_info_body';
+        this._riverCache = new Map();
 
         this.getRoute = this.getRoute.bind(this);
         this.initPanelEvents();
@@ -158,6 +163,201 @@ export class RiverRouteTool {
         this.map.setViewport([bounds.getSouthWest(), bounds.getNorthEast()]);
     }
 
+    extractFeatureCoords(geometry) {
+        if (!geometry || !Array.isArray(geometry.coordinates)) return [];
+        if (geometry.type === 'LineString') {
+            return geometry.coordinates.filter(c => Array.isArray(c) && c.length >= 2);
+        }
+        if (geometry.type === 'MultiLineString') {
+            const merged = [];
+            geometry.coordinates.forEach(part => {
+                if (!Array.isArray(part)) return;
+                part.forEach(c => {
+                    if (Array.isArray(c) && c.length >= 2) merged.push(c);
+                });
+            });
+            return merged;
+        }
+        return [];
+    }
+
+    findNearestOnLine(coords, lng, lat) {
+        let best = { distSq: Infinity, segIndex: 0, point: coords[0] };
+        if (!coords || coords.length === 0) return best;
+        if (coords.length === 1) {
+            const dx = coords[0][0] - lng;
+            const dy = coords[0][1] - lat;
+            return { distSq: dx * dx + dy * dy, segIndex: 0, point: coords[0] };
+        }
+        for (let i = 0; i < coords.length - 1; i++) {
+            const ax = coords[i][0], ay = coords[i][1];
+            const bx = coords[i + 1][0], by = coords[i + 1][1];
+            const abx = bx - ax, aby = by - ay;
+            const abLenSq = abx * abx + aby * aby;
+            let t = 0;
+            if (abLenSq > 0) {
+                t = ((lng - ax) * abx + (lat - ay) * aby) / abLenSq;
+                t = Math.max(0, Math.min(1, t));
+            }
+            const px = ax + t * abx;
+            const py = ay + t * aby;
+            const dx = lng - px;
+            const dy = lat - py;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < best.distSq) {
+                best = { distSq: dSq, segIndex: i, point: [px, py] };
+            }
+        }
+        return best;
+    }
+
+    sliceDownstream(coords, segIndex, startPt) {
+        const sliced = [startPt];
+        for (let i = segIndex + 1; i < coords.length; i++) {
+            const prev = sliced[sliced.length - 1];
+            const cur = coords[i];
+            if (Math.abs(cur[0] - prev[0]) > 1e-10 || Math.abs(cur[1] - prev[1]) > 1e-10) {
+                sliced.push(cur);
+            }
+        }
+        if (sliced.length < 2 && coords.length >= 2) {
+            return coords.slice(-2);
+        }
+        return sliced;
+    }
+
+    async fetchRiverByIdViaWfs(rivId) {
+        const numId = Number(rivId);
+        if (!Number.isFinite(numId) || numId <= 0) return null;
+        if (this._riverCache.has(numId)) return this._riverCache.get(numId);
+
+        const params = new URLSearchParams({
+            service: 'WFS',
+            version: '1.0.0',
+            request: 'GetFeature',
+            typeName: 'hydro:ya_river',
+            outputFormat: 'application/json',
+            CQL_FILTER: `rivId=${numId}`
+        });
+        const res = await fetch(`${this.wfsUrl}?${params.toString()}`);
+        if (!res.ok) return null;
+        const geojson = await res.json();
+        const feat = Array.isArray(geojson?.features) && geojson.features.length > 0 ? geojson.features[0] : null;
+        if (feat) this._riverCache.set(numId, feat);
+        return feat;
+    }
+
+    async fetchRouteViaWfs(lng, lat) {
+        const searchRadii = [0.015, 0.06, 0.2];
+        let candidates = [];
+
+        for (const delta of searchRadii) {
+            const params = new URLSearchParams({
+                service: 'WFS',
+                version: '1.0.0',
+                request: 'GetFeature',
+                typeName: 'hydro:ya_river',
+                outputFormat: 'application/json',
+                maxFeatures: '40',
+                bbox: `${lng - delta},${lat - delta},${lng + delta},${lat + delta},EPSG:4326`
+            });
+            const res = await fetch(`${this.wfsUrl}?${params.toString()}`);
+            if (!res.ok) {
+                throw new Error(`WFS 水系查询失败: HTTP ${res.status}`);
+            }
+            const geojson = await res.json();
+            if (Array.isArray(geojson?.features) && geojson.features.length > 0) {
+                candidates = geojson.features;
+                break;
+            }
+        }
+
+        if (candidates.length === 0) {
+            return { code: 404, data: null, msg: '点击位置附近未找到水系河段' };
+        }
+
+        // 选取离点击点最近的河段
+        let nearestFeat = null;
+        let nearestInfo = null;
+        for (const feat of candidates) {
+            const rivId = Number(feat?.properties?.rivId);
+            if (Number.isFinite(rivId) && rivId > 0) {
+                this._riverCache.set(rivId, feat);
+            }
+            const coords = this.extractFeatureCoords(feat.geometry);
+            if (coords.length < 2) continue;
+            const info = this.findNearestOnLine(coords, lng, lat);
+            if (!nearestInfo || info.distSq < nearestInfo.distSq) {
+                nearestInfo = info;
+                nearestFeat = feat;
+            }
+        }
+
+        if (!nearestFeat) {
+            return { code: 404, data: null, msg: '点击位置附近未找到有效河段几何' };
+        }
+
+        // 按 flowId -> rivId 沿下游拓扑追踪至干流出口
+        const chainFeatures = [nearestFeat];
+        const visited = new Set();
+        const firstRivId = Number(nearestFeat?.properties?.rivId);
+        if (Number.isFinite(firstRivId) && firstRivId > 0) visited.add(firstRivId);
+
+        let curFeat = nearestFeat;
+        for (let step = 0; step < 20; step++) {
+            const nextFlowId = Number(curFeat?.properties?.flowId);
+            if (!Number.isFinite(nextFlowId) || nextFlowId <= 0 || visited.has(nextFlowId)) {
+                break;
+            }
+            visited.add(nextFlowId);
+            const nextFeat = await this.fetchRiverByIdViaWfs(nextFlowId);
+            if (!nextFeat) break;
+            chainFeatures.push(nextFeat);
+            curFeat = nextFeat;
+        }
+
+        // 逐段校正流向并裁剪自起点/汇入口向下的河道几何
+        const data = [];
+        let entryPoint = [lng, lat];
+
+        for (let i = 0; i < chainFeatures.length; i++) {
+            const feat = chainFeatures[i];
+            let coords = this.extractFeatureCoords(feat.geometry);
+            if (coords.length < 2) continue;
+
+            if (i < chainFeatures.length - 1) {
+                const nextCoords = this.extractFeatureCoords(chainFeatures[i + 1].geometry);
+                if (nextCoords.length >= 2) {
+                    const firstDist = this.findNearestOnLine(nextCoords, coords[0][0], coords[0][1]).distSq;
+                    const lastDist = this.findNearestOnLine(nextCoords, coords[coords.length - 1][0], coords[coords.length - 1][1]).distSq;
+                    if (firstDist < lastDist) {
+                        coords = coords.slice().reverse();
+                    }
+                }
+            }
+
+            const snap = this.findNearestOnLine(coords, entryPoint[0], entryPoint[1]);
+            const sliced = this.sliceDownstream(coords, snap.segIndex, snap.point);
+            if (sliced.length >= 2) {
+                const props = feat.properties || {};
+                data.push({
+                    name: props.name || `河段${i + 1}`,
+                    flowRiv: props.flowRiv || '',
+                    curLen: props.curLen || '',
+                    geometry: JSON.stringify({
+                        type: 'LineString',
+                        coordinates: sliced
+                    })
+                });
+                entryPoint = sliced[sliced.length - 1];
+            }
+        }
+
+        return data.length > 0
+            ? { code: 200, data }
+            : { code: 404, data: null, msg: '未找到可用的下游水系路径' };
+    }
+
     getRoute(e) {
         let lng = e.lnglat.getLng();
         let lat = e.lnglat.getLat();
@@ -171,10 +371,16 @@ export class RiverRouteTool {
                 return Date.now() > d.expireAt ? null : d.token;
             } catch { return null; }
         })();
-        const _headers = _token ? { 'Authorization': `Bearer ${_token}` } : {};
 
-        fetch(`${this.apiUrl}?lng=${lng}&lat=${lat}`, { headers: _headers })
-            .then(async res => {
+        // 已登录时优先走 PostGIS 接口，游客态或 401 时自动回退到公开 GeoServer WFS 拓扑追踪
+        const fetchRouteData = async () => {
+            if (_token) {
+                const res = await fetch(`${this.apiUrl}?lng=${lng}&lat=${lat}`, {
+                    headers: { 'Authorization': `Bearer ${_token}` }
+                });
+                if (res.status === 401) {
+                    return this.fetchRouteViaWfs(lng, lat);
+                }
                 const rawText = await res.text();
                 let parsed = null;
                 if (rawText && rawText.trim()) {
@@ -192,7 +398,11 @@ export class RiverRouteTool {
                     throw new Error('接口未返回有效的 JSON 数据');
                 }
                 return parsed;
-            })
+            }
+            return this.fetchRouteViaWfs(lng, lat);
+        };
+
+        fetchRouteData()
             .then(result => {
                 if (result.code === 200 && result.data) {
                     self.clearRouteOverlays();

@@ -424,7 +424,7 @@ defineExpose({
   gap: 8px;
   padding: 10px;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.56);
+  background: var(--hud-surface-recessed, rgba(4, 18, 17, 0.72));
   border: 1px dashed var(--hud-border-strong);
   transition: border-color 0.16s var(--hud-ease), background-color 0.16s var(--hud-ease);
 }
@@ -461,7 +461,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.52);
+  background: var(--hud-surface-recessed, rgba(4, 18, 17, 0.68));
   border: 1px solid var(--hud-border);
   overflow: hidden;
 }

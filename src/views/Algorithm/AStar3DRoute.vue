@@ -762,14 +762,14 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background-color: #0b1120;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: #041311;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 #map {
   width: 100%;
   height: 100%;
-  background-color: #0b1120;
+  background-color: #041311;
 }
 
 .picking-cursor {
@@ -784,34 +784,36 @@ onUnmounted(() => {
   bottom: 20px;
   left: 20px;
   z-index: 1000;
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(94, 206, 144, 0.2);
   border-radius: 10px;
   padding: 6px 14px;
-  color: #f8fafc;
+  color: #edf7f3;
   font-size: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.48), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   pointer-events: none;
   user-select: none;
 }
 
 .zoom-label {
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  font-weight: 600;
 }
 
 .zoom-num {
   font-weight: 700;
-  color: #38bdf8;
-  font-family: 'Courier New', Courier, monospace;
-  font-size: 15px;
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 14.5px;
 }
 </style>
 
@@ -856,15 +858,16 @@ onUnmounted(() => {
   padding: 0 5px;
   margin-top: -12px;
   border-radius: 4px;
-  background: rgba(7, 15, 32, 0.86);
-  border: 1px solid var(--pin-accent, #38bdf8);
-  color: #f8fafc;
+  background: rgba(6, 24, 23, 0.92);
+  border: 1px solid var(--pin-accent, #5ece90);
+  color: #edf7f3;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 2px 8px rgba(0, 10, 9, 0.6);
   pointer-events: none;
 }
 
@@ -873,11 +876,11 @@ onUnmounted(() => {
 }
 
 .leaflet-popup.boundary-warning-popup .leaflet-popup-content-wrapper {
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(6, 24, 23, 0.95);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(248, 113, 113, 0.4);
-  box-shadow: 0 10px 25px -5px rgba(239, 68, 68, 0.35), 0 8px 12px -6px rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  box-shadow: 0 10px 25px -5px rgba(239, 68, 68, 0.3), 0 8px 14px -6px rgba(0, 10, 9, 0.65);
   border-radius: 30px;
   padding: 0;
   overflow: hidden;
@@ -896,9 +899,9 @@ onUnmounted(() => {
 }
 
 .leaflet-popup.boundary-warning-popup .leaflet-popup-tip {
-  background: rgba(15, 23, 42, 0.92);
-  border-right: 1px solid rgba(248, 113, 113, 0.4);
-  border-bottom: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(6, 24, 23, 0.95);
+  border-right: 1px solid rgba(248, 113, 113, 0.45);
+  border-bottom: 1px solid rgba(248, 113, 113, 0.45);
   box-shadow: none;
   width: 8px;
   height: 8px;

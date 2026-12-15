@@ -134,10 +134,28 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import exifr from 'exifr'
-import * as Cesium from 'cesium'
 import L from 'leaflet'
 import IconPhoto from '@/components/icons/IconPhoto.vue'
 import { wgs84ToGcj02, gcj02ToBd09 } from '@/utils/baiduUtils.js'
+
+// 按需获取 Cesium，避免 Leaflet/百度/天地图页面在动态导入时被迫拉取 11MB+ 的 cesium.js
+let cesiumApi = typeof window !== 'undefined' ? window.Cesium || null : null
+let cesiumLoadPromise = null
+const loadCesiumApi = async () => {
+  if (cesiumApi) return cesiumApi
+  if (typeof window !== 'undefined' && window.Cesium) {
+    cesiumApi = window.Cesium
+    return cesiumApi
+  }
+  if (!cesiumLoadPromise) {
+    cesiumLoadPromise = import('cesium').then((mod) => {
+      cesiumApi = mod?.default || mod
+      return cesiumApi
+    })
+  }
+  return cesiumLoadPromise
+}
+const getCesiumApi = () => cesiumApi || (typeof window !== 'undefined' ? window.Cesium || null : null)
 
 const props = defineProps({
   map: {
@@ -233,7 +251,7 @@ let trackingCleanup = null
 let activeResizeSession = null
 let activeDragSession = null
 
-const scratchWinPos = new Cesium.Cartesian2()
+let scratchWinPos = null
 
 const buttonStyle = computed(() => {
   const b = typeof props.bottom === 'number' ? `${props.bottom}px` : props.bottom
@@ -410,9 +428,13 @@ const updateAnchorScreenPosition = (m, mapType, photo, fallbackClientPos = null)
   updateContainerBounds(rect)
 
   if (mapType === 'cesium') {
-    if (!m.scene || m.isDestroyed?.()) {
+    const Cesium = getCesiumApi()
+    if (!Cesium || !m.scene || m.isDestroyed?.()) {
       anchorVisible.value = false
       return
+    }
+    if (!scratchWinPos) {
+      scratchWinPos = new Cesium.Cartesian2()
     }
 
     const carto = Cesium.Cartographic.fromDegrees(photo.longitude, photo.latitude)
@@ -799,7 +821,8 @@ const initCesiumClickHandler = (viewer) => {
     cesiumHandler.destroy()
     cesiumHandler = null
   }
-  if (!viewer || !viewer.canvas) return
+  const Cesium = getCesiumApi()
+  if (!Cesium || !viewer || !viewer.canvas) return
 
   cesiumHandler = new Cesium.ScreenSpaceEventHandler(viewer.canvas)
   cesiumHandler.setInputAction((click) => {
@@ -837,6 +860,7 @@ const handleFileChange = async (event) => {
   const isBaiduCrs = props.crs === 'bd09' || currentMapType === 'baidu'
 
   if (currentMapType === 'cesium' && m) {
+    await loadCesiumApi()
     initCesiumClickHandler(m)
   }
 
@@ -900,6 +924,8 @@ const handleFileChange = async (event) => {
         // 渲染到对应地图
         if (m) {
           if (currentMapType === 'cesium') {
+            const Cesium = getCesiumApi()
+            if (!Cesium) return
             cesiumEntityIds.push(photoId)
             const carto = Cesium.Cartographic.fromDegrees(jd, wd)
             const globeHeight = m.scene?.globe?.getHeight(carto) ?? 0
@@ -1039,6 +1065,8 @@ const focusOnPhotos = (m, currentMapType, photos) => {
   if (minLng === Infinity || minLat === Infinity) return
 
   if (currentMapType === 'cesium') {
+    const Cesium = getCesiumApi()
+    if (!Cesium) return
     const spanLng = maxLng - minLng
     const spanLat = maxLat - minLat
     const isSingle = spanLng < 0.0001 && spanLat < 0.0001
@@ -1121,24 +1149,25 @@ onUnmounted(() => {
   position: absolute;
   width: 56px;
   height: 56px;
-  background-color: #fff;
-  border: 2px solid #3085d6;
+  background: linear-gradient(160deg, rgba(6, 25, 23, 0.94) 0%, rgba(8, 31, 29, 0.95) 100%);
+  border: 1.5px solid rgba(94, 206, 144, 0.36);
   border-radius: 50%;
   cursor: pointer;
   z-index: 999;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  color: #3085d6;
+  box-shadow: 0 8px 24px rgba(0, 12, 10, 0.45);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  color: #5ece90;
   padding: 0;
 }
 
 .upload-btn:hover {
-  background-color: #3085d6;
-  color: white;
-  transform: scale(1.08);
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border-color: #a7f3d0;
+  color: #031712;
+  transform: scale(1.06);
 }
 
 .upload-btn svg {
@@ -1146,7 +1175,7 @@ onUnmounted(() => {
   height: 24px;
 }
 
-/* 锚点式照片预览浮窗（正上方居中贴合标记点，支持自由拖动与四边/四角等比拉伸） */
+/* 锚点式照片预览浮窗（深邃翠绿暗夜风，支持自由拖动与等比拉伸） */
 .photo-popover {
   position: fixed;
   z-index: 1200;
@@ -1155,14 +1184,14 @@ onUnmounted(() => {
   padding: 10px;
   gap: 8px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background: rgba(11, 18, 30, 0.92);
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.95) 0%, rgba(6, 22, 26, 0.97) 100%);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.58);
-  color: #f8fafc;
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  border: 1px solid rgba(94, 206, 144, 0.20);
+  box-shadow: 0 20px 48px rgba(0, 10, 9, 0.64), inset 0 1px 0 rgba(164, 236, 198, 0.06);
+  color: #edf7f3;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   cursor: grab;
   animation: popover-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: left, top, width;
@@ -1171,12 +1200,12 @@ onUnmounted(() => {
 .photo-popover.is-dragging {
   cursor: grabbing;
   user-select: none;
-  border-color: rgba(56, 189, 248, 0.35);
+  border-color: rgba(94, 206, 144, 0.42);
 }
 
 .photo-popover.is-resizing {
   user-select: none;
-  border-color: rgba(56, 189, 248, 0.45);
+  border-color: rgba(94, 206, 144, 0.52);
 }
 
 @keyframes popover-enter {
@@ -1211,7 +1240,7 @@ onUnmounted(() => {
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
-  color: #f8fafc;
+  color: #edf7f3;
   letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
@@ -1226,14 +1255,14 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   line-height: 16px;
-  color: #7dd3fc;
+  color: #5ece90;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .coord-sep {
-  color: rgba(148, 163, 184, 0.5);
+  color: rgba(144, 175, 165, 0.5);
   flex-shrink: 0;
 }
 
@@ -1243,7 +1272,7 @@ onUnmounted(() => {
 }
 
 .coord-value.is-secondary {
-  color: #6ee7b7;
+  color: #90afa5;
 }
 
 .popover-close-btn {
@@ -1258,29 +1287,29 @@ onUnmounted(() => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #94a3b8;
+  color: #90afa5;
   cursor: pointer;
   flex-shrink: 0;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .popover-close-btn:hover {
-  color: #f8fafc;
-  background: rgba(148, 163, 184, 0.16);
+  color: #edf7f3;
+  background: rgba(94, 206, 144, 0.14);
 }
 
 .popover-close-btn:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid #5ece90;
   outline-offset: 1px;
 }
 
 .popover-media {
   position: relative;
   width: 100%;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
-  background: #070b14;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: #03100e;
+  box-shadow: 0 0 0 1px rgba(94, 206, 144, 0.14);
 }
 
 .popover-img {
@@ -1367,21 +1396,21 @@ onUnmounted(() => {
   width: 12px;
   height: 12px;
   margin-left: -6px;
-  background: rgba(11, 18, 30, 0.92);
+  background: rgba(7, 24, 24, 0.96);
   transform: rotate(45deg);
   pointer-events: none;
 }
 
 .photo-popover.is-top .popover-arrow {
   bottom: -7px;
-  border-right: 1px solid rgba(255, 255, 255, 0.13);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  border-right: 1px solid rgba(94, 206, 144, 0.20);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.20);
 }
 
 .photo-popover.is-bottom .popover-arrow {
   top: -7px;
-  border-left: 1px solid rgba(255, 255, 255, 0.13);
-  border-top: 1px solid rgba(255, 255, 255, 0.13);
+  border-left: 1px solid rgba(94, 206, 144, 0.20);
+  border-top: 1px solid rgba(94, 206, 144, 0.20);
 }
 
 @media (prefers-reduced-motion: reduce) {

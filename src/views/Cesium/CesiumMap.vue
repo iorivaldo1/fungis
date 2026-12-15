@@ -1097,40 +1097,50 @@ onUnmounted(() => {
 }
 
 .locate-item label {
-  color: #cbd5e1;
+  color: #bed5cd;
   font-size: 12.5px;
   white-space: nowrap;
 }
 
 .locate-input {
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  color: #f8fafc;
+  background: rgba(4, 18, 17, 0.82);
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  color: #edf7f3;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 12.5px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .locate-input:focus {
-  border-color: #38bdf8;
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.16);
 }
 
 .locate-btn {
   flex: 1;
-  background: #0ea5e9;
-  color: #082f49;
-  border: 1px solid #38bdf8;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  color: #031712;
+  border: 1px solid rgba(94, 206, 144, 0.65);
   padding: 7px 0;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
   font-size: 12.5px;
-  font-weight: 600;
-  transition: background-color 0.16s ease;
+  font-weight: 700;
+  transition: background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .locate-btn:hover:not(:disabled) {
-  background: #38bdf8;
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
+  box-shadow: 0 4px 14px rgba(52, 211, 153, 0.28);
+}
+
+.locate-btn:focus-visible {
+  outline: 2px solid #5ece90;
+  outline-offset: 2px;
 }
 
 .locate-btn:disabled {
@@ -1141,28 +1151,29 @@ onUnmounted(() => {
 .close-btn {
   cursor: pointer;
   font-size: 18px;
-  color: #94a3b8;
+  color: #90afa5;
   line-height: 1;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: 6px;
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .close-btn:hover {
-  color: #f8fafc;
-  background: rgba(148, 163, 184, 0.14);
+  color: #edf7f3;
+  background: rgba(94, 206, 144, 0.14);
 }
 
 .dmal-tool-popup {
   position: absolute;
   z-index: 500;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 10px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.96) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  border-radius: 12px;
   padding: 12px;
-  color: #f8fafc;
-  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.6);
+  color: #edf7f3;
+  box-shadow: 0 14px 36px rgba(0, 10, 9, 0.62), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   min-width: 210px;
 }
 
@@ -1172,12 +1183,14 @@ onUnmounted(() => {
   align-items: center;
   font-size: 13px;
   font-weight: 600;
+  color: #edf7f3;
   margin-bottom: 10px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  border-bottom: 1px solid rgba(94, 206, 144, 0.14);
   padding-bottom: 8px;
 }
 
 .dmal-tool-body {
   font-size: 12.5px;
+  color: #bed5cd;
 }
 </style>

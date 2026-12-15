@@ -125,6 +125,7 @@ onMounted(async () => {
 
   riverRouteTool = new RiverRouteTool(map, {
     apiUrl: apiBaseUrl + '/get_geo_pg/geo/ya_river_route',
+    wfsUrl: apiBaseUrl + '/geoserver/hydro/ows',
     panelSelector: '#route_info_panel',
     bodySelector: '#route_info_body'
   });

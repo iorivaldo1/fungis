@@ -79,7 +79,7 @@ const emit = defineEmits(['toggle', 'focus', 'remove', 'label'])
 /* 空态提示：原实现内联在 jQuery 拼接的字符串里，改为组件内样式 */
 .layer-empty-tip {
   text-align: center;
-  color: #64748b;
+  color: #64877c;
   font-size: 11.5px;
   padding: 8px;
 }

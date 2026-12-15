@@ -1,40 +1,41 @@
 /* ==========================================================================
-   FUNGIS 专业 GIS 深灰精密 HUD 统一设计令牌与控件库
-   适用于 MapWorkspaceShell 及其内部全部嵌入式地图工具面板
+   FUNGIS 深邃翠绿暗夜 HUD 统一设计令牌与控件库（Emerald Terrain Dark）
+   与首页视觉风格完全统一，适用于 MapWorkspaceShell 及其内部全部地图工具面板
    ========================================================================== */
 
 .workspace-shell {
-  --hud-bg: rgba(15, 23, 42, 0.90);
-  --hud-bg-solid: #0f172a;
-  --hud-bg-elevated: rgba(20, 29, 48, 0.96);
-  --hud-surface: rgba(30, 41, 59, 0.70);
-  --hud-surface-strong: rgba(30, 41, 59, 0.92);
-  --hud-hover: rgba(51, 65, 85, 0.62);
-  --hud-border: rgba(148, 163, 184, 0.16);
-  --hud-border-strong: rgba(148, 163, 184, 0.28);
-  --hud-divider: rgba(148, 163, 184, 0.12);
+  --hud-bg: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.96) 58%, rgba(5, 19, 24, 0.98) 100%);
+  --hud-bg-solid: #061817;
+  --hud-bg-elevated: rgba(10, 32, 30, 0.96);
+  --hud-surface: rgba(11, 35, 33, 0.72);
+  --hud-surface-strong: rgba(12, 38, 35, 0.92);
+  --hud-surface-recessed: rgba(4, 18, 17, 0.72);
+  --hud-hover: rgba(94, 206, 144, 0.12);
+  --hud-border: rgba(94, 206, 144, 0.16);
+  --hud-border-strong: rgba(94, 206, 144, 0.28);
+  --hud-divider: rgba(94, 206, 144, 0.11);
 
-  --hud-text: #f8fafc;
-  --hud-text-secondary: #cbd5e1;
-  --hud-text-muted: #94a3b8;
-  --hud-text-subtle: #64748b;
+  --hud-text: #edf7f3;
+  --hud-text-secondary: #bed5cd;
+  --hud-text-muted: #90afa5;
+  --hud-text-subtle: #64877c;
 
-  --hud-accent: #38bdf8;
-  --hud-accent-strong: #0ea5e9;
-  --hud-accent-soft: rgba(56, 189, 248, 0.14);
-  --hud-accent-border: rgba(56, 189, 248, 0.36);
+  --hud-accent: #5ece90;
+  --hud-accent-strong: #10b981;
+  --hud-accent-soft: rgba(94, 206, 144, 0.14);
+  --hud-accent-border: rgba(94, 206, 144, 0.38);
 
-  --hud-success: #10b981;
-  --hud-success-soft: rgba(16, 185, 129, 0.16);
+  --hud-success: #34d399;
+  --hud-success-soft: rgba(52, 211, 153, 0.16);
   --hud-warning: #f59e0b;
   --hud-danger: #ef4444;
   --hud-danger-soft: rgba(239, 68, 68, 0.14);
   --hud-danger-border: rgba(239, 68, 68, 0.34);
 
-  --hud-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --hud-font: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   --hud-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --hud-radius-lg: 12px;
+  --hud-radius-lg: 14px;
   --hud-radius-md: 8px;
   --hud-radius-sm: 6px;
   --hud-ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -110,7 +111,7 @@
 }
 
 .hud-switch-row.is-plain:hover {
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(94, 206, 144, 0.08);
   border-color: transparent;
 }
 
@@ -172,8 +173,8 @@
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: rgba(100, 116, 139, 0.45);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(94, 206, 144, 0.16);
+  border: 1px solid rgba(94, 206, 144, 0.24);
   transition: background-color 0.16s var(--hud-ease), border-color 0.16s var(--hud-ease);
 }
 
@@ -185,8 +186,8 @@
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  background: #bed5cd;
+  box-shadow: 0 1px 3px rgba(0, 12, 10, 0.45);
   transition: transform 0.16s var(--hud-ease), background-color 0.16s var(--hud-ease);
 }
 
@@ -201,13 +202,13 @@
 }
 
 .hud-switch.is-success input:checked + .hud-switch-track {
-  background: var(--hud-success);
-  border-color: #34d399;
+  background: var(--hud-accent-strong);
+  border-color: var(--hud-accent);
 }
 
 .hud-switch input:checked + .hud-switch-track::after {
   transform: translateX(15px);
-  background: #ffffff;
+  background: #f4fbf8;
 }
 
 .hud-switch.sm input:checked + .hud-switch-track::after {
@@ -228,10 +229,10 @@
 .hud-segmented {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.72);
+  background: var(--hud-surface-recessed);
   border: 1px solid var(--hud-border);
 }
 
@@ -258,14 +259,19 @@
 
 .hud-seg-btn:hover:not(:disabled):not(.active) {
   color: var(--hud-text);
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(94, 206, 144, 0.08);
 }
 
 .hud-seg-btn.active {
-  background: rgba(56, 189, 248, 0.16);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
   border-color: var(--hud-accent-border);
-  color: #e0f2fe;
+  color: #5ece90;
   font-weight: 600;
+}
+
+.hud-seg-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
 }
 
 .hud-seg-btn:disabled {
@@ -290,7 +296,7 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.56);
+  background: var(--hud-surface-recessed);
   border: 1px solid var(--hud-border);
   overflow: hidden;
 }
@@ -311,7 +317,7 @@
 }
 
 .hud-kv-row:hover {
-  background: rgba(148, 163, 184, 0.06);
+  background: rgba(94, 206, 144, 0.06);
 }
 
 .hud-kv-label {
@@ -376,7 +382,12 @@
 .hud-copy-btn.copied {
   color: var(--hud-success);
   background: var(--hud-success-soft);
-  border-color: rgba(16, 185, 129, 0.35);
+  border-color: rgba(52, 211, 153, 0.36);
+}
+
+.hud-copy-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
 }
 
 .hud-copy-btn:disabled {
@@ -406,7 +417,7 @@
   height: 34px;
   padding: 0 10px;
   border-radius: var(--hud-radius-sm);
-  background: rgba(15, 23, 42, 0.76);
+  background: rgba(4, 18, 17, 0.78);
   border: 1px solid var(--hud-border-strong);
   color: var(--hud-text);
   font-family: var(--hud-mono);
@@ -422,14 +433,14 @@
   cursor: pointer;
   appearance: none;
   padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2390afa5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
 }
 
 .hud-select option {
-  background: #0f172a;
-  color: #f8fafc;
+  background: #061817;
+  color: #edf7f3;
 }
 
 .hud-input::placeholder {
@@ -441,8 +452,8 @@
 .hud-input:focus,
 .hud-select:focus {
   border-color: var(--hud-accent);
-  background: rgba(15, 23, 42, 0.94);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+  background: rgba(4, 20, 18, 0.94);
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.18);
 }
 
 .hud-input::-webkit-outer-spin-button,
@@ -477,11 +488,16 @@
 
 .hud-btn:hover:not(:disabled) {
   background: var(--hud-hover);
-  border-color: rgba(148, 163, 184, 0.42);
+  border-color: rgba(94, 206, 144, 0.42);
 }
 
 .hud-btn:active:not(:disabled) {
   transform: translateY(0.5px);
+}
+
+.hud-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
 }
 
 .hud-btn:disabled {
@@ -490,16 +506,16 @@
 }
 
 .hud-btn-primary {
-  background: var(--hud-accent-strong);
-  border-color: var(--hud-accent);
-  color: #082f49;
+  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
+  border-color: rgba(134, 239, 172, 0.65);
+  color: #031712;
   font-weight: 600;
 }
 
 .hud-btn-primary:hover:not(:disabled) {
-  background: var(--hud-accent);
-  border-color: #7dd3fc;
-  color: #082f49;
+  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
+  border-color: #a7f3d0;
+  color: #031712;
 }
 
 .hud-btn-ghost-danger {
@@ -531,7 +547,7 @@
 }
 
 .hud-icon-btn:hover:not(:disabled) {
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(94, 206, 144, 0.14);
   color: var(--hud-text);
 }
 
@@ -547,6 +563,11 @@
   color: #f87171;
 }
 
+.hud-icon-btn:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
+}
+
 .hud-icon-btn.is-dim {
   opacity: 0.45;
 }
@@ -559,7 +580,7 @@
   min-width: 44px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.24);
+  background: rgba(94, 206, 144, 0.22);
   outline: none;
   cursor: pointer;
 }
@@ -571,8 +592,8 @@
   height: 12px;
   border-radius: 50%;
   background: var(--hud-accent);
-  border: 2px solid #0f172a;
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.5);
+  border: 2px solid #061817;
+  box-shadow: 0 0 0 1px rgba(94, 206, 144, 0.55);
   cursor: pointer;
   transition: transform 0.12s var(--hud-ease);
 }
@@ -586,8 +607,13 @@
   height: 12px;
   border-radius: 50%;
   background: var(--hud-accent);
-  border: 2px solid #0f172a;
+  border: 2px solid #061817;
   cursor: pointer;
+}
+
+.hud-slider:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 3px;
 }
 
 .hud-slider:disabled {
@@ -602,7 +628,7 @@
   padding: 8px 10px;
   border-radius: var(--hud-radius-sm);
   color: var(--hud-text-muted);
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(4, 18, 17, 0.62);
   border: 1px dashed var(--hud-border-strong);
 }
 
@@ -610,7 +636,7 @@
   border-style: solid;
   border-color: var(--hud-accent-border);
   background: var(--hud-accent-soft);
-  color: #bae6fd;
+  color: #c8f5dc;
 }
 
 .hud-notice.is-error {
@@ -627,7 +653,7 @@
   color: var(--hud-text-muted);
   line-height: 1.5;
   border-radius: var(--hud-radius-md);
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(4, 18, 17, 0.52);
   border: 1px dashed var(--hud-border);
 }
 
@@ -645,11 +671,27 @@
 
 .hud-scroll::-webkit-scrollbar-thumb,
 .workspace-drawer-body::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
+  background: rgba(94, 206, 144, 0.22);
   border-radius: 999px;
 }
 
 .hud-scroll::-webkit-scrollbar-thumb:hover,
 .workspace-drawer-body::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.42);
+  background: rgba(94, 206, 144, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-switch-row,
+  .hud-switch-track,
+  .hud-switch-track::after,
+  .hud-seg-btn,
+  .hud-kv-row,
+  .hud-copy-btn,
+  .hud-input,
+  .hud-select,
+  .hud-btn,
+  .hud-icon-btn,
+  .hud-slider::-webkit-slider-thumb {
+    transition: none;
+  }
 }

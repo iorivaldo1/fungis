@@ -38,6 +38,20 @@
       <span class="zoom-num">{{ zoomValue }}</span>
     </div>
 
+    <!-- 路网加载/异常反馈条 -->
+    <div v-if="networksLoading || rangeLoading || rangeError" class="road-status-toast" :class="{ 'is-error': !!rangeError }">
+      <span v-if="!rangeError" class="status-spinner"></span>
+      <span>{{ rangeError || (networksLoading ? '正在获取路网配置...' : '正在加载路网图层...') }}</span>
+      <button
+        v-if="rangeError"
+        type="button"
+        class="status-retry-btn"
+        @click="retryLoadRoads"
+      >
+        重试
+      </button>
+    </div>
+
     <!-- 路网管理弹窗 -->
     <NetworkManageModal
       v-model:open="showManageModal"
@@ -64,6 +78,7 @@ import 'leaflet/dist/leaflet.css'
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 import { useRoadNetwork } from '@/composables/roadRoute/useRoadNetwork.js'
 import { useRoutePlan } from '@/composables/roadRoute/useRoutePlan.js'
+import { getTiandituToken } from '@/utils/tiandituToken.js'
 import RoadRouteControlPanel from '@/components/road-route/RoadRouteControlPanel.vue'
 import NetworkManageModal from '@/components/road-route/NetworkManageModal.vue'
 import ShpUploadModal from '@/components/road-route/ShpUploadModal.vue'
@@ -78,7 +93,7 @@ import ShpUploadModal from '@/components/road-route/ShpUploadModal.vue'
  */
 const mapContainer = ref(null)
 const zoomValue = ref('--')
-const chkShowBaseMap = ref(false)
+const chkShowBaseMap = ref(true)
 
 let map = null
 // 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
@@ -88,6 +103,7 @@ const mapScope = mapAdapter.createScope()
 let vecLayer = null
 let cvaLayer = null
 let baseMapGroup = null
+let resizeRafId = null
 
 const getMap = () => map
 
@@ -95,6 +111,8 @@ const {
   networksList,
   editableNetworks,
   networksLoading,
+  rangeLoading,
+  rangeError,
   selectedNetworkId,
   chkShowRoads,
   showManageModal,
@@ -103,7 +121,10 @@ const {
   uploadMsg,
   fetchRoadNetworks,
   onNetworkChange,
+  loadRoadNetworkRange,
   toggleRoadNetworkVisibility,
+  redrawRoadLayer,
+  abortPendingRange,
   openManageModal,
   openUploadFromManage,
   saveNetworkName,
@@ -140,6 +161,27 @@ function updateZoomDisplay() {
   zoomValue.value = Number.isInteger(z) ? z : z.toFixed(1)
 }
 
+function buildTiandituUrl(layer, tk) {
+  return `https://t{s}.tianditu.gov.cn/${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
+}
+
+function scheduleMapResize() {
+  if (resizeRafId) cancelAnimationFrame(resizeRafId)
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = null
+    mapAdapter.resize()
+    redrawRoadLayer()
+  })
+}
+
+function retryLoadRoads() {
+  if (selectedNetworkId.value) {
+    loadRoadNetworkRange(selectedNetworkId.value)
+  } else {
+    fetchRoadNetworks()
+  }
+}
+
 function toggleBaseMap() {
   if (!map || !baseMapGroup) return
   if (chkShowBaseMap.value) {
@@ -155,7 +197,13 @@ function toggleBaseMap() {
 
 onMounted(() => {
   // 修正 Leaflet 默认 icon 路径问题
-  delete L.Icon.Default.prototype._getIconUrl
+  if (L.Icon?.Default?.prototype && '_getIconUrl' in L.Icon.Default.prototype) {
+    try {
+      delete L.Icon.Default.prototype._getIconUrl
+    } catch {
+      // 忽略只读原型环境
+    }
+  }
   L.Icon.Default.mergeOptions({
     iconRetinaUrl: '/Public/lib/leaflet/images/marker-icon-2x.png',
     iconUrl: '/Public/lib/leaflet/images/marker-icon.png',
@@ -170,7 +218,7 @@ onMounted(() => {
   const safeBounds = targetBounds.pad(0.3)
 
   map = mapScope.wrap(mapAdapter.acquire(mapContainer.value, {
-    initialView: { center: [30.632, 104.114], zoom: 17 },
+    initialView: { center: [30.632, 104.114], zoom: 13 },
     options: {
       minZoom: 6,
       maxZoom: 18,
@@ -182,20 +230,20 @@ onMounted(() => {
       preferCanvas: false
     }
   }).map)
+  // 首次挂载即把本页图层组挂入共享地图实例，避免依赖 onActivated 时序
+  mapScope.show()
 
-  const tk = '73a87062ca36baaed0feebe7989f453a'
+  const initialTk = window.TMAP_AUTHKEY || '439681263a168a3cb87a19c93b209ecb'
 
   // 1. 天地图矢量底图 (vec_w) 及注记 (cva_w)
-  const vecUrl = `https://t{s}.tianditu.gov.cn/vec_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=vec&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
-  vecLayer = L.tileLayer(vecUrl, {
+  vecLayer = L.tileLayer(buildTiandituUrl('vec', initialTk), {
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
     minZoom: 1,
     maxZoom: 18,
     attribution: '天地图'
   })
 
-  const cvaUrl = `https://t{s}.tianditu.gov.cn/cva_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cva&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
-  cvaLayer = L.tileLayer(cvaUrl, {
+  cvaLayer = L.tileLayer(buildTiandituUrl('cva', initialTk), {
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
     minZoom: 1,
     maxZoom: 18
@@ -206,18 +254,25 @@ onMounted(() => {
     baseMapGroup.addTo(map)
   }
 
+  getTiandituToken().then((freshTk) => {
+    if (!freshTk || freshTk === initialTk || !vecLayer || !cvaLayer) return
+    vecLayer.setUrl(buildTiandituUrl('vec', freshTk))
+    cvaLayer.setUrl(buildTiandituUrl('cva', freshTk))
+  }).catch(() => {})
+
   updateZoomDisplay()
   map.on('zoom zoomend move', updateZoomDisplay)
   map.on('zoomend', refreshArrows)
   map.on('click', handleMapClick)
 
+  scheduleMapResize()
   fetchRoadNetworks()
 })
 
 onActivated(() => {
   mapAdapter.attach(mapContainer.value)
-  mapAdapter.resize()
   mapScope.show()
+  scheduleMapResize()
 })
 
 onDeactivated(() => {
@@ -226,6 +281,11 @@ onDeactivated(() => {
 })
 
 onUnmounted(() => {
+  if (resizeRafId) {
+    cancelAnimationFrame(resizeRafId)
+    resizeRafId = null
+  }
+  abortPendingRange()
   mapAdapter.release()
   map = null
 })
@@ -237,19 +297,75 @@ onUnmounted(() => {
   height: 100%;
   position: relative;
   overflow: hidden;
-  background-color: #0b1120;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-color: #041311;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 #map {
+  position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0b1120;
+  background-color: #041311;
 }
 
 .picking-cursor #map {
   cursor: crosshair !important;
+}
+
+.road-status-toast {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.96) 100%);
+  border: 1px solid rgba(94, 206, 144, 0.28);
+  color: #edf7f3;
+  font-size: 12.5px;
+  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.road-status-toast.is-error {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.status-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(94, 206, 144, 0.25);
+  border-top-color: #5ece90;
+  animation: road-spin 0.8s linear infinite;
+}
+
+.status-retry-btn {
+  margin-left: 4px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(94, 206, 144, 0.45);
+  background: rgba(94, 206, 144, 0.16);
+  color: #edf7f3;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.status-retry-btn:hover {
+  background: rgba(94, 206, 144, 0.28);
+}
+
+@keyframes road-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 实时 Zoom 悬浮显示 DOM 控件 */
@@ -258,34 +374,36 @@ onUnmounted(() => {
   bottom: 20px;
   left: 20px;
   z-index: 1000;
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(94, 206, 144, 0.2);
   border-radius: 10px;
   padding: 6px 14px;
-  color: #f8fafc;
+  color: #edf7f3;
   font-size: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.48), inset 0 1px 0 rgba(94, 206, 144, 0.08);
   pointer-events: none;
   user-select: none;
 }
 
 .zoom-label {
   font-size: 11px;
-  color: #94a3b8;
+  color: #90afa5;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  font-weight: 600;
 }
 
 .zoom-num {
   font-weight: 700;
-  color: #38bdf8;
-  font-family: 'Courier New', Courier, monospace;
-  font-size: 15px;
+  color: #5ece90;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 14.5px;
 }
 
 /* 标注 Pin 样式 */

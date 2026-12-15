@@ -204,12 +204,12 @@ defineExpose({
   inset: 0;
 }
 
-/* ---------- 右侧竖排精密工具坞（与左侧导航栏深翠绿配色保持一致） ---------- */
+/* ---------- 右侧竖排精密工具坞（深邃翠绿暗夜风） ---------- */
 .workspace-dock {
   --hud-accent: var(--accent-color, #5ECE90);
-  --hud-accent-strong: var(--accent-color, #5ECE90);
-  --hud-accent-soft: rgba(94, 206, 144, 0.2);
-  --hud-accent-border: rgba(94, 206, 144, 0.42);
+  --hud-accent-strong: #10b981;
+  --hud-accent-soft: rgba(94, 206, 144, 0.16);
+  --hud-accent-border: rgba(94, 206, 144, 0.40);
   position: absolute;
   right: 14px;
   top: 50%;
@@ -219,16 +219,15 @@ defineExpose({
   flex-direction: column;
   gap: 3px;
   padding: 5px;
-  border-radius: 13px;
+  border-radius: 14px;
   background: linear-gradient(
     160deg,
-    rgba(0, 42, 32, 0.94) 0%,
-    rgba(0, 77, 58, 0.92) 35%,
-    rgba(0, 107, 80, 0.92) 65%,
-    rgba(0, 61, 46, 0.94) 100%
+    rgba(6, 25, 23, 0.94) 0%,
+    rgba(8, 31, 29, 0.95) 55%,
+    rgba(6, 22, 26, 0.96) 100%
   );
-  border: 1px solid rgba(94, 206, 144, 0.22);
-  box-shadow: 0 12px 32px rgba(0, 30, 20, 0.52);
+  border: 1px solid rgba(94, 206, 144, 0.20);
+  box-shadow: 0 14px 36px rgba(0, 12, 10, 0.58);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   user-select: none;
@@ -242,8 +241,7 @@ defineExpose({
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: rgba(219, 246, 222, 0.85);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  color: #bed5cd;
   font-family: inherit;
   cursor: pointer;
   display: flex;
@@ -261,7 +259,7 @@ defineExpose({
   bottom: 10px;
   width: 2.5px;
   border-radius: 0 2px 2px 0;
-  background: var(--accent-color, #5ECE90);
+  background: #5ece90;
   box-shadow: 0 0 8px rgba(94, 206, 144, 0.55);
   opacity: 0;
   transform: scaleY(0.4);
@@ -291,8 +289,8 @@ defineExpose({
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--accent-color, #5ECE90);
-  color: #002a20;
+  background: #5ece90;
+  color: #031712;
   text-shadow: none;
   font-family: var(--hud-mono);
   font-variant-numeric: tabular-nums;
@@ -303,18 +301,18 @@ defineExpose({
 }
 
 .workspace-dock :deep(.dock-btn:hover:not(:disabled):not(.active)) {
-  background: rgba(94, 206, 144, 0.15);
-  color: var(--text-main, #DBF6DE);
+  background: rgba(94, 206, 144, 0.10);
+  color: #edf7f3;
 }
 
 .workspace-dock :deep(.dock-btn.active) {
-  background: rgba(94, 206, 144, 0.2);
-  border-color: rgba(94, 206, 144, 0.42);
-  color: var(--accent-color, #5ECE90);
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  border-color: rgba(94, 206, 144, 0.40);
+  color: #5ece90;
 }
 
 .workspace-dock :deep(.dock-btn.active .dock-icon) {
-  color: var(--accent-color, #5ECE90);
+  color: #5ece90;
 }
 
 .workspace-dock :deep(.dock-btn.active .dock-label) {
@@ -327,7 +325,7 @@ defineExpose({
 }
 
 .workspace-dock :deep(.dock-btn:focus-visible) {
-  outline: 2px solid var(--accent-color, #5ECE90);
+  outline: 2px solid #5ece90;
   outline-offset: 1px;
 }
 
@@ -349,8 +347,8 @@ defineExpose({
   flex-direction: column;
   border-radius: var(--hud-radius-lg);
   background: var(--hud-bg);
-  border: 1px solid var(--hud-border);
-  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.58);
+  border: 1px solid rgba(94, 206, 144, 0.18);
+  box-shadow: 0 20px 48px rgba(0, 10, 9, 0.64), inset 0 1px 0 rgba(164, 236, 198, 0.06);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   overflow: hidden;
@@ -365,7 +363,7 @@ defineExpose({
   padding: 0 12px 0 16px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--hud-divider);
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(4, 18, 17, 0.68);
 }
 
 .drawer-title-group {
@@ -389,7 +387,7 @@ defineExpose({
   font-family: var(--hud-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--hud-text-muted);
+  color: var(--hud-accent);
   white-space: nowrap;
 }
 
@@ -408,7 +406,7 @@ defineExpose({
   padding: 2px 5px;
   border-radius: 4px;
   border: 1px solid var(--hud-border);
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(4, 18, 17, 0.72);
   line-height: 1.1;
   user-select: none;
 }
@@ -428,7 +426,7 @@ defineExpose({
 }
 
 .drawer-close:hover {
-  background: rgba(148, 163, 184, 0.14);
+  background: rgba(94, 206, 144, 0.14);
   color: var(--hud-text);
 }
 
