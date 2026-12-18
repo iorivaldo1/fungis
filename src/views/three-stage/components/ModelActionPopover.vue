@@ -32,7 +32,15 @@
           @click="$emit('switch-model', { instanceId: instance.id, modelId: m.id })"
         >
           <div class="sub-thumb">
-            <img v-if="thumbMap[m.id]" :src="thumbMap[m.id]" :alt="m.name" />
+            <img
+              v-if="getThumbSrc(m)"
+              :src="getThumbSrc(m)"
+              :alt="m.name"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              @error="onThumbError(m)"
+            />
             <span v-else class="sub-thumb-fallback">{{ m.name.slice(0, 2) }}</span>
           </div>
           <span class="sub-model-name">{{ m.name }}</span>
@@ -274,7 +282,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch } from 'vue'
 import {
   getAllCategories,
   getCategoryLabel,
@@ -282,10 +290,8 @@ import {
 } from '../core/animationCategories.js'
 import {
   getMemoryCachedThumbnail,
-  getCachedThumbnail,
-  putCachedThumbnail
+  getCachedThumbnail
 } from '../core/modelThumbnailCache.js'
-import { createModelThumbnailSession } from '../core/modelThumbnailRenderer.js'
 
 const ROTATE_STEP_KEY = 'fungis-three-stage-rotate-step'
 
@@ -400,23 +406,28 @@ function onCatStripWheel(e) {
   catStripRef.value.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
 }
 
+const failedRemoteThumbs = ref({})
 let thumbRunId = 0
-let thumbSession = null
 
-function disposeThumbSession() {
-  if (thumbSession) {
-    thumbSession.dispose()
-    thumbSession = null
+function getThumbSrc(model) {
+  if (model.thumbnailUrl && !failedRemoteThumbs.value[model.id]) {
+    return model.thumbnailUrl
+  }
+  return thumbMap.value[model.id] || null
+}
+
+function onThumbError(model) {
+  if (model.thumbnailUrl && !failedRemoteThumbs.value[model.id]) {
+    failedRemoteThumbs.value = { ...failedRemoteThumbs.value, [model.id]: true }
   }
 }
 
 async function hydrateThumbs() {
   const runId = ++thumbRunId
-  const next = { ...thumbMap.value }
-  const missing = []
+  const next = {}
 
   for (const m of props.models) {
-    if (next[m.id]) continue
+    if (m.thumbnailUrl && !failedRemoteThumbs.value[m.id]) continue
     const mem = getMemoryCachedThumbnail(m.url)
     if (mem) {
       next[m.id] = mem
@@ -426,33 +437,11 @@ async function hydrateThumbs() {
     if (runId !== thumbRunId) return
     if (idb) {
       next[m.id] = idb
-    } else {
-      missing.push(m)
     }
   }
-  thumbMap.value = next
 
-  if (!missing.length || runId !== thumbRunId) return
-
-  disposeThumbSession()
-  const session = createModelThumbnailSession()
-  thumbSession = session
-  try {
-    for (const m of missing) {
-      if (runId !== thumbRunId) break
-      try {
-        const dataUrl = await session.renderThumbnail(m)
-        if (runId !== thumbRunId) break
-        await putCachedThumbnail(m.url, dataUrl)
-        thumbMap.value = { ...thumbMap.value, [m.id]: dataUrl }
-      } catch {
-        // Keep initials fallback if a thumbnail fails
-      }
-    }
-  } finally {
-    if (thumbSession === session) {
-      disposeThumbSession()
-    }
+  if (runId === thumbRunId) {
+    thumbMap.value = next
   }
 }
 
@@ -464,21 +453,16 @@ watch(
 )
 
 watch(
-  () => activeTab.value,
-  (tab) => {
+  () => [activeTab.value, props.models],
+  ([tab]) => {
+    failedRemoteThumbs.value = {}
     if (tab === 'model') {
-      hydrateThumbs()
+      void hydrateThumbs()
     } else {
       thumbRunId += 1
-      disposeThumbSession()
     }
   }
 )
-
-onBeforeUnmount(() => {
-  thumbRunId += 1
-  disposeThumbSession()
-})
 </script>
 
 <style scoped>

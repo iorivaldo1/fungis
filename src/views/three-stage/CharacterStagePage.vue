@@ -62,6 +62,7 @@
       @select-model="handlePickModel"
       @refresh-catalog="refreshCatalog"
       @open-import="importModalOpen = true"
+      @open-manager-models="openManagerModal('models')"
     />
 
     <!-- Floating 4-orb action hub over selected character -->
@@ -78,7 +79,7 @@
       @reset-rotation="handleResetRotation"
       @remove-instance="handleRemoveInstance"
       @open-combo="openComboForInstance"
-      @open-manager="managerModalOpen = true"
+      @open-manager="openManagerModal('animations')"
     />
 
     <!-- Bottom collapsible single-row ControlDock -->
@@ -96,7 +97,7 @@
       @open-combo="openComboBuilder"
       @stop-combo="stopCombo"
       @open-import="importModalOpen = true"
-      @open-manager="managerModalOpen = true"
+      @open-manager="openManagerModal('animations')"
       @toggle-collapse="dockCollapsed = !dockCollapsed"
     />
 
@@ -124,6 +125,7 @@
 
     <AssetManagerModal
       :open="managerModalOpen"
+      :initial-tab="managerInitialTab"
       :models="models"
       :animations="animations"
       :category-store="categoryStore"
@@ -133,6 +135,7 @@
       @delete-category="handleDeleteCategory"
       @set-category-override="handleSetCategoryOverride"
       @cache-cleared="showToast('已清空本地 GLB 与缩略图缓存')"
+      @toast="showToast($event)"
     />
   </div>
 </template>
@@ -184,6 +187,7 @@ const dockCollapsed = ref(false)
 const comboModalOpen = ref(false)
 const importModalOpen = ref(false)
 const managerModalOpen = ref(false)
+const managerInitialTab = ref('animations')
 
 const categoryStore = ref(loadAnimationCategoryStore())
 const comboPresets = ref(loadComboPresets())
@@ -443,10 +447,19 @@ function handleSetCategoryOverride({ animName, categoryId }) {
   saveAnimationCategoryStore(next)
 }
 
+function openManagerModal(tab = 'animations') {
+  managerInitialTab.value = tab === 'models' ? 'models' : 'animations'
+  managerModalOpen.value = true
+}
+
 function handleAssetsUploaded({ saved, catalog }) {
   applyCatalog(catalog)
+  if (saved.thumbnailWarning) {
+    showToast(saved.thumbnailWarning, 4200)
+    return
+  }
   const parts = []
-  if (saved.model) parts.push(`模型「${saved.model}」`)
+  if (saved.model) parts.push(`模型「${saved.model}」${saved.thumbnail ? '（含预览图）' : ''}`)
   if (saved.animation) parts.push(`动作「${saved.animation}」`)
   showToast(`上传成功：${parts.join('、')}`)
 }

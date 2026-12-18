@@ -12,11 +12,15 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
+import { captureCanvasToThumbnail } from '../core/thumbnailImageUtils.js'
+
 const props = defineProps({
   parsed: { type: Object, default: null },
   clipIndex: { type: Number, default: 0 },
   isPlaying: { type: Boolean, default: true }
 })
+
+const emit = defineEmits(['preview-ready'])
 
 const hostRef = ref(null)
 
@@ -28,10 +32,16 @@ let pmremGenerator = null
 let envRT = null
 let clock = null
 let animId = 0
+let readyRafId = 0
 let resizeObserver = null
 let currentGroup = null
 let currentMixer = null
 let currentSkeletonHelper = null
+let gridHelper = null
+let studioFloorGeo = null
+let studioFloorMat = null
+let studioFloorMesh = null
+let contextLostHandler = null
 let disposed = false
 
 function disposeObj(obj) {
@@ -46,6 +56,10 @@ function disposeObj(obj) {
 }
 
 function clearPreviewModel() {
+  if (readyRafId) {
+    cancelAnimationFrame(readyRafId)
+    readyRafId = 0
+  }
   if (currentMixer) {
     currentMixer.stopAllAction()
     currentMixer = null
@@ -109,10 +123,44 @@ function mountPreview() {
     }
   }
 
-  camera.position.set(0, 1.45, 3.4)
+  camera.position.set(0.75, 1.35, 3.15)
   controls.target.set(0, 0.9, 0)
   controls.update()
+
+  if (props.parsed.hasModel) {
+    readyRafId = requestAnimationFrame(() => {
+      readyRafId = 0
+      if (!disposed && currentGroup && renderer && scene && camera) {
+        renderer.render(scene, camera)
+        emit('preview-ready')
+      }
+    })
+  }
 }
+
+async function captureThumbnail() {
+  if (disposed || !renderer || !scene || !camera || !currentGroup) {
+    throw new Error('3D 预览尚未加载完成，请稍后重试')
+  }
+  const prevGridVisible = gridHelper ? gridHelper.visible : true
+  const prevBg = scene.background
+  try {
+    if (gridHelper) gridHelper.visible = false
+    if (studioFloorMesh) studioFloorMesh.visible = true
+    scene.background = new THREE.Color(0x071513)
+    controls?.update()
+    renderer.render(scene, camera)
+    return await captureCanvasToThumbnail(renderer.domElement)
+  } finally {
+    if (gridHelper) gridHelper.visible = prevGridVisible
+    scene.background = prevBg
+    if (!disposed) {
+      renderer.render(scene, camera)
+    }
+  }
+}
+
+defineExpose({ captureThumbnail })
 
 function animate() {
   if (disposed || !renderer || !scene || !camera) return
@@ -155,7 +203,7 @@ onMounted(() => {
   const w = Math.max(1, el.clientWidth)
   const h = Math.max(1, el.clientHeight)
   camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 50)
-  camera.position.set(0, 1.45, 3.4)
+  camera.position.set(0.75, 1.35, 3.15)
 
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -168,17 +216,37 @@ onMounted(() => {
   renderer.domElement.style.height = '100%'
   el.appendChild(renderer.domElement)
 
+  contextLostHandler = (e) => {
+    e.preventDefault()
+  }
+  renderer.domElement.addEventListener('webglcontextlost', contextLostHandler, false)
+
   pmremGenerator = new THREE.PMREMGenerator(renderer)
   envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04)
   scene.environment = envRT.texture
 
   scene.add(new THREE.HemisphereLight(0xeafff7, 0x0d2621, 1.2))
-  const dir = new THREE.DirectionalLight(0xffffff, 1.8)
+  const dir = new THREE.DirectionalLight(0xfff5e8, 1.95)
   dir.position.set(3, 6, 4)
   scene.add(dir)
 
-  const grid = new THREE.GridHelper(6, 12, 0x34d399, 0x163831)
-  scene.add(grid)
+  const rim = new THREE.DirectionalLight(0xa7f3d0, 1.0)
+  rim.position.set(-2.5, 3.2, -3.5)
+  scene.add(rim)
+
+  studioFloorGeo = new THREE.CircleGeometry(1.15, 40)
+  studioFloorGeo.rotateX(-Math.PI / 2)
+  studioFloorMat = new THREE.MeshStandardMaterial({
+    color: 0x0e2521,
+    roughness: 0.9,
+    metalness: 0.05
+  })
+  studioFloorMesh = new THREE.Mesh(studioFloorGeo, studioFloorMat)
+  studioFloorMesh.position.y = -0.002
+  scene.add(studioFloorMesh)
+
+  gridHelper = new THREE.GridHelper(6, 12, 0x34d399, 0x163831)
+  scene.add(gridHelper)
 
   controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
@@ -201,9 +269,15 @@ watch(
 onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(animId)
+  cancelAnimationFrame(readyRafId)
   cancelAnimationFrame(resizeRafId)
   resizeObserver?.disconnect()
   clearPreviewModel()
+  if (renderer?.domElement && contextLostHandler) {
+    renderer.domElement.removeEventListener('webglcontextlost', contextLostHandler, false)
+  }
+  studioFloorGeo?.dispose()
+  studioFloorMat?.dispose()
   controls?.dispose()
   envRT?.dispose()
   pmremGenerator?.dispose()

@@ -203,12 +203,33 @@ export async function verifyAdminToken(token) {
   cachedAdminToken = trimmed
 }
 
-function mergeWithRemoteCategory(builtins, remotes, category, baseUrl, pinnedFirstName) {
+function buildThumbnailLookup(thumbnails) {
+  const map = new Map()
+  if (!Array.isArray(thumbnails)) return map
+  for (const item of thumbnails) {
+    if (!item || typeof item.name !== 'string' || !item.name.trim()) continue
+    const updatedAt = typeof item.updatedAt === 'number' ? item.updatedAt : Date.now()
+    map.set(item.name, {
+      updatedAt,
+      sizeBytes: typeof item.sizeBytes === 'number' ? item.sizeBytes : undefined
+    })
+  }
+  return map
+}
+
+function mergeWithRemoteCategory(
+  builtins,
+  remotes,
+  category,
+  baseUrl,
+  pinnedFirstName,
+  thumbnailLookup = null
+) {
   const remoteMapped = remotes
     .filter((item) => item && typeof item.name === 'string' && item.name.trim().length > 0)
     .map((item) => {
       const updatedAt = typeof item.updatedAt === 'number' ? item.updatedAt : Date.now()
-      return {
+      const baseEntry = {
         id: `remote_${category}_${item.name}`,
         name: item.name,
         url: `${baseUrl}/api/glb-storage/files/${category}/${encodeURIComponent(item.name)}?v=${updatedAt}`,
@@ -216,6 +237,34 @@ function mergeWithRemoteCategory(builtins, remotes, category, baseUrl, pinnedFir
         source: 'remote',
         sizeBytes: typeof item.sizeBytes === 'number' ? item.sizeBytes : undefined
       }
+
+      if (category === 'models') {
+        const listedThumb = thumbnailLookup?.get(item.name) || null
+        const explicitThumbTs =
+          typeof item.thumbnailUpdatedAt === 'number' && item.thumbnailUpdatedAt > 0
+            ? item.thumbnailUpdatedAt
+            : null
+        const hasThumbnail = Boolean(
+          item.hasThumbnail === true ||
+            explicitThumbTs !== null ||
+            listedThumb !== null ||
+            (typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.trim().length > 0)
+        )
+        const thumbnailUpdatedAt = explicitThumbTs ?? listedThumb?.updatedAt ?? (hasThumbnail ? updatedAt : null)
+        let thumbnailUrl = null
+        if (hasThumbnail) {
+          if (typeof item.thumbnailUrl === 'string' && item.thumbnailUrl.trim().length > 0) {
+            thumbnailUrl = item.thumbnailUrl.trim()
+          } else {
+            thumbnailUrl = `${baseUrl}/api/glb-storage/files/thumbnails/${encodeURIComponent(item.name)}?v=${thumbnailUpdatedAt}`
+          }
+        }
+        baseEntry.hasThumbnail = hasThumbnail
+        baseEntry.thumbnailUpdatedAt = thumbnailUpdatedAt
+        baseEntry.thumbnailUrl = thumbnailUrl
+      }
+
+      return baseEntry
     })
 
   const remoteNames = new Set(remoteMapped.map((item) => item.name))
@@ -240,6 +289,7 @@ export async function fetchAssetCatalog() {
     return {
       models: MODEL_ASSETS,
       animations: ANIMATION_ASSETS,
+      remoteConnected: false,
       remoteError: null
     }
   }
@@ -256,6 +306,7 @@ export async function fetchAssetCatalog() {
       throw new Error('云端资产目录返回了非 JSON 响应，请检查 /get_geo_pg 代理')
     }
     const data = await response.json()
+    const thumbnailLookup = buildThumbnailLookup(data.thumbnails)
 
     return {
       models: mergeWithRemoteCategory(
@@ -263,7 +314,8 @@ export async function fetchAssetCatalog() {
         Array.isArray(data.models) ? data.models : [],
         'models',
         baseUrl,
-        'y_bot'
+        'y_bot',
+        thumbnailLookup
       ),
       animations: mergeWithRemoteCategory(
         ANIMATION_ASSETS,
@@ -272,6 +324,7 @@ export async function fetchAssetCatalog() {
         baseUrl,
         '街舞'
       ),
+      remoteConnected: true,
       remoteError: null
     }
   } catch (err) {
@@ -279,6 +332,7 @@ export async function fetchAssetCatalog() {
     return {
       models: MODEL_ASSETS,
       animations: ANIMATION_ASSETS,
+      remoteConnected: false,
       remoteError: msg
     }
   }
@@ -388,6 +442,61 @@ async function uploadSingleGlbChunked(category, name, blob, label, onProgress) {
   }
 }
 
+export function isThumbnailEndpointUnsupportedError(err) {
+  return Boolean(err && err.code === 'THUMBNAIL_ENDPOINT_UNSUPPORTED')
+}
+
+export async function uploadModelThumbnail(modelName, blob) {
+  const baseUrl = getRemoteApiBaseUrl()
+  if (!baseUrl) {
+    throw new Error('尚未配置 Spring Boot 云服务器地址，无法上传预览图')
+  }
+  if (!modelName || !blob || blob.size === 0) {
+    throw new Error('缺少有效的模型名称或预览图数据')
+  }
+
+  const res = await fetch(
+    `${baseUrl}/api/glb-storage/files/thumbnails/${encodeURIComponent(modelName)}`,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders({
+        'Content-Type': blob.type || 'image/webp'
+      }),
+      body: blob
+    }
+  )
+
+  if (res.status === 401 || res.status === 403) {
+    clearAdminToken()
+    throw new Error('管理员口令未验证或已失效，请重新验证后再上传预览图')
+  }
+
+  if (res.status === 400 || res.status === 404 || res.status === 405) {
+    const errBody = await res.json().catch(() => ({}))
+    const rawMsg = errBody.error || errBody.msg || ''
+    const err = new Error(
+      rawMsg
+        ? `后端尚未支持预览图上传（HTTP ${res.status}：${rawMsg}），请先部署 Spring Boot thumbnails 接口`
+        : `后端尚未开放 thumbnails 预览图接口（HTTP ${res.status}），请先更新并部署 Spring Boot 服务`
+    )
+    err.code = 'THUMBNAIL_ENDPOINT_UNSUPPORTED'
+    err.status = res.status
+    throw err
+  }
+
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || body.ok === false) {
+    throw new Error(body.error || body.msg || `上传模型预览图失败（HTTP ${res.status}）`)
+  }
+
+  return {
+    ok: true,
+    name: modelName,
+    updatedAt: typeof body.updatedAt === 'number' ? body.updatedAt : Date.now(),
+    sizeBytes: typeof body.sizeBytes === 'number' ? body.sizeBytes : blob.size
+  }
+}
+
 export async function uploadSplitAssets(payload, onProgress) {
   const saved = {}
 
@@ -415,6 +524,36 @@ export async function uploadSplitAssets(payload, onProgress) {
 
   if (!saved.model && !saved.animation) {
     throw new Error('请至少上传一个模型或动作 GLB 文件')
+  }
+
+  if (saved.model && payload.modelThumbnailBlob) {
+    const thumbSize = payload.modelThumbnailBlob.size
+    onProgress?.({
+      label: `预览图 ${saved.model}`,
+      loadedBytes: 0,
+      totalBytes: thumbSize,
+      chunkIndex: 1,
+      totalChunks: 1,
+      percent: 40
+    })
+    try {
+      await uploadModelThumbnail(saved.model, payload.modelThumbnailBlob)
+      saved.thumbnail = saved.model
+      onProgress?.({
+        label: `预览图 ${saved.model}`,
+        loadedBytes: thumbSize,
+        totalBytes: thumbSize,
+        chunkIndex: 1,
+        totalChunks: 1,
+        percent: 100
+      })
+    } catch (err) {
+      if (isThumbnailEndpointUnsupportedError(err)) {
+        saved.thumbnailWarning = '模型已上传，但后端尚未开放 thumbnails 接口，预览图已暂存本地'
+      } else {
+        saved.thumbnailWarning = `模型已上传，但预览图保存失败：${err?.message || '未知错误'}`
+      }
+    }
   }
 
   const catalog = await fetchAssetCatalog()

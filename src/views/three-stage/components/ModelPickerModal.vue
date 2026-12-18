@@ -53,9 +53,20 @@
       </button>
     </div>
 
-    <p class="picker-tip">
-      按住拖拽卡片到舞台任意位置投放
-    </p>
+    <div class="picker-tip-bar">
+      <p class="picker-tip">按住拖拽卡片到舞台任意位置投放</p>
+      <div v-if="missingRemoteThumbCount > 0" class="picker-backfill-hint">
+        <span>{{ missingRemoteThumbCount }} 个待补预览图</span>
+        <span class="hint-sep">·</span>
+        <button
+          type="button"
+          class="hint-link-btn"
+          @click="$emit('open-manager-models')"
+        >
+          去补齐
+        </button>
+      </div>
+    </div>
 
     <div class="picker-grid-scroll">
       <div v-if="filteredModels.length === 0" class="picker-empty">
@@ -81,24 +92,35 @@
         >
           <div class="model-thumb-box">
             <img
-              v-if="thumbnails[model.id]"
-              :src="thumbnails[model.id]"
+              v-if="getThumbSrc(model)"
+              :src="getThumbSrc(model)"
               :alt="model.name"
               class="model-thumb-img"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
               draggable="false"
+              @error="onThumbError(model)"
             />
-            <div v-else-if="failedThumbIds[model.id]" class="thumb-placeholder error">
-              <span>预览失败</span>
-              <button
-                type="button"
-                class="retry-mini-btn"
-                @click.stop="retryThumbnail(model)"
-              >
-                重试
-              </button>
-            </div>
             <div v-else class="thumb-placeholder">
-              <span class="thumb-spinner" />
+              <svg
+                class="thumb-fallback-icon"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" />
+                <path d="M3 7l9 5 9-5" />
+                <path d="M12 12v10" />
+              </svg>
+              <span class="thumb-fallback-label">暂无预览图</span>
+              <span v-if="model.sizeBytes" class="thumb-fallback-size">
+                {{ formatFileSize(model.sizeBytes) }}
+              </span>
             </div>
 
             <span v-if="activeModelIds.has(model.id)" class="onstage-tag">
@@ -117,13 +139,12 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { formatFileSize } from '../core/assetCatalog.js'
 import {
   getMemoryCachedThumbnail,
-  getCachedThumbnail,
-  putCachedThumbnail
+  getCachedThumbnail
 } from '../core/modelThumbnailCache.js'
-import { createModelThumbnailSession } from '../core/modelThumbnailRenderer.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -131,14 +152,19 @@ const props = defineProps({
   stageInstances: { type: Array, default: () => [] }
 })
 
-const emit = defineEmits(['close', 'select-model', 'refresh-catalog', 'open-import'])
+const emit = defineEmits([
+  'close',
+  'select-model',
+  'refresh-catalog',
+  'open-import',
+  'open-manager-models'
+])
 
 const searchQuery = ref('')
-const thumbnails = ref({})
-const failedThumbIds = ref({})
+const localCachedThumbs = ref({})
+const failedRemoteIds = ref({})
 
-let renderRunId = 0
-let activeSession = null
+let hydrateRunId = 0
 
 const activeModelIds = computed(() => new Set(props.stageInstances.map((i) => i.modelId)))
 
@@ -148,6 +174,23 @@ const filteredModels = computed(() => {
   return props.models.filter((m) => m.name.toLowerCase().includes(q))
 })
 
+const missingRemoteThumbCount = computed(
+  () => props.models.filter((m) => m.source === 'remote' && !m.thumbnailUrl).length
+)
+
+function getThumbSrc(model) {
+  if (model.thumbnailUrl && !failedRemoteIds.value[model.id]) {
+    return model.thumbnailUrl
+  }
+  return localCachedThumbs.value[model.id] || null
+}
+
+function onThumbError(model) {
+  if (model.thumbnailUrl && !failedRemoteIds.value[model.id]) {
+    failedRemoteIds.value = { ...failedRemoteIds.value, [model.id]: true }
+  }
+}
+
 function onDragStart(e, model) {
   if (!e.dataTransfer) return
   e.dataTransfer.effectAllowed = 'copy'
@@ -155,93 +198,52 @@ function onDragStart(e, model) {
   e.dataTransfer.setData('text/plain', model.id)
 }
 
-function disposeSession() {
-  if (activeSession) {
-    activeSession.dispose()
-    activeSession = null
-  }
-}
+/**
+ * Reads only already-cached thumbnails from memory / IndexedDB without downloading any GLB files.
+ */
+async function hydrateLocalCachedThumbnails(list) {
+  const runId = ++hydrateRunId
+  const next = {}
 
-async function generateMissingThumbnails(list) {
-  const currentRun = ++renderRunId
-  const pending = []
-
-  // First pass: fill from memory or IndexedDB cache
   for (const model of list) {
-    if (thumbnails.value[model.id]) continue
+    if (model.thumbnailUrl && !failedRemoteIds.value[model.id]) continue
     const mem = getMemoryCachedThumbnail(model.url)
     if (mem) {
-      thumbnails.value = { ...thumbnails.value, [model.id]: mem }
+      next[model.id] = mem
       continue
     }
     const idb = await getCachedThumbnail(model.url)
-    if (currentRun !== renderRunId) return
+    if (runId !== hydrateRunId) return
     if (idb) {
-      thumbnails.value = { ...thumbnails.value, [model.id]: idb }
-    } else if (!failedThumbIds.value[model.id]) {
-      pending.push(model)
+      next[model.id] = idb
     }
   }
 
-  if (!pending.length || currentRun !== renderRunId) return
-
-  disposeSession()
-  const session = createModelThumbnailSession()
-  activeSession = session
-
-  try {
-    for (const model of pending) {
-      if (currentRun !== renderRunId) break
-      try {
-        const dataUrl = await session.renderThumbnail(model)
-        if (currentRun !== renderRunId) break
-        await putCachedThumbnail(model.url, dataUrl)
-        thumbnails.value = { ...thumbnails.value, [model.id]: dataUrl }
-      } catch (err) {
-        if (currentRun !== renderRunId) break
-        console.warn(`[ModelPickerModal] 渲染缩略图失败 (${model.name}):`, err)
-        failedThumbIds.value = { ...failedThumbIds.value, [model.id]: true }
-      }
-    }
-  } finally {
-    if (activeSession === session) {
-      disposeSession()
-    }
+  if (runId === hydrateRunId) {
+    localCachedThumbs.value = next
   }
-}
-
-async function retryThumbnail(model) {
-  const nextFailed = { ...failedThumbIds.value }
-  delete nextFailed[model.id]
-  failedThumbIds.value = nextFailed
-  await generateMissingThumbnails([model])
 }
 
 function handleRefresh() {
-  failedThumbIds.value = {}
+  failedRemoteIds.value = {}
   emit('refresh-catalog')
-  if (props.open) {
-    generateMissingThumbnails(props.models)
+  if (props.open && props.models.length) {
+    void hydrateLocalCachedThumbnails(props.models)
   }
 }
 
 watch(
   () => [props.open, props.models],
   ([isOpen, list]) => {
+    failedRemoteIds.value = {}
     if (isOpen && list?.length) {
-      generateMissingThumbnails(list)
+      void hydrateLocalCachedThumbnails(list)
     } else if (!isOpen) {
-      renderRunId += 1
-      disposeSession()
+      hydrateRunId += 1
     }
   },
   { immediate: true }
 )
-
-onBeforeUnmount(() => {
-  renderRunId += 1
-  disposeSession()
-})
 </script>
 
 <style scoped>
@@ -366,10 +368,45 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 
-.picker-tip {
+.picker-tip-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin: 0 14px 8px;
+}
+
+.picker-tip {
+  margin: 0;
   font-size: 11px;
   color: #7da69b;
+}
+
+.picker-backfill-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #6b8f86;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-sep {
+  color: #3f625a;
+}
+
+.hint-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #5ece90;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.hint-link-btn:hover {
+  color: #a7f3d0;
 }
 
 .picker-grid-scroll {
@@ -424,7 +461,7 @@ onBeforeUnmount(() => {
 .model-thumb-box {
   position: relative;
   aspect-ratio: 3 / 4;
-  background: #071513;
+  background: radial-gradient(circle at 50% 35%, rgba(20, 62, 54, 0.45), #071513 78%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -443,34 +480,26 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  color: #6b8f86;
+  gap: 5px;
+  padding: 10px;
+  text-align: center;
+  color: #5b8278;
+}
+
+.thumb-fallback-icon {
+  color: rgba(94, 206, 144, 0.48);
+  margin-bottom: 2px;
+}
+
+.thumb-fallback-label {
   font-size: 11px;
+  color: #7da69b;
 }
 
-.thumb-spinner {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid rgba(94, 206, 144, 0.2);
-  border-top-color: #5ece90;
-  animation: picker-spin 0.8s linear infinite;
-}
-
-@keyframes picker-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.retry-mini-btn {
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid rgba(94, 206, 144, 0.35);
-  background: rgba(15, 45, 39, 0.9);
-  color: #a7f3d0;
-  font-size: 10.5px;
-  cursor: pointer;
+.thumb-fallback-size {
+  font-size: 10px;
+  color: #567970;
+  font-variant-numeric: tabular-nums;
 }
 
 .onstage-tag {

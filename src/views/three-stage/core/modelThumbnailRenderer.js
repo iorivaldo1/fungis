@@ -2,9 +2,14 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { loadGlbBinaryWithCache } from './assetCatalog.js'
+import {
+  THUMB_TARGET_HEIGHT,
+  THUMB_TARGET_WIDTH,
+  dataUrlToBlob
+} from './thumbnailImageUtils.js'
 
-const THUMB_WIDTH = 240
-const THUMB_HEIGHT = 320
+const THUMB_WIDTH = THUMB_TARGET_WIDTH
+const THUMB_HEIGHT = THUMB_TARGET_HEIGHT
 const TARGET_HEIGHT = 1.8
 
 function detectSoftwareWebGL() {
@@ -172,16 +177,28 @@ export function createModelThumbnailSession() {
   const loader = new GLTFLoader()
   let disposed = false
 
-  const renderThumbnail = async (model, signal) => {
+  const renderThumbnail = async (model, signal, onProgress) => {
     if (disposed || signal?.aborted) {
       throw new DOMException('缩略图渲染已取消', 'AbortError')
     }
 
-    const { buffer } = await loadGlbBinaryWithCache(model, { signal })
+    onProgress?.({ stage: 'downloading', percent: 0 })
+    const { buffer } = await loadGlbBinaryWithCache(model, {
+      signal,
+      onProgress: (p) => {
+        onProgress?.({
+          stage: 'downloading',
+          percent: p?.percent ?? null,
+          loadedBytes: p?.loadedBytes ?? 0,
+          totalBytes: p?.totalBytes ?? null
+        })
+      }
+    })
     if (disposed || signal?.aborted) {
       throw new DOMException('缩略图渲染已取消', 'AbortError')
     }
 
+    onProgress?.({ stage: 'rendering', percent: null })
     const gltf = await loader.parseAsync(buffer, '')
     if (disposed || signal?.aborted) {
       disposeObject3D(gltf.scene)
@@ -224,6 +241,17 @@ export function createModelThumbnailSession() {
     }
   }
 
+  const renderThumbnailAsset = async (model, signal, onProgress) => {
+    const dataUrl = await renderThumbnail(model, signal, onProgress)
+    const blob = dataUrlToBlob(dataUrl)
+    return {
+      dataUrl,
+      blob,
+      mimeType: blob.type || 'image/webp',
+      sizeBytes: blob.size
+    }
+  }
+
   const dispose = () => {
     if (disposed) return
     disposed = true
@@ -238,5 +266,5 @@ export function createModelThumbnailSession() {
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
-  return { renderThumbnail, dispose }
+  return { renderThumbnail, renderThumbnailAsset, dispose }
 }

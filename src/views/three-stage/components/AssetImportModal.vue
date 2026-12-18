@@ -81,9 +81,11 @@
 
           <div class="preview-wrap">
             <FbxPreviewCanvas
+              ref="previewCanvasRef"
               :parsed="parsed"
               :clip-index="clipIndex"
               :is-playing="previewPlaying"
+              @preview-ready="handlePreviewReady"
             />
             <button
               v-if="parsed && parsed.clips.length > 0"
@@ -99,7 +101,7 @@
         <!-- Right: Split & naming configuration -->
         <div class="import-right">
           <div v-if="!parsed" class="right-placeholder">
-            解析文件后可在此配置拆分选项：支持同时保存独立角色模型与动作骨骼 GLB，并指定动作分类。
+            解析文件后可在此配置拆分选项：支持同时保存独立角色模型与动作骨骼 GLB、截取或自定义模型预览封面，并指定动作分类。
           </div>
 
           <template v-else>
@@ -119,13 +121,79 @@
                 />
                 <span>保存角色模型（Mesh + Rig GLB）</span>
               </label>
-              <input
-                v-if="saveModel"
-                v-model.trim="modelName"
-                type="text"
-                class="field-input"
-                placeholder="模型名称（仅限中英文、数字、下划线）"
-              />
+              <template v-if="saveModel">
+                <input
+                  v-model.trim="modelName"
+                  type="text"
+                  class="field-input"
+                  placeholder="模型名称（仅限中英文、数字、下划线）"
+                />
+
+                <!-- Model cover thumbnail preview & capture controls -->
+                <div class="cover-editor">
+                  <div class="cover-preview-frame">
+                    <img
+                      v-if="thumbnailDataUrl"
+                      :src="thumbnailDataUrl"
+                      alt="模型预览封面"
+                      class="cover-preview-img"
+                      referrerpolicy="no-referrer"
+                    />
+                    <div v-else class="cover-preview-empty">
+                      <span>{{ capturingThumb ? '截图中...' : '待生成' }}</span>
+                    </div>
+                  </div>
+
+                  <div class="cover-editor-body">
+                    <div class="cover-meta-line">
+                      <span class="cover-meta-title">模型预览图</span>
+                      <span class="cover-meta-sep">·</span>
+                      <span class="cover-meta-detail">{{ thumbnailSourceLabel }}</span>
+                      <template v-if="thumbnailSizeBytes > 0">
+                        <span class="cover-meta-sep">·</span>
+                        <span class="cover-meta-size">{{ formatFileSize(thumbnailSizeBytes) }}</span>
+                      </template>
+                    </div>
+                    <p class="cover-hint">
+                      在左侧旋转或缩放 3D 预览后可重拍当前视角，或上传自定义封面
+                    </p>
+                    <div class="cover-actions">
+                      <button
+                        type="button"
+                        class="cover-btn"
+                        :disabled="capturingThumb || uploading"
+                        @click="captureFromPreview('manual')"
+                      >
+                        {{ capturingThumb ? '截图中...' : '重拍当前视角' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="cover-btn"
+                        :disabled="capturingThumb || uploading"
+                        @click="triggerCustomThumbPicker"
+                      >
+                        上传封面图
+                      </button>
+                      <button
+                        v-if="thumbnailSource === 'custom'"
+                        type="button"
+                        class="cover-btn subtle"
+                        :disabled="capturingThumb || uploading"
+                        @click="captureFromPreview('auto')"
+                      >
+                        恢复 3D 截图
+                      </button>
+                    </div>
+                    <input
+                      ref="customThumbInputRef"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      class="hidden-file-input"
+                      @change="onCustomThumbSelect"
+                    />
+                  </div>
+                </div>
+              </template>
             </div>
 
             <!-- Save animation section -->
@@ -221,6 +289,8 @@ import {
 } from '../core/assetCatalog.js'
 import { isValidAssetName, parseAssetFile } from '../core/fbxSplitter.js'
 import { getAllCategories } from '../core/animationCategories.js'
+import { imageFileToThumbnail } from '../core/thumbnailImageUtils.js'
+import { putCachedThumbnail } from '../core/modelThumbnailCache.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -228,6 +298,9 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'uploaded', 'assign-category'])
+
+const previewCanvasRef = ref(null)
+const customThumbInputRef = ref(null)
 
 const storageStatus = ref(null)
 const checkingStatus = ref(false)
@@ -247,11 +320,24 @@ const animationName = ref('')
 const clipIndex = ref(0)
 const animationCategoryId = ref('')
 
+const thumbnailDataUrl = ref(null)
+const thumbnailBlob = ref(null)
+const thumbnailSource = ref(null) // 'auto' | 'manual' | 'custom' | null
+const thumbnailSizeBytes = ref(0)
+const capturingThumb = ref(false)
+
 const uploading = ref(false)
 const uploadProgress = ref(null)
 const errorMsg = ref('')
 
 const categories = computed(() => getAllCategories(props.categoryStore))
+
+const thumbnailSourceLabel = computed(() => {
+  if (thumbnailSource.value === 'custom') return '自定义封面'
+  if (thumbnailSource.value === 'manual') return '当前视角重拍'
+  if (thumbnailSource.value === 'auto') return '自动截取'
+  return '待截取'
+})
 
 const canSubmit = computed(() => {
   if (!parsed.value || uploading.value) return false
@@ -263,10 +349,66 @@ const canSubmit = computed(() => {
   return true
 })
 
+function resetThumbnailState() {
+  thumbnailDataUrl.value = null
+  thumbnailBlob.value = null
+  thumbnailSource.value = null
+  thumbnailSizeBytes.value = 0
+  capturingThumb.value = false
+}
+
 function disposeParsed() {
   if (parsed.value) {
     parsed.value.dispose?.()
     parsed.value = null
+  }
+  resetThumbnailState()
+}
+
+async function captureFromPreview(source = 'auto') {
+  if (!previewCanvasRef.value?.captureThumbnail || !parsed.value?.hasModel) return
+  capturingThumb.value = true
+  try {
+    const result = await previewCanvasRef.value.captureThumbnail()
+    thumbnailDataUrl.value = result.dataUrl
+    thumbnailBlob.value = result.blob
+    thumbnailSource.value = source
+    thumbnailSizeBytes.value = result.sizeBytes
+  } catch (err) {
+    if (source === 'manual') {
+      errorMsg.value = err?.message || '截取 3D 预览图失败'
+    }
+  } finally {
+    capturingThumb.value = false
+  }
+}
+
+function handlePreviewReady() {
+  if (!parsed.value?.hasModel) return
+  if (thumbnailSource.value === 'custom') return
+  void captureFromPreview('auto')
+}
+
+function triggerCustomThumbPicker() {
+  customThumbInputRef.value?.click()
+}
+
+async function onCustomThumbSelect(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  errorMsg.value = ''
+  capturingThumb.value = true
+  try {
+    const result = await imageFileToThumbnail(file)
+    thumbnailDataUrl.value = result.dataUrl
+    thumbnailBlob.value = result.blob
+    thumbnailSource.value = 'custom'
+    thumbnailSizeBytes.value = result.sizeBytes
+  } catch (err) {
+    errorMsg.value = err?.message || '处理自定义封面图失败'
+  } finally {
+    capturingThumb.value = false
   }
 }
 
@@ -335,6 +477,11 @@ async function handleSubmit() {
   uploadProgress.value = null
 
   try {
+    // Ensure a preview thumbnail exists if the user submits immediately after load
+    if (saveModel.value && !thumbnailBlob.value && previewCanvasRef.value?.captureThumbnail) {
+      await captureFromPreview('auto')
+    }
+
     const exported = await parsed.value.exportGlbs({
       saveModel: saveModel.value,
       saveAnimation: saveAnimation.value,
@@ -343,10 +490,12 @@ async function handleSubmit() {
       clipIndex: clipIndex.value
     })
 
+    const capturedDataUrl = saveModel.value ? thumbnailDataUrl.value : null
     const { saved, catalog } = await uploadSplitAssets(
       {
         modelGlb: exported.modelGlb,
         modelName: saveModel.value ? modelName.value : undefined,
+        modelThumbnailBlob: saveModel.value ? thumbnailBlob.value : undefined,
         animationGlb: exported.animationGlb,
         animationName: saveAnimation.value ? animationName.value : undefined
       },
@@ -354,6 +503,13 @@ async function handleSubmit() {
         uploadProgress.value = p
       }
     )
+
+    if (saved.model && capturedDataUrl) {
+      const uploadedModel = catalog.models?.find((m) => m.name === saved.model)
+      if (uploadedModel?.url) {
+        await putCachedThumbnail(uploadedModel.url, capturedDataUrl)
+      }
+    }
 
     if (saved.animation && animationCategoryId.value) {
       emit('assign-category', {
@@ -390,6 +546,15 @@ watch(
       probeStorage()
     } else {
       disposeParsed()
+    }
+  }
+)
+
+watch(
+  () => saveModel.value,
+  (val) => {
+    if (val && parsed.value?.hasModel && !thumbnailBlob.value) {
+      void captureFromPreview('auto')
     }
   }
 )
@@ -725,6 +890,119 @@ onBeforeUnmount(() => {
 .primary-btn:disabled,
 .secondary-btn:disabled {
   opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cover-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(94, 206, 144, 0.12);
+}
+
+.cover-preview-frame {
+  width: 66px;
+  height: 88px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: #071513;
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cover-preview-empty {
+  font-size: 11px;
+  color: #6b8f86;
+  text-align: center;
+  padding: 4px;
+}
+
+.cover-editor-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cover-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.cover-meta-title {
+  font-weight: 600;
+  color: #d1fae5;
+}
+
+.cover-meta-sep {
+  color: #475569;
+}
+
+.cover-meta-detail {
+  color: #6ee7b7;
+}
+
+.cover-meta-size {
+  color: #7da69b;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #7da69b;
+}
+
+.cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.cover-btn {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(94, 206, 144, 0.32);
+  background: rgba(11, 34, 30, 0.92);
+  color: #a7f3d0;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cover-btn:hover:not(:disabled) {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: rgba(94, 206, 144, 0.56);
+}
+
+.cover-btn.subtle {
+  color: #94a3b8;
+  border-color: rgba(94, 206, 144, 0.18);
+}
+
+.cover-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
