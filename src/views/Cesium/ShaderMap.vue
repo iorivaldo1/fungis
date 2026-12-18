@@ -1,326 +1,456 @@
 <template>
   <div class="shader-page">
-    <!-- 特效选择控制面板 -->
-    <div class="shader-controls" :class="{ collapsed: isControlCollapsed }">
-      <div class="control-header" @click="toggleControlCollapse">
-        <span>Shader 特效</span>
-        <IconChevronDown class="collapse-icon" :class="{ rotated: isControlCollapsed }" width="20" height="20" />
-      </div>
-      <transition name="slide-fade">
-        <div v-show="!isControlCollapsed" class="control-content">
-          <div class="effect-group">
-            <div class="group-title">扩散圆环</div>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('expandingRing1') }"
-              @click="toggleEffect('expandingRing1')">
-              静态圆环
-            </button>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('expandingRing2') }"
-              @click="toggleEffect('expandingRing2')">
-              动态扩散圆环
-            </button>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('groundRing') }"
-              @click="toggleEffect('groundRing')">
-              贴地扩散圆环
-            </button>
-          </div>
-
-          <div class="effect-group">
-            <div class="group-title">流动线条</div>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('flowLine') }"
-              @click="toggleEffect('flowLine')">
-              红色流动线
-            </button>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('greenFlowLine') }"
-              @click="toggleEffect('greenFlowLine')">
-              绿线-底红流动
-            </button>
-          </div>
-
-          <div class="effect-group">
-            <div class="group-title">轨迹球体</div>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('trailEllipsoid') }"
-              @click="toggleEffect('trailEllipsoid')">
-              轨迹流动球体
-            </button>
-          </div>
-
-          <div class="effect-group">
-            <div class="group-title">渐变几何体</div>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('gradientGeometry') }"
-              @click="toggleEffect('gradientGeometry')">
-              绿色渐变体
-            </button>
-          </div>
-
-          <div class="effect-group">
-            <div class="group-title">拟真河流</div>
-            <button class="effect-btn" :class="{ active: activeEffects.includes('realisticRiver') }"
-              @click="toggleEffect('realisticRiver')">
-              {{ riverLoading ? '流场烘焙中...' : '大渡河拟真水面' }}
-            </button>
-
-            <div v-if="activeEffects.includes('realisticRiver')" class="river-subpanel">
-              <div class="river-control-block">
-                <div class="river-label">河流数据</div>
-                <div class="river-seg">
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: riverParams.dataset === 'single' }"
-                    :disabled="riverLoading"
-                    @click="handleRiverDatasetChange('single')"
-                  >
-                    单条河流
-                  </button>
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: riverParams.dataset === 'multi' }"
-                    :disabled="riverLoading"
-                    @click="handleRiverDatasetChange('multi')"
-                  >
-                    多条河流
-                  </button>
-                </div>
-              </div>
-
-              <div class="river-control-block">
-                <div class="river-label">水面模式</div>
-                <div class="river-seg">
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: riverParams.surfaceMode === 0 }"
-                    @click="handleRiverSurfaceModeChange(0)"
-                  >
-                    贴图驱动
-                  </button>
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: riverParams.surfaceMode === 1 }"
-                    @click="handleRiverSurfaceModeChange(1)"
-                  >
-                    纯程序化
-                  </button>
-                </div>
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>水流速度</span>
-                  <span class="river-val">{{ riverParams.flowSpeed.toFixed(2) }}x</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0"
-                  max="3"
-                  step="0.05"
-                  :value="riverParams.flowSpeed"
-                  @input="handleRiverParamInput('flowSpeed', $event)"
-                />
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>河宽倍率</span>
-                  <span class="river-val">{{ riverParams.widthScale.toFixed(2) }}x</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0.6"
-                  max="2.2"
-                  step="0.05"
-                  :value="riverParams.widthScale"
-                  @input="handleRiverParamInput('widthScale', $event)"
-                />
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>波纹强度</span>
-                  <span class="river-val">{{ riverParams.waveStrength.toFixed(2) }}</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0.2"
-                  max="2"
-                  step="0.05"
-                  :value="riverParams.waveStrength"
-                  @input="handleRiverParamInput('waveStrength', $event)"
-                />
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>岸线泡沫</span>
-                  <span class="river-val">{{ riverParams.foamIntensity.toFixed(2) }}</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0"
-                  max="1.6"
-                  step="0.05"
-                  :value="riverParams.foamIntensity"
-                  @input="handleRiverParamInput('foamIntensity', $event)"
-                />
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>水面透明</span>
-                  <span class="river-val">{{ Math.round(riverParams.waterOpacity * 100) }}%</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0.35"
-                  max="1"
-                  step="0.02"
-                  :value="riverParams.waterOpacity"
-                  @input="handleRiverParamInput('waterOpacity', $event)"
-                />
-              </div>
-
-              <button type="button" class="river-reset-btn" @click="resetRiverParams">
-                恢复默认参数
-              </button>
-            </div>
-
-            <button
-              class="effect-btn"
-              :class="{ active: activeEffects.includes('yanchangRiver') }"
-              @click="toggleEffect('yanchangRiver')"
-            >
-              {{ yanchangLoading ? '流场烘焙中...' : '晏场河' }}
-            </button>
-
-            <div v-if="activeEffects.includes('yanchangRiver')" class="river-subpanel">
-              <div class="river-control-block">
-                <div class="river-label">渲染模式</div>
-                <div class="river-seg">
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: yanchangParams.renderMode === 0 }"
-                    @click="handleYanchangRenderModeChange(0)"
-                  >
-                    双相位水面
-                  </button>
-                  <button
-                    type="button"
-                    class="river-seg-btn"
-                    :class="{ active: yanchangParams.renderMode === 2 }"
-                    @click="handleYanchangRenderModeChange(2)"
-                  >
-                    写实增强
-                  </button>
-                  <button
-                    type="button"
-                    class="river-seg-btn river-seg-btn-full"
-                    :class="{ active: yanchangParams.renderMode === 1 }"
-                    @click="handleYanchangRenderModeChange(1)"
-                  >
-                    流场方向调试
-                  </button>
-                </div>
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>水流速度</span>
-                  <span class="river-val">{{ yanchangParams.flowSpeed.toFixed(2) }}</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="0.1"
-                  max="2.0"
-                  step="0.05"
-                  :value="yanchangParams.flowSpeed"
-                  @input="handleYanchangParamInput('flowSpeed', $event)"
-                />
-              </div>
-
-              <div class="river-slider-row">
-                <div class="river-slider-head">
-                  <span>波浪尺度</span>
-                  <span class="river-val">{{ Math.round(yanchangParams.waveScale) }}m</span>
-                </div>
-                <input
-                  class="river-range"
-                  type="range"
-                  min="12"
-                  max="80"
-                  step="2"
-                  :value="yanchangParams.waveScale"
-                  @input="handleYanchangParamInput('waveScale', $event)"
-                />
-              </div>
-
-              <button type="button" class="river-reset-btn" @click="resetYanchangParams">
-                恢复默认参数
-              </button>
-            </div>
-          </div>
-
-          <button class="clear-btn" @click="clearAllEffects">清除所有特效</button>
-        </div>
-      </transition>
-    </div>
-
     <div id="cesiumContainer"></div>
 
-    <div class="camera-info" :class="{ collapsed: isCollapsed }">
-      <div class="info-title" @click="toggleCollapse">
-        <span>镜头信息</span>
-        <IconChevronDown class="collapse-icon" :class="{ rotated: isCollapsed }" width="20" height="20" />
-      </div>
-      <transition name="slide-fade">
-        <div v-show="!isCollapsed" class="info-content">
-          <div class="info-item">heading: {{ cameraInfo.heading }}</div>
-          <div class="info-item">pitch: {{ cameraInfo.pitch }}</div>
-          <div class="info-item">视角经度: {{ cameraInfo.longitude }}</div>
-          <div class="info-item">视角纬度: {{ cameraInfo.latitude }}</div>
-          <div class="info-item">视角高度: {{ cameraInfo.height }}</div>
+    <!-- 左上统一信息堆叠栏：镜头信息 / 点击拾取 / 页面说明纵向排布，彻底消除展开碰撞 -->
+    <div class="left-hud-stack">
+      <section class="hud-card telemetry-card" :class="{ collapsed: isCollapsed }">
+        <button
+          type="button"
+          class="hud-header"
+          :aria-expanded="!isCollapsed"
+          @click="toggleCollapse"
+        >
+          <span class="hud-title">镜头信息</span>
+          <span v-if="isCollapsed" class="hud-inline-stat">{{ cameraInfo.height }} m</span>
+          <IconChevronDown class="collapse-icon" :class="{ rotated: isCollapsed }" width="16" height="16" />
+        </button>
+        <transition name="slide-fade">
+          <div v-show="!isCollapsed" class="telemetry-body">
+            <div class="metric-row">
+              <span class="metric-label">航向 Heading</span>
+              <span class="metric-value">{{ cameraInfo.heading }}°</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">俯仰 Pitch</span>
+              <span class="metric-value">{{ cameraInfo.pitch }}°</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">视角经度</span>
+              <span class="metric-value">{{ cameraInfo.longitude }}°</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">视角纬度</span>
+              <span class="metric-value">{{ cameraInfo.latitude }}°</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">视角高度</span>
+              <span class="metric-value">{{ cameraInfo.height }} m</span>
+            </div>
+          </div>
+        </transition>
+      </section>
+
+      <section class="hud-card telemetry-card" :class="{ collapsed: isClickCollapsed }">
+        <button
+          type="button"
+          class="hud-header"
+          :aria-expanded="!isClickCollapsed"
+          @click="toggleClickCollapse"
+        >
+          <span class="hud-title">点击拾取</span>
+          <span v-if="isClickCollapsed && clickInfo.longitude !== '--'" class="hud-inline-stat">
+            {{ Number(clickInfo.longitude).toFixed(2) }}, {{ Number(clickInfo.latitude).toFixed(2) }}
+          </span>
+          <IconChevronDown class="collapse-icon" :class="{ rotated: isClickCollapsed }" width="16" height="16" />
+        </button>
+        <transition name="slide-fade">
+          <div v-show="!isClickCollapsed" class="telemetry-body">
+            <div class="metric-row">
+              <span class="metric-label">经度 Lon</span>
+              <span class="metric-value">{{ clickInfo.longitude }}</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">纬度 Lat</span>
+              <span class="metric-value">{{ clickInfo.latitude }}</span>
+            </div>
+          </div>
+        </transition>
+      </section>
+
+      <section class="hud-card guide-card" :class="{ 'is-compact': !showPageInfo }">
+        <button
+          v-if="!showPageInfo"
+          type="button"
+          class="guide-trigger"
+          title="展开页面说明"
+          @click="showPageInfo = true"
+        >
+          <svg class="guide-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4" />
+            <path d="M8 7.2v3.6M8 4.8h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <span>页面说明</span>
+        </button>
+        <div v-else class="guide-body">
+          <div class="guide-header">
+            <span class="hud-title">页面说明</span>
+            <button
+              type="button"
+              class="guide-close-btn"
+              title="收起说明"
+              aria-label="收起页面说明"
+              @click="showPageInfo = false"
+            >
+              <svg viewBox="0 0 16 16" fill="none" width="14" height="14" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+          <ol class="guide-list">
+            <li>展示多种 Cesium 自定义 Shader 渲染特效。</li>
+            <li>支持扩散圆环、流动线条、轨迹球体、渐变几何体及大渡河 / 晏场河拟真水面。</li>
+            <li>通过右侧抽屉叠加或关闭特效，开启时自动飞往最佳观测视角。</li>
+            <li>左上卡片实时反馈相机姿态参数及地球表面点击坐标。</li>
+          </ol>
         </div>
-      </transition>
+      </section>
     </div>
 
-    <div class="click-info" :class="{ collapsed: isClickCollapsed }">
-      <div class="info-title" @click="toggleClickCollapse">
-        <span>点击信息</span>
-        <IconChevronDown class="collapse-icon" :class="{ rotated: isClickCollapsed }" width="20" height="20" />
-      </div>
+    <!-- 右侧 Shader 特效控制抽屉：避开 Cesium 右上角工具栏 -->
+    <aside class="hud-card shader-controls" :class="{ collapsed: isControlCollapsed }">
+      <button
+        type="button"
+        class="hud-header control-header"
+        :aria-expanded="!isControlCollapsed"
+        @click="toggleControlCollapse"
+      >
+        <span class="control-heading">
+          <span class="hud-title">Shader 特效</span>
+          <span v-if="activeEffects.length > 0" class="active-count">已启用 {{ activeEffects.length }}</span>
+        </span>
+        <IconChevronDown class="collapse-icon" :class="{ rotated: isControlCollapsed }" width="16" height="16" />
+      </button>
+
       <transition name="slide-fade">
-        <div v-show="!isClickCollapsed" class="info-content">
-          <div class="info-item">经度: {{ clickInfo.longitude }}</div>
-          <div class="info-item">纬度: {{ clickInfo.latitude }}</div>
+        <div v-show="!isControlCollapsed" class="control-panel-body">
+          <div class="control-content">
+            <div class="effect-group">
+              <div class="group-title">扩散圆环</div>
+              <div class="effect-list">
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('expandingRing1') }"
+                  @click="toggleEffect('expandingRing1')"
+                >
+                  <span>静态圆环</span>
+                  <span class="effect-state">{{ activeEffects.includes('expandingRing1') ? '已开' : '' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('expandingRing2') }"
+                  @click="toggleEffect('expandingRing2')"
+                >
+                  <span>动态扩散圆环</span>
+                  <span class="effect-state">{{ activeEffects.includes('expandingRing2') ? '已开' : '' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('groundRing') }"
+                  @click="toggleEffect('groundRing')"
+                >
+                  <span>贴地扩散圆环</span>
+                  <span class="effect-state">{{ activeEffects.includes('groundRing') ? '已开' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="effect-group">
+              <div class="group-title">流动线条</div>
+              <div class="effect-list">
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('flowLine') }"
+                  @click="toggleEffect('flowLine')"
+                >
+                  <span>红色流动线</span>
+                  <span class="effect-state">{{ activeEffects.includes('flowLine') ? '已开' : '' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('greenFlowLine') }"
+                  @click="toggleEffect('greenFlowLine')"
+                >
+                  <span>绿线-底红流动</span>
+                  <span class="effect-state">{{ activeEffects.includes('greenFlowLine') ? '已开' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="effect-group">
+              <div class="group-title">轨迹球体</div>
+              <div class="effect-list">
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('trailEllipsoid') }"
+                  @click="toggleEffect('trailEllipsoid')"
+                >
+                  <span>轨迹流动球体</span>
+                  <span class="effect-state">{{ activeEffects.includes('trailEllipsoid') ? '已开' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="effect-group">
+              <div class="group-title">渐变几何体</div>
+              <div class="effect-list">
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('gradientGeometry') }"
+                  @click="toggleEffect('gradientGeometry')"
+                >
+                  <span>绿色渐变体</span>
+                  <span class="effect-state">{{ activeEffects.includes('gradientGeometry') ? '已开' : '' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="effect-group">
+              <div class="group-title">拟真河流</div>
+              <div class="effect-list">
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('realisticRiver') }"
+                  @click="toggleEffect('realisticRiver')"
+                >
+                  <span>{{ riverLoading ? '流场烘焙中...' : '大渡河拟真水面' }}</span>
+                  <span class="effect-state">{{ activeEffects.includes('realisticRiver') && !riverLoading ? '已开' : '' }}</span>
+                </button>
+
+                <div v-if="activeEffects.includes('realisticRiver')" class="river-subpanel">
+                  <div class="river-control-block">
+                    <div class="river-label">河流数据</div>
+                    <div class="river-seg">
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: riverParams.dataset === 'single' }"
+                        :disabled="riverLoading"
+                        @click="handleRiverDatasetChange('single')"
+                      >
+                        单条河流
+                      </button>
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: riverParams.dataset === 'multi' }"
+                        :disabled="riverLoading"
+                        @click="handleRiverDatasetChange('multi')"
+                      >
+                        多条河流
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="river-control-block">
+                    <div class="river-label">水面模式</div>
+                    <div class="river-seg">
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: riverParams.surfaceMode === 0 }"
+                        @click="handleRiverSurfaceModeChange(0)"
+                      >
+                        贴图驱动
+                      </button>
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: riverParams.surfaceMode === 1 }"
+                        @click="handleRiverSurfaceModeChange(1)"
+                      >
+                        纯程序化
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>水流速度</span>
+                      <span class="river-val">{{ riverParams.flowSpeed.toFixed(2) }}x</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0"
+                      max="3"
+                      step="0.05"
+                      :value="riverParams.flowSpeed"
+                      @input="handleRiverParamInput('flowSpeed', $event)"
+                    />
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>河宽倍率</span>
+                      <span class="river-val">{{ riverParams.widthScale.toFixed(2) }}x</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0.6"
+                      max="2.2"
+                      step="0.05"
+                      :value="riverParams.widthScale"
+                      @input="handleRiverParamInput('widthScale', $event)"
+                    />
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>波纹强度</span>
+                      <span class="river-val">{{ riverParams.waveStrength.toFixed(2) }}</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0.2"
+                      max="2"
+                      step="0.05"
+                      :value="riverParams.waveStrength"
+                      @input="handleRiverParamInput('waveStrength', $event)"
+                    />
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>岸线泡沫</span>
+                      <span class="river-val">{{ riverParams.foamIntensity.toFixed(2) }}</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0"
+                      max="1.6"
+                      step="0.05"
+                      :value="riverParams.foamIntensity"
+                      @input="handleRiverParamInput('foamIntensity', $event)"
+                    />
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>水面透明</span>
+                      <span class="river-val">{{ Math.round(riverParams.waterOpacity * 100) }}%</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0.35"
+                      max="1"
+                      step="0.02"
+                      :value="riverParams.waterOpacity"
+                      @input="handleRiverParamInput('waterOpacity', $event)"
+                    />
+                  </div>
+
+                  <button type="button" class="river-reset-btn" @click="resetRiverParams">
+                    恢复默认参数
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  class="effect-btn"
+                  :class="{ active: activeEffects.includes('yanchangRiver') }"
+                  @click="toggleEffect('yanchangRiver')"
+                >
+                  <span>{{ yanchangLoading ? '流场烘焙中...' : '晏场河' }}</span>
+                  <span class="effect-state">{{ activeEffects.includes('yanchangRiver') && !yanchangLoading ? '已开' : '' }}</span>
+                </button>
+
+                <div v-if="activeEffects.includes('yanchangRiver')" class="river-subpanel">
+                  <div class="river-control-block">
+                    <div class="river-label">渲染模式</div>
+                    <div class="river-seg">
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: yanchangParams.renderMode === 0 }"
+                        @click="handleYanchangRenderModeChange(0)"
+                      >
+                        双相位水面
+                      </button>
+                      <button
+                        type="button"
+                        class="river-seg-btn"
+                        :class="{ active: yanchangParams.renderMode === 2 }"
+                        @click="handleYanchangRenderModeChange(2)"
+                      >
+                        写实增强
+                      </button>
+                      <button
+                        type="button"
+                        class="river-seg-btn river-seg-btn-full"
+                        :class="{ active: yanchangParams.renderMode === 1 }"
+                        @click="handleYanchangRenderModeChange(1)"
+                      >
+                        流场方向调试
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>水流速度</span>
+                      <span class="river-val">{{ yanchangParams.flowSpeed.toFixed(2) }}</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="0.1"
+                      max="2.0"
+                      step="0.05"
+                      :value="yanchangParams.flowSpeed"
+                      @input="handleYanchangParamInput('flowSpeed', $event)"
+                    />
+                  </div>
+
+                  <div class="river-slider-row">
+                    <div class="river-slider-head">
+                      <span>波浪尺度</span>
+                      <span class="river-val">{{ Math.round(yanchangParams.waveScale) }}m</span>
+                    </div>
+                    <input
+                      class="river-range"
+                      type="range"
+                      min="12"
+                      max="80"
+                      step="2"
+                      :value="yanchangParams.waveScale"
+                      @input="handleYanchangParamInput('waveScale', $event)"
+                    />
+                  </div>
+
+                  <button type="button" class="river-reset-btn" @click="resetYanchangParams">
+                    恢复默认参数
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-footer">
+            <button
+              type="button"
+              class="clear-btn"
+              :disabled="activeEffects.length === 0"
+              @click="clearAllEffects"
+            >
+              清除所有特效
+            </button>
+          </div>
         </div>
       </transition>
-    </div>
-
-    <!-- 页面说明 -->
-    <div class="page-info" :class="{ 'info-collapsed': !showPageInfo }">
-      <div class="info-container" v-if="showPageInfo">
-        <div class="info-header">
-          <div class="info-title">📌 页面说明</div>
-          <div class="close-btn" @click="showPageInfo = false" title="收起">×</div>
-        </div>
-        <div class="info-item">1. 展示多种Cesium Shader特效</div>
-        <div class="info-item">2. 包含扩散圆环、流动线条、轨迹球体、渐变几何体、大渡河拟真水面及晏场河拟真水面</div>
-        <div class="info-item">3. 可通过右侧面板控制特效的开启与关闭</div>
-        <div class="info-item">4. 点击特效按钮会自动定位到最佳观测视角</div>
-        <div class="info-item">5. 显示相机参数（Heading, Pitch, Height等）和点击位置经纬度</div>
-      </div>
-      <div class="info-collapsed-icon" v-else @click="showPageInfo = true" title="展开说明">
-        <span>📌</span>
-      </div>
-    </div>
+    </aside>
   </div>
 </template>
 
@@ -1185,9 +1315,23 @@ onUnmounted(() => {
 
 <style scoped>
 .shader-page {
+  --sh-bg: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(5, 20, 24, 0.96) 100%);
+  --sh-well-bg: rgba(3, 15, 14, 0.74);
+  --sh-border: rgba(94, 206, 144, 0.24);
+  --sh-border-subtle: rgba(94, 206, 144, 0.14);
+  --sh-accent: #5ece90;
+  --sh-accent-strong: #34d399;
+  --sh-text: #edf7f3;
+  --sh-text-secondary: #bed5cd;
+  --sh-text-muted: #8aa89f;
+  --sh-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
   width: 100%;
   height: 100%;
   position: relative;
+  overflow: hidden;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--sh-text);
 }
 
 #cesiumContainer {
@@ -1199,139 +1343,432 @@ onUnmounted(() => {
   display: none !important;
 }
 
-.shader-controls {
-  position: absolute;
-  top: 60px;
-  right: 20px;
-  width: 228px;
-  background: rgba(20, 20, 20, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  z-index: 1000;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  transition: all 0.3s ease;
-}
-
-.shader-controls.collapsed {
-  width: 150px;
-}
-
-.control-header {
-  padding: 8px 12px;
-  background: linear-gradient(135deg, rgba(60, 60, 60, 0.6) 0%, rgba(80, 80, 80, 0.5) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+/* ---- 统一 Cesium 右上角原生工具栏与底图下拉面板 ---- */
+:deep(.cesium-viewer-toolbar) {
+  top: 12px;
+  right: 16px;
   display: flex;
-  justify-content: space-between;
+  gap: 6px;
+}
+
+:deep(.cesium-button.cesium-toolbar-button) {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  border-radius: 9px;
+  background: rgba(8, 28, 26, 0.9) !important;
+  border: 1px solid rgba(94, 206, 144, 0.28) !important;
+  color: #dbeee6 !important;
+  fill: #dbeee6 !important;
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.42);
+  backdrop-filter: blur(12px);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+:deep(.cesium-button.cesium-toolbar-button:hover) {
+  background: rgba(16, 52, 45, 0.95) !important;
+  border-color: rgba(94, 206, 144, 0.65) !important;
+  color: #ffffff !important;
+  fill: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.22);
+}
+
+:deep(.cesium-baseLayerPicker-dropDown) {
+  top: 42px;
+  right: 0;
+  background: rgba(6, 22, 24, 0.96);
+  border: 1px solid rgba(94, 206, 144, 0.28);
+  border-radius: 12px;
+  box-shadow: 0 16px 36px rgba(0, 10, 9, 0.58);
+  backdrop-filter: blur(14px);
+}
+
+:deep(.cesium-baseLayerPicker-sectionTitle) {
+  color: #5ece90;
+  border-bottom-color: rgba(94, 206, 144, 0.18);
+}
+
+:deep(.cesium-baseLayerPicker-itemLabel) {
+  color: #d6ebe3;
+}
+
+:deep(.cesium-baseLayerPicker-selectedItem .cesium-baseLayerPicker-itemIcon) {
+  border-color: #5ece90;
+  box-shadow: 0 0 8px rgba(94, 206, 144, 0.45);
+}
+
+/* ---- 通用深邃翠绿玻璃容器 ---- */
+.hud-card {
+  background: var(--sh-bg);
+  border: 1px solid var(--sh-border);
+  border-radius: 12px;
+  box-shadow:
+    0 12px 32px rgba(0, 10, 9, 0.48),
+    inset 0 1px 0 rgba(94, 206, 144, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+
+.hud-header {
+  width: 100%;
+  padding: 10px 13px;
+  border: 0;
+  background: transparent;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   cursor: pointer;
   user-select: none;
-  color: #fff;
-  font-weight: 600;
-  font-size: 14px;
+  font-family: inherit;
+  color: var(--sh-text);
+  transition: background-color 0.16s ease;
 }
 
-.control-header:hover {
-  background: linear-gradient(135deg, rgba(70, 70, 70, 0.7) 0%, rgba(90, 90, 90, 0.6) 100%);
+.hud-header:hover {
+  background: rgba(94, 206, 144, 0.08);
+}
+
+.hud-header:focus-visible,
+.effect-btn:focus-visible,
+.river-seg-btn:focus-visible,
+.river-reset-btn:focus-visible,
+.clear-btn:focus-visible,
+.guide-trigger:focus-visible,
+.guide-close-btn:focus-visible {
+  outline: 2px solid var(--sh-accent);
+  outline-offset: -2px;
+}
+
+.hud-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sh-text);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.hud-inline-stat {
+  margin-left: auto;
+  font-family: var(--sh-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sh-text-muted);
+  white-space: nowrap;
 }
 
 .collapse-icon {
-  transition: transform 0.3s ease;
   flex-shrink: 0;
+  color: var(--sh-text-muted);
+  transition: transform 0.2s ease, color 0.16s ease;
+}
+
+.hud-header:hover .collapse-icon {
+  color: var(--sh-accent);
 }
 
 .collapse-icon.rotated {
-  transform: rotate(180deg);
+  transform: rotate(-90deg);
+}
+
+/* ---- 左上纵向 HUD 堆叠 ---- */
+.left-hud-stack {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  width: 244px;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.telemetry-card,
+.guide-card {
+  pointer-events: auto;
+  width: 100%;
+}
+
+.guide-card.is-compact {
+  width: auto;
+}
+
+.telemetry-body {
+  padding: 4px 13px 10px;
+  border-top: 1px solid var(--sh-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.metric-label {
+  font-size: 12px;
+  color: var(--sh-text-muted);
+  white-space: nowrap;
+}
+
+.metric-value {
+  font-family: var(--sh-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--sh-text);
+  text-align: right;
+}
+
+/* ---- 页面说明卡片 ---- */
+.guide-trigger {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--sh-text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.guide-trigger:hover {
+  background: rgba(94, 206, 144, 0.1);
+  color: var(--sh-text);
+}
+
+.guide-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--sh-accent);
+  flex-shrink: 0;
+}
+
+.guide-body {
+  padding: 10px 13px 12px;
+}
+
+.guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--sh-border-subtle);
+}
+
+.guide-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sh-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.guide-close-btn:hover {
+  background: rgba(94, 206, 144, 0.12);
+  border-color: var(--sh-border-subtle);
+  color: var(--sh-text);
+}
+
+.guide-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sh-text-secondary);
+}
+
+/* ---- 右侧 Shader 特效抽屉 ---- */
+.shader-controls {
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  width: 264px;
+  max-height: calc(100% - 72px);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  transition: width 0.2s ease;
+}
+
+.shader-controls.collapsed {
+  width: 168px;
+}
+
+.control-header {
+  flex-shrink: 0;
+}
+
+.control-heading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.active-count {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--sh-accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.control-panel-body {
+  border-top: 1px solid var(--sh-border-subtle);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .control-content {
-  padding: 12px;
-  max-height: 70vh;
+  padding: 12px 13px;
+  max-height: calc(100vh - 180px);
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 206, 144, 0.3) transparent;
+}
+
+.control-content::-webkit-scrollbar {
+  width: 5px;
+}
+
+.control-content::-webkit-scrollbar-thumb {
+  background: rgba(94, 206, 144, 0.28);
+  border-radius: 999px;
 }
 
 .effect-group {
-  margin-bottom: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .group-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: #3085d6;
-  margin-bottom: 8px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid rgba(48, 133, 214, 0.3);
+  color: var(--sh-text-muted);
+  letter-spacing: 0.03em;
+}
+
+.effect-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .effect-btn {
   width: 100%;
-  padding: 6px 10px;
-  margin-bottom: 6px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
-  color: #e0e0e0;
-  font-size: 12px;
+  min-height: 34px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(94, 206, 144, 0.16);
+  background: rgba(11, 34, 31, 0.62);
+  color: var(--sh-text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
   cursor: pointer;
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .effect-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(48, 133, 214, 0.5);
+  background: rgba(18, 52, 46, 0.78);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: var(--sh-text);
 }
 
 .effect-btn.active {
-  background: rgba(48, 133, 214, 0.2);
-  border-color: #3085d6;
-  color: #3085d6;
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(94, 206, 144, 0.68);
+  color: #ecfdf5;
   font-weight: 600;
 }
 
+.effect-state {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sh-accent);
+  flex-shrink: 0;
+}
+
+/* ---- 拟真河流参数子面板 ---- */
 .river-subpanel {
-  margin-top: 6px;
-  margin-bottom: 6px;
-  padding: 8px;
-  background: rgba(12, 20, 28, 0.72);
-  border: 1px solid rgba(75, 197, 210, 0.25);
-  border-radius: 4px;
+  padding: 10px;
+  background: var(--sh-well-bg);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  border-radius: 9px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .river-control-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .river-label {
-  font-size: 11px;
-  color: rgba(224, 232, 240, 0.78);
+  font-size: 11.5px;
+  color: var(--sh-text-muted);
 }
 
 .river-seg {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: 5px;
 }
 
 .river-seg-btn {
-  padding: 4px 4px;
-  font-size: 11px;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11.5px;
   white-space: nowrap;
-  color: #cfd8e3;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 3px;
+  color: var(--sh-text-secondary);
+  background: rgba(12, 36, 33, 0.7);
+  border: 1px solid rgba(94, 206, 144, 0.18);
+  border-radius: 6px;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .river-seg-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(20, 56, 49, 0.85);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: var(--sh-text);
 }
 
 .river-seg-btn-full {
@@ -1339,310 +1776,129 @@ onUnmounted(() => {
 }
 
 .river-seg-btn.active {
-  background: rgba(75, 197, 210, 0.22);
-  border-color: #4bc5d2;
-  color: #8ee7f0;
+  background: rgba(94, 206, 144, 0.22);
+  border-color: var(--sh-accent);
+  color: #ecfdf5;
   font-weight: 600;
 }
 
 .river-seg-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: wait;
 }
 
 .river-slider-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .river-slider-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11px;
-  color: rgba(224, 232, 240, 0.85);
+  font-size: 11.5px;
+  color: var(--sh-text-secondary);
 }
 
 .river-val {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--sh-mono);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  color: #8ee7f0;
+  color: var(--sh-accent);
 }
 
 .river-range {
   width: 100%;
   height: 4px;
   margin: 2px 0;
-  accent-color: #4bc5d2;
+  accent-color: var(--sh-accent);
   cursor: pointer;
 }
 
 .river-reset-btn {
   width: 100%;
-  padding: 4px 6px;
-  font-size: 11px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
-  color: rgba(224, 232, 240, 0.85);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 3px;
+  color: var(--sh-text-secondary);
+  background: rgba(12, 36, 33, 0.68);
+  border: 1px solid rgba(94, 206, 144, 0.2);
+  border-radius: 6px;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .river-reset-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(75, 197, 210, 0.55);
-  color: #ffffff;
+  background: rgba(94, 206, 144, 0.16);
+  border-color: rgba(94, 206, 144, 0.52);
+  color: var(--sh-text);
+}
+
+/* ---- 抽屉底部操作栏 ---- */
+.control-footer {
+  padding: 10px 13px;
+  border-top: 1px solid var(--sh-border-subtle);
+  flex-shrink: 0;
 }
 
 .clear-btn {
   width: 100%;
-  padding: 6px 10px;
-  margin-top: 5px;
-  background: rgba(220, 53, 69, 0.2);
-  border: 1px solid rgba(220, 53, 69, 0.5);
-  border-radius: 4px;
-  color: #dc3545;
-  font-size: 12px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.38);
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
+  font-family: inherit;
+  font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
-.clear-btn:hover {
-  background: rgba(220, 53, 69, 0.3);
-  border-color: #dc3545;
+.clear-btn:hover:not(:disabled) {
+  background: rgba(185, 28, 28, 0.42);
+  border-color: rgba(252, 165, 165, 0.68);
+  color: #fff1f2;
 }
 
-.slide-fade-enter-active {
-  transition: all 0.3s ease;
+.clear-btn:disabled {
+  background: rgba(10, 26, 25, 0.55);
+  border-color: rgba(148, 163, 184, 0.14);
+  color: rgba(154, 180, 172, 0.42);
+  cursor: not-allowed;
 }
 
+.slide-fade-enter-active,
 .slide-fade-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
-.slide-fade-enter-from {
-  transform: translateY(-5px);
-  opacity: 0;
-}
-
+.slide-fade-enter-from,
 .slide-fade-leave-to {
-  transform: translateY(-5px);
+  transform: translateY(-4px);
   opacity: 0;
 }
 
-/* 滚动条样式 */
-.control-content::-webkit-scrollbar {
-  width: 6px;
+@media (max-width: 768px) {
+  .left-hud-stack {
+    width: 204px;
+  }
+
+  .shader-controls {
+    width: 232px;
+  }
 }
 
-.control-content::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 3px;
-}
-
-.control-content::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 3px;
-}
-
-.control-content::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-/* 页面说明样式 */
-.page-info {
-  position: absolute;
-  top: 80px;
-  left: 20px;
-  z-index: 450;
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  padding: 15px 20px;
-  min-width: 250px;
-  backdrop-filter: blur(10px);
-  user-select: none;
-  pointer-events: auto;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.page-info.info-collapsed {
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.info-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-  border-bottom: 2px solid #5ECE90;
-  padding-bottom: 8px;
-}
-
-.page-info .info-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #333;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border-bottom: none;
-  padding: 0;
-  text-shadow: none;
-  margin-bottom: 0;
-}
-
-.page-info .info-item {
-  font-size: 13px;
-  color: #333;
-  line-height: 1.8;
-  padding-left: 8px;
-  text-shadow: none;
-  user-select: none;
-}
-
-.page-info .info-item:hover {
-  background-color: transparent;
-}
-
-.close-btn {
-  cursor: pointer;
-  font-size: 20px;
-  color: #999;
-  line-height: 1;
-  padding: 0 5px;
-  transition: color 0.2s;
-}
-
-.close-btn:hover {
-  color: #333;
-}
-
-.info-collapsed-icon {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  cursor: pointer;
-}
-
-.info-collapsed-icon:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-}
-
-.info-item {
-  font-size: 13px;
-  color: #555;
-  line-height: 1.8;
-  padding-left: 8px;
-}
-
-.camera-info {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  top: 10px;
-  left: 10px;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.click-info {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  top: 10px;
-  left: 230px;
-  z-index: 450;
-  background: linear-gradient(135deg, rgba(20, 20, 20, 0.95) 0%, rgba(50, 50, 50, 0.92) 100%);
-  padding: 0;
-  border-radius: 12px;
-  backdrop-filter: blur(15px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
-  min-width: 200px;
-  transition: all 0.3s ease;
-}
-
-.camera-info.collapsed,
-.click-info.collapsed {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-
-.info-title {
-  color: white;
-  font-size: 16px;
-  font-weight: 600;
-  text-align: center;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, rgba(60, 60, 60, 0.6) 0%, rgba(80, 80, 80, 0.5) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  user-select: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: background 0.3s ease;
-}
-
-.info-title:hover {
-  background: linear-gradient(135deg, rgba(70, 70, 70, 0.7) 0%, rgba(90, 90, 90, 0.6) 100%);
-}
-
-.collapse-icon {
-  transition: transform 0.3s ease;
-  flex-shrink: 0;
-}
-
-.collapse-icon.rotated {
-  transform: rotate(-180deg);
-}
-
-.info-content {
-  display: flex;
-  flex-direction: column;
-}
-
-.info-item {
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 14px;
-  font-weight: 500;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  line-height: 1.4;
-  padding: 8px 16px;
-  transition: background-color 0.2s ease;
-}
-
-.info-item:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }
 </style>

@@ -26,7 +26,8 @@ export const MODULE_GROUPS = [
   { key: 'home',          label: '首页', icon: 'home' },
   { key: 'map-workspace', label: '地图工作台', icon: 'location' },
   { key: 'routing-algo',  label: '路径与空间算法', icon: 'wrench' },
-  { key: 'lab-3d',        label: '三维地形与图形学', icon: 'three' },
+  { key: 'lab-3d',        label: 'Cesium.js', icon: 'cesium' },
+  { key: 'threejs',       label: 'Three.js', icon: 'three' },
   { key: 'tools',         label: 'GIS 工具箱', icon: 'photo' },
   // Blog 侧栏呈现为外链区块（nginx 多页入口），内部 /blog/glsl 路由保留但不再上菜单
   { key: 'blog',          label: '外部知识库', icon: 'logo', externalLinks: [
@@ -90,14 +91,14 @@ const portalRoutes = [
     path: '/lab3d/terrain',
     name: 'TerrainSandbox',
     component: () => import('../views/lab-3d/TerrainSandboxPage.vue'),
-    meta: { group: 'lab-3d', title: '现切三维地形沙盘', icon: 'three', menuOrder: 1,
+    meta: { group: 'threejs', title: '现切三维地形沙盘', icon: 'three', menuOrder: 2,
       card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/threejs.svg', bgIconStyle: { width: '82px', height: '82px' }, featured: true, badge: '✦ 推荐' } }
   },
   {
     path: '/lab3d/simulation',
     name: 'SimulationStage',
     component: () => import('../views/lab-3d/SimulationStagePage.vue'),
-    meta: { group: 'lab-3d', title: 'WebGL 物理场模拟', icon: 'three', menuOrder: 3,
+    meta: { group: 'threejs', title: 'WebGL 物理场模拟', icon: 'three', menuOrder: 3,
       card: { tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/webgl.svg', bgIconStyle: { width: '116px', height: '54px' } } }
   },
   {
@@ -114,6 +115,13 @@ const portalRoutes = [
     component: () => import('../views/tools/BaiduCrsPage.vue'),
     meta: { group: 'tools', title: '百度坐标系转换与切片', icon: 'river', menuOrder: 2,
       card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/baidu-map.svg', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: 'NEW' } }
+  },
+  {
+    path: '/threejs/character-stage',
+    name: 'ThreeCharacterStage',
+    component: () => import('../views/three-stage/CharacterStagePage.vue'),
+    meta: { group: 'threejs', title: '3D 角色动作展示台', icon: 'three', menuOrder: 1,
+      card: { tags: ['GLB/FBX', '骨骼重定向', '多角色舞台', '连招编排'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/threejs.svg', bgIconStyle: { width: '84px', height: '84px' }, featured: true, badge: 'NEW' } }
   },
 
   // ---------- 以下为按引擎分组的旧页面：已收口的一律保留旧路径做 redirect ----------

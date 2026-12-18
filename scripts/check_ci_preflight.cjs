@@ -58,7 +58,7 @@ function walk(dir, out = []) {
 }
 
 const files = walk(path.join(ROOT, 'src'))
-const IMPORT_RE = /(?:import|export)[\s\S]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s*['"]([^'"]+)['"]/g
+const IMPORT_RE = /(?:^|[\s;])(?:import|export)\s+(?:\{[\s\S]*?\}|[^;\n]*?)\s*from\s*['"]([^'"]+)['"]|(?:^|[\s;])import\s*\(\s*['"]([^'"]+)['"]\s*\)|(?:^|[\s;])import\s*['"]([^'"]+)['"]/gm
 
 // 冲突标记要扫全仓库：routes 配置、脚本、CI 自身、根目录配置都可能带进来
 const MARKER_DIRS = ['src', 'scripts', '.github', 'public']
@@ -107,7 +107,7 @@ for (const file of files) {
   for (const m of src.matchAll(IMPORT_RE)) {
     const spec = m[1] || m[2] || m[3]
     // '...' 是注释/文档里的占位写法（如 import('...')），不是真实模块
-    if (!spec || spec === '...' || /^(https?:|data:|\/\/)/.test(spec)) continue
+    if (!spec || spec === '...' || /^(https?:|data:|virtual:|\/\/)/.test(spec)) continue
     if (spec.startsWith('.') || spec.startsWith('@/')) {
       if (!resolveLocal(file, spec)) {
         caseErrors.push(`${path.relative(ROOT, file)} -> ${spec}`)

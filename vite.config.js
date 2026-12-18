@@ -136,7 +136,16 @@ function localToomapFontsPlugin(fontsDir, allowProxyFallback = false) {
 
         res.setHeader('Content-Type', 'application/x-protobuf')
         res.setHeader('Cache-Control', 'public, max-age=2592000, immutable')
-        fs.createReadStream(filePath).pipe(res)
+        const stream = fs.createReadStream(filePath)
+        stream.on('error', () => {
+          if (!res.headersSent) {
+            res.statusCode = 404
+            res.end('Font Not Found')
+          } else if (!res.writableEnded) {
+            res.end()
+          }
+        })
+        stream.pipe(res)
       })
     }
   }
@@ -232,6 +241,7 @@ function createSafeProxyEntry(target, extra = {}) {
     ...extra,
     configure(proxy) {
       proxy.on('proxyReq', (proxyReq, req) => {
+        proxyReq.on('error', () => {})
         if (proxyReq.getHeader('origin')) {
           proxyReq.setHeader('origin', target)
         }
@@ -253,6 +263,53 @@ function createSafeProxyEntry(target, extra = {}) {
           res.end(JSON.stringify({ code: 502, msg: 'Upstream proxy unreachable' }))
         }
       })
+    }
+  }
+}
+
+function builtinAssetsPlugin() {
+  const virtualId = 'virtual:builtin-assets'
+  const resolvedId = '\0' + virtualId
+
+  const scanGlbDir = (subDir, pinFirstName) => {
+    const dir = resolve(__dirname, 'public', subDir)
+    if (!fs.existsSync(dir)) return []
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.toLowerCase().endsWith('.glb'))
+      .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+
+    const items = files.map((file) => {
+      const name = file.replace(/\.glb$/i, '')
+      return {
+        id: `${subDir === 'models' ? 'model' : 'anim'}:${name}`,
+        name,
+        url: `/${subDir}/${encodeURIComponent(file)}`,
+        source: 'builtin'
+      }
+    })
+
+    if (pinFirstName) {
+      const idx = items.findIndex((item) => item.name.toLowerCase() === pinFirstName.toLowerCase())
+      if (idx > 0) {
+        const [pinned] = items.splice(idx, 1)
+        items.unshift(pinned)
+      }
+    }
+    return items
+  }
+
+  return {
+    name: 'builtin-glb-assets',
+    resolveId(id) {
+      if (id === virtualId) return resolvedId
+      return null
+    },
+    load(id) {
+      if (id !== resolvedId) return null
+      const models = scanGlbDir('models', 'y_bot')
+      const animations = scanGlbDir('animations', '街舞')
+      return `export const BUILTIN_MODELS = ${JSON.stringify(models)};\nexport const BUILTIN_ANIMATIONS = ${JSON.stringify(animations)};\n`
     }
   }
 }
@@ -306,6 +363,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
+      builtinAssetsPlugin(),
       cesium({ devMinifyCesium: true }),
       removeCesiumInjectPlugin(),
       localToomapFontsPlugin(env.TOOMAP_FONTS_DIR || 'D:/TOOMAP_DATA/fonts', allowFontProxyFallback),
@@ -322,7 +380,11 @@ export default defineConfig(({ mode }) => {
       }
     },
     optimizeDeps: {
-      include: ['vue', 'vue-router', 'leaflet', 'exifr', 'cesium']
+      // 仅预构建首页首屏核心依赖，避免启动预热阶段同步打包 11MB+ Cesium 造成内存尖峰或进程退出
+      include: ['vue', 'vue-router'],
+      esbuildOptions: {
+        sourcemap: false
+      }
     },
     build: {
       outDir: env.VITE_OUT_DIR || (process.env.GITHUB_ACTIONS ? 'fungis' : 'dist'),
@@ -344,6 +406,9 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       host: '0.0.0.0',
       allowedHosts: true,
+      watch: {
+        ignored: ['**/dist/**', '**/fungis/**']
+      },
       proxy
     }
   }

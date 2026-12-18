@@ -27,6 +27,13 @@ const MAP_STYLE = {
   styleJson: [{ featureType: 'districtlabel', elementType: 'all', stylers: { visibility: 'off' } }]
 }
 
+const EMPTY_TILE_URL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+/**
+ * 各图层在 GeoServer GWC BD09MC (EPSG:99001) 下的有效行列号范围
+ * 格式：{ [zoom]: [minCol, maxCol, minRow, maxRow] }，来源：WMTS GetCapabilities TileMatrixSetLimits
+ */
 const LAYER_DEFS = [
   {
     name: '河流 (hydro:ya_river_bd09mc)',
@@ -34,7 +41,26 @@ const LAYER_DEFS = [
     format: 'image/png',
     zIndex: 2,
     visible: true,
-    opacity: 1
+    opacity: 1,
+    tileLimits: {
+      3: [5, 5, 1, 1],
+      4: [10, 10, 3, 3],
+      5: [21, 21, 6, 6],
+      6: [42, 42, 12, 12],
+      7: [85, 85, 25, 25],
+      8: [171, 171, 50, 51],
+      9: [342, 343, 100, 102],
+      10: [685, 687, 201, 205],
+      11: [1370, 1375, 402, 410],
+      12: [2740, 2750, 804, 820],
+      13: [5481, 5501, 1608, 1640],
+      14: [10963, 11002, 3216, 3281],
+      15: [21926, 22005, 6433, 6562],
+      16: [43853, 44010, 12867, 13124],
+      17: [87707, 88021, 25734, 26249],
+      18: [175414, 176043, 51469, 52498],
+      19: [350828, 352087, 102939, 104996]
+    }
   },
   {
     name: '影像 (ya_yuchenqu_dom_l17)',
@@ -43,7 +69,26 @@ const LAYER_DEFS = [
     format: 'image/png8',
     zIndex: 1,
     visible: true,
-    opacity: 1
+    opacity: 1,
+    tileLimits: {
+      3: [5, 5, 1, 1],
+      4: [10, 10, 3, 3],
+      5: [21, 21, 6, 6],
+      6: [42, 42, 12, 12],
+      7: [85, 85, 25, 25],
+      8: [171, 171, 50, 50],
+      9: [343, 343, 101, 101],
+      10: [686, 687, 202, 202],
+      11: [1373, 1374, 405, 405],
+      12: [2747, 2749, 810, 811],
+      13: [5495, 5498, 1621, 1623],
+      14: [10990, 10996, 3243, 3247],
+      15: [21980, 21992, 6486, 6495],
+      16: [43960, 43985, 12973, 12990],
+      17: [87920, 87970, 25947, 25981],
+      18: [175840, 175941, 51895, 51963],
+      19: [351681, 351883, 103790, 103927]
+    }
   }
 ]
 
@@ -56,6 +101,15 @@ const baiduTileToWmts = (xb, yb, zb) => {
   const TILECOL = Math.round((xb * tileSpan - GRIDSET_MIN_X) / tileSpan)
   const TILEROW = Math.round((GRIDSET_MAX_Y - (yb + 1) * tileSpan) / tileSpan)
   return { TILECOL, TILEROW }
+}
+
+/** 校验当前缩放级别与瓦片行列号是否落在 GWC 图层有效范围内 */
+const isTileInBounds = (tileLimits, zoom, col, row) => {
+  if (!tileLimits) return true
+  const range = tileLimits[zoom]
+  if (!range) return false
+  const [minCol, maxCol, minRow, maxRow] = range
+  return col >= minCol && col <= maxCol && row >= minRow && row <= maxRow
 }
 
 const formatScale = (scaleDenominator) => `1:${Math.round(scaleDenominator).toLocaleString('zh-CN')}`
@@ -85,6 +139,9 @@ export function createSliceMode({ map, BMap }) {
     })
     layer.getTilesUrl = (tileCoord, zoom) => {
       const { TILECOL, TILEROW } = baiduTileToWmts(tileCoord.x, tileCoord.y, zoom)
+      if (!isTileInBounds(cfg.tileLimits, zoom, TILECOL, TILEROW)) {
+        return EMPTY_TILE_URL
+      }
       const params = new URLSearchParams({
         SERVICE: 'WMTS',
         REQUEST: 'GetTile',

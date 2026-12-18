@@ -1,0 +1,44 @@
+# Qt / qmake 生成物
+*.pro.user
+*.pro.user.*
+Makefile
+Makefile.*
+build-*/
+debug/
+release/
+*.o
+*.obj
+
+# Qt Creator 本地配置
+*.autosave
+.qmake.stash
+CMakeLists.txt.user*
+
+# Visual Studio
+.vs/
+*.vcxproj*
+*.sln
+*.pdb
+*.ilk
+*.exe
+*.dll
+
+# 其它
+*.log
+.DS_Store
+Thumbs.db
+
+
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+
+# Spring Boot 子项目构建产物与本地数据目录
+springboot-storage/target/
+springboot-storage/data/
+
+# 编辑器（可选，如不需要提交本地 IDE 配置）
+.vscode/

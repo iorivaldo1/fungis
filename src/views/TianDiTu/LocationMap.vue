@@ -68,7 +68,7 @@
 
     <!-- 地图舞台：地图容器 -->
     <div class="location-page">
-      <div id="mapDiv"></div>
+      <div id="mapDiv" ref="mapDivRef"></div>
     </div>
   </MapWorkspaceShell>
 </template>
@@ -91,6 +91,7 @@ const clickPoint = ref(null)
 const isClickChecked = ref(false)
 const locationList = ref([])
 const mapInstance = ref(null)
+const mapDivRef = ref(null)
 
 // 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
 const dockTools = computed(() => [
@@ -111,6 +112,7 @@ const dockTools = computed(() => [
 let map = null
 let clickMarker = null
 let idCounter = 1
+let isUnmounted = false
 
 const updateClickMarker = (lnglatObj) => {
   if (!map) return
@@ -136,7 +138,9 @@ const handleClickCheckedChange = (val) => {
 }
 
 const initMap = () => {
-  map = new window.T.Map("mapDiv")
+  const container = mapDivRef.value
+  if (isUnmounted || !container || !container.isConnected || !window.T?.Map) return
+  map = new window.T.Map(container)
   mapInstance.value = map
   // 初始定位：成都市，缩放级别 10
   const zoom = 10
@@ -411,16 +415,20 @@ const handleJsonClearAll = () => {
 }
 
 onMounted(async () => {
+  isUnmounted = false
   try {
     await loadTiandituScript()
+    if (isUnmounted || !mapDivRef.value?.isConnected) return
     initMap()
   } catch (error) {
-    console.error('加载资源失败:', error)
-    alert('加载地图资源失败，请刷新页面重试')
+    if (!isUnmounted) {
+      console.error('加载资源失败:', error)
+    }
   }
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   if (map) {
     map = null
   }
