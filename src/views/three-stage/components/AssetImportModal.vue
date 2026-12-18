@@ -111,6 +111,12 @@
               <span>动画轨：{{ parsed.clips.length }}</span>
             </div>
 
+            <div v-if="parsed.repairNotes?.length" class="repair-note-line">
+              <span class="repair-note-label">兼容修复</span>
+              <span class="repair-note-sep">·</span>
+              <span>{{ parsed.repairNotes.join(' · ') }}</span>
+            </div>
+
             <!-- Save model section -->
             <div class="config-card">
               <label class="check-title">
@@ -760,6 +766,25 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(94, 206, 144, 0.2);
   color: #6ee7b7;
   font-size: 11.5px;
+}
+
+.repair-note-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #7da69b;
+}
+
+.repair-note-label {
+  color: #5ece90;
+  font-weight: 500;
+}
+
+.repair-note-sep {
+  color: #475569;
 }
 
 .config-card {

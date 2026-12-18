@@ -7,6 +7,7 @@ import {
   THUMB_TARGET_WIDTH,
   dataUrlToBlob
 } from './thumbnailImageUtils.js'
+import { sanitizeMeshMaterialGroups } from './fbxSplitter.js'
 
 const THUMB_WIDTH = THUMB_TARGET_WIDTH
 const THUMB_HEIGHT = THUMB_TARGET_HEIGHT
@@ -80,6 +81,11 @@ function normalizeAndMeasure(model) {
   model.rotation.set(0, 0, 0)
   model.scale.set(1, 1, 1)
   model.updateMatrixWorld(true)
+  model.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton) {
+      obj.skeleton.update()
+    }
+  })
 
   const box = new THREE.Box3().setFromObject(model)
   const size = new THREE.Vector3(1, TARGET_HEIGHT, 1)
@@ -206,6 +212,13 @@ export function createModelThumbnailSession() {
     }
 
     const root = gltf.scene
+    const meshCount = sanitizeMeshMaterialGroups(root)
+    if (meshCount === 0) {
+      disposeObject3D(root)
+      throw new Error(
+        `模型「${model.name}」不包含有效网格数据，请重新导入原始 FBX / GLB`
+      )
+    }
     const size = normalizeAndMeasure(root)
     scene.add(root)
 

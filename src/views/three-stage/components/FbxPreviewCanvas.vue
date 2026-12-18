@@ -76,13 +76,25 @@ function clearPreviewModel() {
   }
 }
 
+let mountSeq = 0
+
 function mountPreview() {
   if (!scene || !camera || !controls) return
   clearPreviewModel()
   if (!props.parsed?.createPreviewClone) return
 
+  const currentSeq = ++mountSeq
   const { model, clips } = props.parsed.createPreviewClone()
   model.updateMatrixWorld(true)
+  model.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton) {
+      obj.skeleton.update()
+    }
+    if (obj.isMesh) {
+      obj.visible = true
+      obj.frustumCulled = false
+    }
+  })
 
   const box = new THREE.Box3().setFromObject(model)
   const size = new THREE.Vector3()
@@ -97,6 +109,7 @@ function mountPreview() {
   model.updateMatrixWorld(true)
   box.setFromObject(model)
   box.getCenter(center)
+  box.getSize(size)
   model.position.set(-center.x, -box.min.y, -center.z)
   model.updateMatrixWorld(true)
 
@@ -120,20 +133,52 @@ function mountPreview() {
       action.reset()
       action.setLoop(THREE.LoopRepeat, Infinity)
       action.play()
+      currentMixer.update(0)
     }
   }
 
-  camera.position.set(0.75, 1.35, 3.15)
-  controls.target.set(0, 0.9, 0)
+  // Compute adaptive studio camera framing from actual normalized model dimensions
+  const modelHeight = Number.isFinite(size.y) && size.y > 0.05 ? size.y : 1.75
+  const horizSpan = Math.max(
+    Number.isFinite(size.x) ? size.x : 0.8,
+    Number.isFinite(size.z) ? size.z * 0.9 : 0.8,
+    0.75
+  )
+  const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+  const tanHalfH = tanHalfV * Math.max(camera.aspect || 1, 0.5)
+  const targetY = Math.max(0.5, modelHeight * 0.51)
+  const distY = (modelHeight * 0.5 * 1.24) / tanHalfV
+  const distX = (horizSpan * 0.5 * 1.32) / tanHalfH
+  const dist = Math.max(distY, distX, 2.6)
+  const az = THREE.MathUtils.degToRad(18)
+  const el = THREE.MathUtils.degToRad(8)
+
+  camera.position.set(
+    Math.sin(az) * Math.cos(el) * dist,
+    targetY + Math.sin(el) * dist,
+    Math.cos(az) * Math.cos(el) * dist
+  )
+  controls.target.set(0, targetY, 0)
   controls.update()
 
   if (props.parsed.hasModel) {
-    readyRafId = requestAnimationFrame(() => {
-      readyRafId = 0
-      if (!disposed && currentGroup && renderer && scene && camera) {
-        renderer.render(scene, camera)
-        emit('preview-ready')
-      }
+    const waitTex =
+      typeof props.parsed.waitForTextures === 'function'
+        ? props.parsed.waitForTextures().catch(() => {})
+        : Promise.resolve()
+
+    waitTex.then(() => {
+      if (disposed || currentSeq !== mountSeq || !currentGroup) return
+      readyRafId = requestAnimationFrame(() => {
+        if (disposed || currentSeq !== mountSeq || !currentGroup) return
+        readyRafId = requestAnimationFrame(() => {
+          readyRafId = 0
+          if (!disposed && currentSeq === mountSeq && currentGroup && renderer && scene && camera) {
+            renderer.render(scene, camera)
+            emit('preview-ready')
+          }
+        })
+      })
     })
   }
 }

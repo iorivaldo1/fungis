@@ -31,6 +31,7 @@ import {
   measureAnimationRigHipsHeight,
   retargetClipForModel
 } from '../core/animationRetarget.js'
+import { sanitizeMeshMaterialGroups } from '../core/fbxSplitter.js'
 
 const STAGE_SIZE = 24
 const STAGE_HALF = STAGE_SIZE / 2
@@ -306,7 +307,19 @@ async function fetchModelTemplate(modelAsset) {
       })
       const gltf = await parseGlbBuffer(buffer)
       const root = gltf.scene
+      const meshCount = sanitizeMeshMaterialGroups(root)
+      if (meshCount === 0) {
+        root.clear()
+        throw new Error(
+          `模型「${modelAsset.name}」不包含有效网格数据（历史导出损坏），请重新导入原始 FBX / GLB 覆盖`
+        )
+      }
       root.updateMatrixWorld(true)
+      root.traverse((obj) => {
+        if (obj.isSkinnedMesh && obj.skeleton) {
+          obj.skeleton.update()
+        }
+      })
 
       // Normalize height and feet position on template once
       _box.setFromObject(root)
