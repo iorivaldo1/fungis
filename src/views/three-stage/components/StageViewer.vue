@@ -67,8 +67,11 @@ const loadingCount = ref(0)
 const loadingMessage = ref('')
 
 // Pre-allocated math helpers (zero per-frame GC)
+const HIT_PROXY_LAYER = 1
+const HOVER_THROTTLE_MS = 48
 const _ndc = new THREE.Vector2()
 const _raycaster = new THREE.Raycaster()
+_raycaster.layers.set(HIT_PROXY_LAYER)
 const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 const _hitPoint = new THREE.Vector3()
 const _anchorWorld = new THREE.Vector3()
@@ -77,6 +80,8 @@ const _size = new THREE.Vector3()
 const _center = new THREE.Vector3()
 const _camOffset = new THREE.Vector3()
 const _spherical = new THREE.Spherical()
+const _pickProxies = []
+const _pickHits = []
 
 // Scene resources
 let renderer = null
@@ -95,11 +100,14 @@ let afterDrawTimer = 0
 let dropMarkerGroup = null
 let selectionRingGroup = null
 let stageGroup = null
+let hitProxyGeo = null
+let hitProxyMat = null
 
 // Parsed GLB template caches (in-memory for current session)
 const gltfLoader = new GLTFLoader()
-const modelTemplateCache = new Map() // url -> Promise<{ scene, restHipsHeight }>
+const modelTemplateCache = new Map() // url -> Promise<{ scene, restHipsHeight, baseGroundY, proxySize, headHeight }>
 const animTemplateCache = new Map() // url -> Promise<{ clip, sourceHipsHeight }>
+const activeDownloads = new Map() // taskId -> { id, label, loaded, total, phase }
 
 // Live stage entities: instanceId -> runtime record
 const runtimeInstances = new Map()
@@ -114,6 +122,16 @@ const dragState = {
   offsetX: 0,
   offsetZ: 0
 }
+
+let isOrbiting = false
+let cachedCanvasRect = null
+let lastCursor = 'grab'
+let hoverRafId = 0
+let hoverTimerId = 0
+let lastHoverCheckTime = 0
+let pendingHoverX = 0
+let pendingHoverY = 0
+let hasPendingHover = false
 
 let lastCameraEmitTime = 0
 let lastAnchorKey = ''
@@ -286,25 +304,57 @@ function parseGlbBuffer(buffer) {
   })
 }
 
+function emitActiveDownloads() {
+  emit(
+    'download-progress',
+    Array.from(activeDownloads.values(), (task) => ({ ...task }))
+  )
+}
+
+function updateDownloadTask(id, label, loaded, total, phase = 'downloading') {
+  activeDownloads.set(id, {
+    id,
+    label,
+    loaded: loaded || 0,
+    total: total || 0,
+    phase
+  })
+  emitActiveDownloads()
+}
+
+function finishDownloadTask(id) {
+  if (activeDownloads.delete(id)) {
+    emitActiveDownloads()
+  }
+}
+
 async function fetchModelTemplate(modelAsset) {
   const cacheKey = modelAsset.url
   if (modelTemplateCache.has(cacheKey)) {
     return modelTemplateCache.get(cacheKey)
   }
 
+  const taskId = `model:${cacheKey}`
+  const taskLabel = `模型 · ${modelAsset.name}`
+
   const promise = (async () => {
     loadingCount.value += 1
     loadingMessage.value = `正在加载模型 ${modelAsset.name}...`
+    updateDownloadTask(taskId, taskLabel, 0, modelAsset.sizeBytes || 0, 'downloading')
     try {
       const { buffer } = await loadGlbBinaryWithCache(modelAsset, {
         onProgress: (p) => {
-          emit('download-progress', {
-            label: `模型 · ${modelAsset.name}`,
-            loaded: p?.loadedBytes || 0,
-            total: p?.totalBytes || 0
-          })
+          updateDownloadTask(
+            taskId,
+            taskLabel,
+            p?.loadedBytes || 0,
+            p?.totalBytes || modelAsset.sizeBytes || 0,
+            'downloading'
+          )
         }
       })
+      const finalBytes = buffer?.byteLength || modelAsset.sizeBytes || 0
+      updateDownloadTask(taskId, taskLabel, finalBytes, finalBytes, 'parsing')
       const gltf = await parseGlbBuffer(buffer)
       const root = gltf.scene
       const meshCount = sanitizeMeshMaterialGroups(root)
@@ -332,22 +382,38 @@ async function fetchModelTemplate(modelAsset) {
       }
       root.updateMatrixWorld(true)
       _box.setFromObject(root)
+      _box.getSize(_size)
       _box.getCenter(_center)
       root.position.set(-_center.x, -_box.min.y, -_center.z)
       root.updateMatrixWorld(true)
+
+      const proxyWidth = Number.isFinite(_size.x)
+        ? THREE.MathUtils.clamp(_size.x * 1.04, 0.58, 2.4)
+        : 0.78
+      const proxyHeight = Number.isFinite(_size.y)
+        ? THREE.MathUtils.clamp(_size.y * 1.02, 1.0, 2.8)
+        : TARGET_MODEL_HEIGHT
+      const proxyDepth = Number.isFinite(_size.z)
+        ? THREE.MathUtils.clamp(_size.z * 1.08, 0.5, 2.4)
+        : 0.62
+      const headHeight = Number.isFinite(_size.y)
+        ? Math.max(1.4, _size.y + 0.16)
+        : 1.94
 
       const restHipsHeight = captureRestHipsHeight(root)
       return {
         scene: root,
         restHipsHeight,
-        baseGroundY: root.position.y
+        baseGroundY: root.position.y,
+        proxySize: [proxyWidth, proxyHeight, proxyDepth],
+        headHeight
       }
     } catch (err) {
       modelTemplateCache.delete(cacheKey)
       throw err
     } finally {
       loadingCount.value = Math.max(0, loadingCount.value - 1)
-      emit('download-progress', null)
+      finishDownloadTask(taskId)
     }
   })()
 
@@ -361,19 +427,27 @@ async function fetchAnimationTemplate(animAsset) {
     return animTemplateCache.get(cacheKey)
   }
 
+  const taskId = `anim:${cacheKey}`
+  const taskLabel = `动作 · ${animAsset.name}`
+
   const promise = (async () => {
     loadingCount.value += 1
     loadingMessage.value = `正在加载动作 ${animAsset.name}...`
+    updateDownloadTask(taskId, taskLabel, 0, animAsset.sizeBytes || 0, 'downloading')
     try {
       const { buffer } = await loadGlbBinaryWithCache(animAsset, {
         onProgress: (p) => {
-          emit('download-progress', {
-            label: `动作 · ${animAsset.name}`,
-            loaded: p?.loadedBytes || 0,
-            total: p?.totalBytes || 0
-          })
+          updateDownloadTask(
+            taskId,
+            taskLabel,
+            p?.loadedBytes || 0,
+            p?.totalBytes || animAsset.sizeBytes || 0,
+            'downloading'
+          )
         }
       })
+      const finalBytes = buffer?.byteLength || animAsset.sizeBytes || 0
+      updateDownloadTask(taskId, taskLabel, finalBytes, finalBytes, 'parsing')
       const gltf = await parseGlbBuffer(buffer)
       const clip = gltf.animations?.[0] || null
       if (!clip) {
@@ -405,7 +479,7 @@ async function fetchAnimationTemplate(animAsset) {
       throw err
     } finally {
       loadingCount.value = Math.max(0, loadingCount.value - 1)
-      emit('download-progress', null)
+      finishDownloadTask(taskId)
     }
   })()
 
@@ -669,10 +743,13 @@ async function mountModelForRuntime(runtime, instanceData, requestToken) {
     runtime.appliedAnimationId = undefined
     runtime.pendingAnimationId = undefined
 
-    // Calculate top height for popover anchor
-    cloned.updateMatrixWorld(true)
-    _box.setFromObject(cloned)
-    runtime.headHeight = Math.max(1.4, _box.max.y - runtime.container.position.y + 0.16)
+    // Fit lightweight Layer-1 hit proxy and popover anchor height to normalized local bounds
+    const [proxyW, proxyH, proxyD] = template.proxySize || [0.78, TARGET_MODEL_HEIGHT, 0.62]
+    if (runtime.hitProxy) {
+      runtime.hitProxy.scale.set(proxyW, proxyH, proxyD)
+      runtime.hitProxy.position.set(0, proxyH * 0.5, 0)
+    }
+    runtime.headHeight = template.headHeight || 1.94
 
     // Apply combo or single animation
     if (props.activeCombo && props.activeCombo.instanceId === runtime.id && props.activeCombo.steps?.length) {
@@ -713,11 +790,16 @@ function syncInstances() {
       const container = new THREE.Group()
       container.position.set(inst.position[0], 0, inst.position[2])
       container.rotation.y = inst.rotationY || 0
+
+      // Lightweight 12-triangle proxy box on Layer 1 for zero-cost raycasting
+      const hitProxy = createHitProxy(inst.id)
+      container.add(hitProxy)
       scene.add(container)
 
       runtime = {
         id: inst.id,
         container,
+        hitProxy,
         modelRoot: null,
         mixer: null,
         currentAction: null,
@@ -784,11 +866,83 @@ function syncActiveCombo() {
   }
 }
 
-function clientToGroundPoint(clientX, clientY, outVec) {
+function createHitProxy(instanceId) {
+  if (!hitProxyGeo) {
+    hitProxyGeo = new THREE.BoxGeometry(1, 1, 1)
+  }
+  if (!hitProxyMat) {
+    hitProxyMat = new THREE.MeshBasicMaterial({ visible: false })
+  }
+  const proxy = new THREE.Mesh(hitProxyGeo, hitProxyMat)
+  proxy.name = `hit-proxy-${instanceId}`
+  proxy.layers.set(HIT_PROXY_LAYER)
+  proxy.castShadow = false
+  proxy.receiveShadow = false
+  proxy.scale.set(0.78, TARGET_MODEL_HEIGHT, 0.62)
+  proxy.position.set(0, TARGET_MODEL_HEIGHT * 0.5, 0)
+  proxy.userData.instanceId = instanceId
+  return proxy
+}
+
+function refreshCanvasRect() {
   const dom = renderer?.domElement
-  if (!dom || !camera) return false
-  const rect = dom.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return false
+  cachedCanvasRect = dom ? dom.getBoundingClientRect() : null
+  return cachedCanvasRect
+}
+
+function getCanvasRect(forceRefresh = false) {
+  if (forceRefresh || !cachedCanvasRect || cachedCanvasRect.width <= 0 || cachedCanvasRect.height <= 0) {
+    return refreshCanvasRect()
+  }
+  return cachedCanvasRect
+}
+
+function setCanvasCursor(nextCursor) {
+  if (!renderer?.domElement || lastCursor === nextCursor) return
+  lastCursor = nextCursor
+  renderer.domElement.style.cursor = nextCursor
+}
+
+function cancelPendingHover() {
+  hasPendingHover = false
+  if (hoverRafId) {
+    cancelAnimationFrame(hoverRafId)
+    hoverRafId = 0
+  }
+  if (hoverTimerId) {
+    clearTimeout(hoverTimerId)
+    hoverTimerId = 0
+  }
+}
+
+function flushHoverPick(now) {
+  hoverRafId = 0
+  if (disposed || !hasPendingHover || dragState.mode !== 'none' || isOrbiting) {
+    hasPendingHover = false
+    return
+  }
+  const elapsed = now - lastHoverCheckTime
+  if (elapsed < HOVER_THROTTLE_MS) {
+    if (!hoverTimerId) {
+      hoverTimerId = window.setTimeout(() => {
+        hoverTimerId = 0
+        if (!disposed && hasPendingHover && !hoverRafId) {
+          hoverRafId = requestAnimationFrame(flushHoverPick)
+        }
+      }, Math.max(8, Math.ceil(HOVER_THROTTLE_MS - elapsed)))
+    }
+    return
+  }
+  lastHoverCheckTime = now
+  hasPendingHover = false
+  const hovered = pickInstanceAt(pendingHoverX, pendingHoverY, false)
+  setCanvasCursor(hovered ? 'pointer' : 'grab')
+}
+
+function clientToGroundPoint(clientX, clientY, outVec, forceRect = false) {
+  if (!camera) return false
+  const rect = getCanvasRect(forceRect)
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false
   _ndc.set(
     ((clientX - rect.left) / rect.width) * 2 - 1,
     -((clientY - rect.top) / rect.height) * 2 + 1
@@ -803,39 +957,54 @@ function clientToGroundPoint(clientX, clientY, outVec) {
   return true
 }
 
-function pickInstanceAt(clientX, clientY) {
-  const dom = renderer?.domElement
-  if (!dom || !camera) return null
-  const rect = dom.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return null
+function pickInstanceAt(clientX, clientY, forceRect = false) {
+  if (!camera) return null
+  const rect = getCanvasRect(forceRect)
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null
   _ndc.set(
     ((clientX - rect.left) / rect.width) * 2 - 1,
     -((clientY - rect.top) / rect.height) * 2 + 1
   )
   _raycaster.setFromCamera(_ndc, camera)
 
-  const roots = []
+  _pickProxies.length = 0
   for (const runtime of runtimeInstances.values()) {
-    if (runtime.modelRoot) roots.push(runtime.modelRoot)
-  }
-  if (!roots.length) return null
-
-  const hits = _raycaster.intersectObjects(roots, true)
-  for (const h of hits) {
-    let curr = h.object
-    while (curr) {
-      if (curr.userData?.instanceId) {
-        return curr.userData.instanceId
-      }
-      curr = curr.parent
+    if (runtime.modelRoot && runtime.hitProxy) {
+      _pickProxies.push(runtime.hitProxy)
     }
   }
-  return null
+  if (!_pickProxies.length) return null
+
+  _pickHits.length = 0
+  _raycaster.intersectObjects(_pickProxies, false, _pickHits)
+  if (!_pickHits.length) return null
+  return _pickHits[0].object?.userData?.instanceId || null
+}
+
+function handleControlsStart() {
+  isOrbiting = true
+  cancelPendingHover()
+}
+
+function handleControlsEnd() {
+  isOrbiting = false
+}
+
+function handlePointerEnter() {
+  refreshCanvasRect()
+}
+
+function handlePointerLeave() {
+  cancelPendingHover()
+  if (dragState.mode === 'none') {
+    setCanvasCursor('grab')
+  }
 }
 
 function handlePointerDown(e) {
   if (e.button !== 0) return
-  const pickedId = pickInstanceAt(e.clientX, e.clientY)
+  cancelPendingHover()
+  const pickedId = pickInstanceAt(e.clientX, e.clientY, true)
   if (!pickedId) {
     if (props.selectedInstanceId) {
       emit('select-instance', null)
@@ -866,10 +1035,14 @@ function handlePointerDown(e) {
 
 function handlePointerMove(e) {
   if (dragState.mode === 'none' || e.pointerId !== dragState.pointerId) {
-    // Update cursor on hover
-    if (dragState.mode === 'none' && renderer?.domElement) {
-      const hovered = pickInstanceAt(e.clientX, e.clientY)
-      renderer.domElement.style.cursor = hovered ? 'pointer' : 'grab'
+    // Throttled lightweight hover check (skipped during camera orbit or active button press)
+    if (dragState.mode === 'none' && !isOrbiting && e.buttons === 0 && renderer?.domElement) {
+      pendingHoverX = e.clientX
+      pendingHoverY = e.clientY
+      hasPendingHover = true
+      if (!hoverRafId) {
+        hoverRafId = requestAnimationFrame(flushHoverPick)
+      }
     }
     return
   }
@@ -877,7 +1050,7 @@ function handlePointerMove(e) {
   const dist = Math.hypot(e.clientX - dragState.downX, e.clientY - dragState.downY)
   if (dragState.mode === 'candidate' && dist > 6) {
     dragState.mode = 'dragging'
-    if (renderer?.domElement) renderer.domElement.style.cursor = 'grabbing'
+    setCanvasCursor('grabbing')
   }
 
   if (dragState.mode === 'dragging') {
@@ -901,7 +1074,7 @@ function handlePointerUp(e) {
   dragState.pointerId = null
   if (controls) controls.enabled = true
   renderer?.domElement?.releasePointerCapture?.(e.pointerId)
-  if (renderer?.domElement) renderer.domElement.style.cursor = 'grab'
+  setCanvasCursor('grab')
 
   if (wasDragging) {
     const runtime = runtimeInstances.get(instId)
@@ -1112,6 +1285,7 @@ function handleResize() {
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   renderer.setSize(w, h, false)
+  refreshCanvasRect()
   emitCameraTelemetry(true)
 }
 
@@ -1210,11 +1384,16 @@ onMounted(() => {
   controls.maxPolarAngle = Math.PI / 2 - 0.03
   controls.update()
   controls.addEventListener('change', () => emitCameraTelemetry(false))
+  controls.addEventListener('start', handleControlsStart)
+  controls.addEventListener('end', handleControlsEnd)
 
+  refreshCanvasRect()
   renderer.domElement.addEventListener('pointerdown', handlePointerDown)
   renderer.domElement.addEventListener('pointermove', handlePointerMove)
   renderer.domElement.addEventListener('pointerup', handlePointerUp)
   renderer.domElement.addEventListener('pointercancel', handlePointerUp)
+  renderer.domElement.addEventListener('pointerenter', handlePointerEnter)
+  renderer.domElement.addEventListener('pointerleave', handlePointerLeave)
 
   resizeObserver = new ResizeObserver(scheduleResize)
   resizeObserver.observe(el)
@@ -1241,14 +1420,22 @@ onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(animFrameId)
   cancelAnimationFrame(resizeRafId)
+  cancelPendingHover()
   clearTimeout(afterDrawTimer)
   resizeObserver?.disconnect()
+
+  if (controls) {
+    controls.removeEventListener('start', handleControlsStart)
+    controls.removeEventListener('end', handleControlsEnd)
+  }
 
   if (renderer?.domElement) {
     renderer.domElement.removeEventListener('pointerdown', handlePointerDown)
     renderer.domElement.removeEventListener('pointermove', handlePointerMove)
     renderer.domElement.removeEventListener('pointerup', handlePointerUp)
     renderer.domElement.removeEventListener('pointercancel', handlePointerUp)
+    renderer.domElement.removeEventListener('pointerenter', handlePointerEnter)
+    renderer.domElement.removeEventListener('pointerleave', handlePointerLeave)
   }
 
   for (const runtime of runtimeInstances.values()) {
@@ -1262,6 +1449,12 @@ onBeforeUnmount(() => {
   }
   modelTemplateCache.clear()
   animTemplateCache.clear()
+  activeDownloads.clear()
+
+  hitProxyGeo?.dispose()
+  hitProxyGeo = null
+  hitProxyMat?.dispose()
+  hitProxyMat = null
 
   disposeObject3D(stageGroup)
   disposeObject3D(selectionRingGroup)

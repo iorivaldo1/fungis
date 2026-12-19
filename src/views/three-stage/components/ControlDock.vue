@@ -1,15 +1,21 @@
 <template>
   <div class="control-dock-wrap" :class="{ 'is-collapsed': collapsed }">
-    <!-- Download progress strip -->
-    <div v-if="downloadProgress" class="dock-progress-pill">
-      <span class="progress-label">{{ downloadProgress.label }}</span>
-      <div class="progress-track">
-        <div
-          class="progress-bar"
-          :style="{ width: progressPercent + '%' }"
-        />
+    <!-- Concurrent download progress list (single column, multi-row, stable DOM per task) -->
+    <div v-if="downloadTasks.length > 0" class="dock-progress-list">
+      <div
+        v-for="task in downloadTasks"
+        :key="task.id"
+        class="dock-progress-row"
+      >
+        <span class="progress-label" :title="task.label">{{ task.label }}</span>
+        <div class="progress-track">
+          <div
+            class="progress-bar"
+            :style="{ width: getTaskPercent(task) + '%' }"
+          />
+        </div>
+        <span class="progress-meta">{{ getTaskMeta(task) }}</span>
       </div>
-      <span class="progress-meta">{{ progressMeta }}</span>
     </div>
 
     <!-- Active combo indicator strip -->
@@ -140,7 +146,6 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
 import { formatFileSize } from '../core/assetCatalog.js'
 
 const props = defineProps({
@@ -149,7 +154,7 @@ const props = defineProps({
   collapsed: { type: Boolean, default: false },
   modelCount: { type: Number, default: 0 },
   comboPresetCount: { type: Number, default: 0 },
-  downloadProgress: { type: Object, default: null },
+  downloadTasks: { type: Array, default: () => [] },
   activeComboStatus: { type: Object, default: null },
   toastMessage: { type: String, default: '' }
 })
@@ -164,21 +169,23 @@ defineEmits([
   'toggle-collapse'
 ])
 
-const progressPercent = computed(() => {
-  if (!props.downloadProgress) return 0
-  const { loaded, total } = props.downloadProgress
-  if (!total || total <= 0) return 45
+function getTaskPercent(task) {
+  if (!task) return 0
+  if (task.phase === 'parsing') return 100
+  const { loaded, total } = task
+  if (!total || total <= 0) return loaded > 0 ? 45 : 8
   return Math.min(100, Math.max(4, Math.round((loaded / total) * 100)))
-})
+}
 
-const progressMeta = computed(() => {
-  if (!props.downloadProgress) return ''
-  const { loaded, total } = props.downloadProgress
+function getTaskMeta(task) {
+  if (!task) return ''
+  if (task.phase === 'parsing') return '解析中...'
+  const { loaded, total } = task
   if (total > 0) {
     return `${formatFileSize(loaded)} / ${formatFileSize(total)}`
   }
-  return formatFileSize(loaded)
-})
+  return loaded > 0 ? formatFileSize(loaded) : '连接中...'
+}
 </script>
 
 <style scoped>
@@ -197,7 +204,7 @@ const progressMeta = computed(() => {
 
 .dock-bar,
 .dock-expand-btn,
-.dock-progress-pill,
+.dock-progress-list,
 .dock-combo-pill,
 .dock-toast-pill {
   pointer-events: auto;
@@ -315,7 +322,30 @@ const progressMeta = computed(() => {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.dock-progress-pill,
+.dock-progress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 340px;
+  max-width: min(460px, calc(100vw - 28px));
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: rgba(6, 22, 19, 0.95);
+  border: 1px solid rgba(94, 206, 144, 0.32);
+  color: #d1fae5;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.dock-progress-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 110px 112px;
+  align-items: center;
+  gap: 10px;
+}
+
 .dock-combo-pill,
 .dock-toast-pill {
   display: inline-flex;
@@ -333,6 +363,9 @@ const progressMeta = computed(() => {
 .progress-label {
   color: #a7f3d0;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .progress-track {
@@ -353,6 +386,8 @@ const progressMeta = computed(() => {
 .progress-meta {
   color: #94a3b8;
   font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -385,6 +420,16 @@ const progressMeta = computed(() => {
 }
 
 @media (max-width: 720px) {
+  .dock-progress-list {
+    min-width: min(320px, calc(100vw - 24px));
+  }
+  .dock-progress-row {
+    grid-template-columns: minmax(90px, 1fr) 86px 96px;
+    gap: 8px;
+  }
+  .progress-track {
+    width: 86px;
+  }
   .dock-bar {
     flex-wrap: wrap;
     justify-content: center;

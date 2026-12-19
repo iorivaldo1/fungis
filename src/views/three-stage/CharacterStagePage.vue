@@ -15,7 +15,7 @@
       @drop-model="handleDropModel"
       @anchor-change="popoverAnchor = $event"
       @camera-change="cameraTelemetry = $event"
-      @download-progress="downloadProgress = $event"
+      @download-progress="downloadTasks = Array.isArray($event) ? $event : []"
       @combo-step-change="activeComboStatus = $event"
       @combo-complete="handleComboComplete"
       @stage-error="showToast($event)"
@@ -89,7 +89,7 @@
       :collapsed="dockCollapsed"
       :model-count="models.length"
       :combo-preset-count="comboPresets.length"
-      :download-progress="downloadProgress"
+      :download-tasks="downloadTasks"
       :active-combo-status="activeComboStatus"
       :toast-message="toastMessage"
       @toggle-play-all="globalIsPlaying = !globalIsPlaying"
@@ -179,7 +179,7 @@ const stageInstances = ref([])
 const selectedInstanceId = ref(null)
 const popoverAnchor = ref(null)
 const cameraTelemetry = ref(null)
-const downloadProgress = ref(null)
+const downloadTasks = ref([])
 
 const globalIsPlaying = ref(true)
 const pickerOpen = ref(false)
