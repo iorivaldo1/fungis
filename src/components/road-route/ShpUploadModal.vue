@@ -1,14 +1,14 @@
 <template>
-  <!-- 上传 SHP 文件夹构建路网弹窗：表单状态内聚，校验与请求仍由父页执行 -->
+  <!-- 上传 SHP 文件夹构建路网弹窗：内联校验与 .prj 投影预检二次确认，零原生 alert/confirm -->
   <div v-if="open" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <span class="modal-title">📁 上传 SHP 文件夹新建路网</span>
-        <span class="modal-close" @click="open = false">&times;</span>
+        <span class="modal-title">上传 SHP 文件夹新建路网</span>
+        <span class="modal-close" role="button" tabindex="0" aria-label="关闭弹窗" @click="open = false" @keydown.enter="open = false">&times;</span>
       </div>
       <div class="modal-body">
         <div class="form-group">
-          <label class="form-label">📂 选择本地 SHP 文件夹 (.shp, .dbf, .shx, .prj)</label>
+          <label class="form-label">选择本地 SHP 文件夹 (.shp, .dbf, .shx, .prj)</label>
           <input
             type="file"
             ref="fileInput"
@@ -20,7 +20,7 @@
           />
         </div>
         <div class="form-group">
-          <label class="form-label">🏷️ 路网 Code (仅含字母数字下划线)</label>
+          <label class="form-label">路网标识 Code（仅含字母、数字、下划线）</label>
           <input
             type="text"
             v-model="netId"
@@ -29,7 +29,7 @@
           />
         </div>
         <div class="form-group">
-          <label class="form-label">📝 路网显示名称</label>
+          <label class="form-label">路网显示名称</label>
           <input
             type="text"
             v-model="netName"
@@ -38,28 +38,38 @@
           />
         </div>
         <div class="form-group">
-          <label class="form-label">🔤 属性字符编码</label>
+          <label class="form-label">属性字符编码</label>
           <select v-model="encoding" class="coord-input full-width-select">
-            <option value="GBK">GBK (推荐中文标准)</option>
+            <option value="GBK">GBK（推荐中文标准）</option>
             <option value="UTF-8">UTF-8</option>
           </select>
         </div>
         <div
           v-if="uploadMsg.show"
           class="upload-msg"
+          :class="{ 'is-prj-warn': pendingPrjConfirm }"
           :style="{ color: uploadMsg.color }"
+          role="status"
         >
-          {{ uploadMsg.text }}
+          <div>{{ uploadMsg.text }}</div>
+          <div v-if="pendingPrjConfirm" class="prj-confirm-actions">
+            <button type="button" class="btn-prj-continue" @click="emit('confirm-prj')">
+              继续上传
+            </button>
+            <button type="button" class="btn-prj-cancel" @click="emit('cancel-prj')">
+              取消
+            </button>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
         <button
           type="button"
           class="btn-submit"
-          :disabled="isUploading"
+          :disabled="isUploading || pendingPrjConfirm"
           @click="handleSubmit"
         >
-          {{ isUploading ? '⏳ 构建中...' : '🚀 开始构建路网' }}
+          {{ isUploading ? '构建中...' : '开始构建路网' }}
         </button>
       </div>
     </div>
@@ -69,19 +79,16 @@
 <script setup>
 import { ref, watch } from 'vue'
 
-/**
- * SHP 上传弹窗。表单状态留在组件内，点「开始构建路网」时整包 emit 给父页；
- * 每次打开重置，等价于父页原来的 openUploadFromManage 清空动作。
- */
 defineProps({
   isUploading: { type: Boolean, default: false },
+  pendingPrjConfirm: { type: Boolean, default: false },
   uploadMsg: {
     type: Object,
     default: () => ({ show: false, text: '', color: '' })
   }
 })
 
-const emit = defineEmits(['submit'])
+const emit = defineEmits(['submit', 'confirm-prj', 'cancel-prj'])
 
 const open = defineModel('open', { type: Boolean, default: false })
 
@@ -134,7 +141,8 @@ function handleSubmit() {
   background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
   border: 1px solid rgba(94, 206, 144, 0.22);
   border-radius: 14px;
-  width: 420px;
+  width: 440px;
+  max-width: 92vw;
   padding: 20px;
   color: #edf7f3;
   font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -158,13 +166,17 @@ function handleSubmit() {
 
 .modal-close {
   font-size: 20px;
+  line-height: 1;
   cursor: pointer;
   color: #90afa5;
-  transition: color 0.18s ease;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color 0.16s ease, background 0.16s ease;
 }
 
 .modal-close:hover {
   color: #edf7f3;
+  background: rgba(94, 206, 144, 0.12);
 }
 
 .form-group {
@@ -191,9 +203,7 @@ function handleSubmit() {
   font-size: 12px;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  -moz-appearance: textfield;
-  appearance: textfield;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .coord-input::placeholder {
@@ -231,7 +241,7 @@ select.coord-input option {
   font-size: 13px;
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 
 .btn-submit:hover {
@@ -240,7 +250,10 @@ select.coord-input option {
   box-shadow: 0 8px 22px rgba(94, 206, 144, 0.38);
 }
 
-.btn-submit:focus-visible {
+.btn-submit:focus-visible,
+.btn-prj-continue:focus-visible,
+.btn-prj-cancel:focus-visible,
+.modal-close:focus-visible {
   outline: 2px solid #5ece90;
   outline-offset: 2px;
 }
@@ -267,5 +280,47 @@ select.coord-input option {
   padding: 10px 14px;
   border-radius: 7px;
   border: 1px solid rgba(94, 206, 144, 0.18);
+}
+
+.upload-msg.is-prj-warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.prj-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.btn-prj-continue {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-prj-continue:hover {
+  background: rgba(245, 158, 11, 0.34);
+}
+
+.btn-prj-cancel {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(94, 206, 144, 0.26);
+  background: transparent;
+  color: #bed5cd;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn-prj-cancel:hover {
+  background: rgba(94, 206, 144, 0.12);
+  color: #edf7f3;
 }
 </style>

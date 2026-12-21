@@ -193,7 +193,11 @@ export function useRoutePlan({ getMap, getNetworkId } = {}) {
     const eLat = parseFloat(endLat.value)
 
     if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) {
-      alert('请先在地图上点击选点或输入有效的起点与终点经纬度坐标！')
+      showResultCard.value = true
+      resStatusColor.value = '#f87171'
+      resStatus.value = '请先选点或输入有效坐标'
+      resDistance.value = '-- km'
+      resNodes.value = '-- -> --'
       return
     }
 

@@ -1,9 +1,9 @@
 <template>
   <div class="leaflet-container" :class="{ 'picking-cursor': pickingMode !== null }">
-    <!-- 纯净全屏地图容器 -->
-    <div id="map" ref="mapContainer"></div>
+    <!-- 纯净全屏地图容器（使用唯一 ID，避免与 KeepAlive 下的 A* 页冲突） -->
+    <div id="pgrouting-map" class="route-map-canvas" ref="mapContainer"></div>
 
-    <!-- 路径规划控制面板（RoadRouteControlPanel） -->
+    <!-- 路径规划控制面板 -->
     <RoadRouteControlPanel
       v-model:selected-network-id="selectedNetworkId"
       v-model:start-lng="startLng"
@@ -15,6 +15,7 @@
       v-model:chk-directed="chkDirected"
       :networks-loading="networksLoading"
       :networks-list="networksList"
+      :selected-network="selectedNetwork"
       :picking-mode="pickingMode"
       :is-planning="isPlanning"
       :show-result-card="showResultCard"
@@ -30,18 +31,26 @@
       @toggle-roads="toggleRoadNetworkVisibility"
       @plan="planRoute"
       @reset="resetRoute"
+      @compare-astar="sendPointsToAStar"
     />
 
-    <!-- 实时 Zoom 状态显示 DOM 节点 -->
-    <div id="zoomIndicator" class="zoom-badge">
-      <span class="zoom-label">Zoom Level</span>
-      <span class="zoom-num">{{ zoomValue }}</span>
+    <!-- 左下角统一缩放状态条 -->
+    <div class="routing-bottom-left">
+      <ZoomBadge :value="zoomValue" />
     </div>
 
-    <!-- 路网加载/异常反馈条 -->
-    <div v-if="networksLoading || rangeLoading || rangeError" class="road-status-toast" :class="{ 'is-error': !!rangeError }">
-      <span v-if="!rangeError" class="status-spinner"></span>
-      <span>{{ rangeError || (networksLoading ? '正在获取路网配置...' : '正在加载路网图层...') }}</span>
+    <!-- 路网加载 / 截断提醒 / 异常反馈条 -->
+    <div
+      v-if="networksLoading || rangeLoading || rangeError || truncationWarning || coverageNotice"
+      class="road-status-toast"
+      :class="{
+        'is-error': !!rangeError,
+        'is-warning': !rangeError && !networksLoading && !rangeLoading && (!!truncationWarning || !!coverageNotice)
+      }"
+      role="status"
+    >
+      <span v-if="!rangeError && (networksLoading || rangeLoading)" class="status-spinner"></span>
+      <span>{{ statusToastText }}</span>
       <button
         v-if="rangeError"
         type="button"
@@ -50,54 +59,76 @@
       >
         重试
       </button>
+      <button
+        v-else-if="!networksLoading && !rangeLoading && (truncationWarning || coverageNotice)"
+        type="button"
+        class="status-dismiss-btn"
+        aria-label="关闭提示"
+        @click="dismissRoadNotice"
+      >
+        知道了
+      </button>
     </div>
 
     <!-- 路网管理弹窗 -->
     <NetworkManageModal
       v-model:open="showManageModal"
       v-model:networks="editableNetworks"
+      :pending-delete-id="pendingDeleteNetworkId"
+      :notice="manageNotice"
       @upload="openUploadFromManage"
       @save="saveNetworkName"
-      @delete="deleteNetwork"
+      @request-delete="requestDeleteNetwork"
+      @confirm-delete="confirmDeleteNetwork"
+      @cancel-delete="cancelDeleteNetwork"
+      @dismiss-notice="clearManageNotice"
     />
 
     <!-- 上传 SHP 文件夹构建路网弹窗 -->
     <ShpUploadModal
       v-model:open="showUploadModal"
       :is-uploading="isUploading"
+      :pending-prj-confirm="pendingPrjConfirm"
       :upload-msg="uploadMsg"
       @submit="submitUpload"
+      @confirm-prj="confirmPrjUpload"
+      @cancel-prj="cancelPrjUpload"
     />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
+import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
+import { useRouter } from 'vue-router'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 import { useRoadNetwork } from '@/composables/roadRoute/useRoadNetwork.js'
 import { useRoutePlan } from '@/composables/roadRoute/useRoutePlan.js'
 import { getTiandituToken } from '@/utils/tiandituToken.js'
+import ZoomBadge from '@/components/routing/ZoomBadge.vue'
 import RoadRouteControlPanel from '@/components/road-route/RoadRouteControlPanel.vue'
 import NetworkManageModal from '@/components/road-route/NetworkManageModal.vue'
 import ShpUploadModal from '@/components/road-route/ShpUploadModal.vue'
+import {
+  consumeRoutePointsForEngine,
+  publishRoutePointsForEngine
+} from '@/composables/routing/useSharedRoutePoints.js'
+
+const router = useRouter()
 
 /**
- * pgRouting 路网算路页。
+ * pgRouting 路网算路页（WMTS 切片 + PGRB 边界光效版）。
  *
- * UI 已拆到 components/road-route/（三个子组件），脚本按域拆到 composables/roadRoute/：
- * - useRoadNetwork：路网列表、背景图层显隐、路网管理 CRUD、SHP 上传
+ * UI 拆至 components/road-route/，业务逻辑拆至 composables/roadRoute/：
+ * - useRoadNetwork：全部路网列表与元数据补齐、WMTS 切片与边界光效、内联管理 CRUD 与 SHP 上传
  * - useRoutePlan：起终点与地图选点、pin、路径图层、plan 请求与结果卡
- * 本页只保留「地图装配 + 生命周期」这段必须与 useMapAdapter 同时序的代码。
  */
 const mapContainer = ref(null)
 const zoomValue = ref('--')
 const chkShowBaseMap = ref(true)
 
 let map = null
-// 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
-// persist：与 A* 页同口径，租约归零不销毁，跨路由往返复用同一份实例
 const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L }, persist: true })
 const mapScope = mapAdapter.createScope()
 let vecLayer = null
@@ -110,26 +141,40 @@ const getMap = () => map
 const {
   networksList,
   editableNetworks,
+  selectedNetwork,
   networksLoading,
   rangeLoading,
   rangeError,
+  truncationWarning,
+  coverageNotice,
   selectedNetworkId,
   chkShowRoads,
   showManageModal,
   showUploadModal,
   isUploading,
+  pendingDeleteNetworkId,
+  pendingPrjConfirm,
   uploadMsg,
+  manageNotice,
+  initRoadTileLayer,
   fetchRoadNetworks,
   onNetworkChange,
   loadRoadNetworkRange,
   toggleRoadNetworkVisibility,
   redrawRoadLayer,
   abortPendingRange,
+  dismissRoadNotice,
   openManageModal,
   openUploadFromManage,
+  clearManageNotice,
   saveNetworkName,
-  deleteNetwork,
-  submitUpload
+  requestDeleteNetwork,
+  cancelDeleteNetwork,
+  confirmDeleteNetwork,
+  submitUpload,
+  confirmPrjUpload,
+  cancelPrjUpload,
+  disposeRoadLayers
 } = useRoadNetwork({ getMap, onNetworkSwitch: () => resetRoute() })
 
 const getNetworkId = () => selectedNetworkId.value
@@ -154,6 +199,15 @@ const {
   resetRoute,
   planRoute
 } = useRoutePlan({ getMap, getNetworkId })
+
+const statusToastText = computed(() => {
+  if (rangeError.value) return rangeError.value
+  if (networksLoading.value) return '正在获取路网配置...'
+  if (rangeLoading.value) return '正在加载路网元数据与边界...'
+  if (truncationWarning.value) return truncationWarning.value
+  if (coverageNotice.value) return coverageNotice.value
+  return ''
+})
 
 function updateZoomDisplay() {
   if (!map) return
@@ -196,7 +250,6 @@ function toggleBaseMap() {
 }
 
 onMounted(() => {
-  // 修正 Leaflet 默认 icon 路径问题
   if (L.Icon?.Default?.prototype && '_getIconUrl' in L.Icon.Default.prototype) {
     try {
       delete L.Icon.Default.prototype._getIconUrl
@@ -210,7 +263,6 @@ onMounted(() => {
     shadowUrl: '/Public/lib/leaflet/images/marker-shadow.png'
   })
 
-  // 目标四川区域地图范围 [106.66214, 31.77465, 106.87585, 31.96320]
   const targetBounds = L.latLngBounds(
     [26.04, 97.34],
     [34.16, 108.55]
@@ -226,16 +278,13 @@ onMounted(() => {
       maxBoundsViscosity: 1.0,
       zoomControl: true,
       attributionControl: false,
-      // 与 A* 页对齐：共享实例的渲染器口径由首建方决定，索性两页统一用 SVG
       preferCanvas: false
     }
   }).map)
-  // 首次挂载即把本页图层组挂入共享地图实例，避免依赖 onActivated 时序
   mapScope.show()
 
-  const initialTk = window.TMAP_AUTHKEY || '439681263a168a3cb87a19c93b209ecb'
+  const initialTk = window.TMAP_AUTHKEY || ''
 
-  // 1. 天地图矢量底图 (vec_w) 及注记 (cva_w)
   vecLayer = L.tileLayer(buildTiandituUrl('vec', initialTk), {
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
     minZoom: 1,
@@ -250,28 +299,66 @@ onMounted(() => {
   })
 
   baseMapGroup = L.layerGroup([vecLayer, cvaLayer])
-  if (chkShowBaseMap.value) {
+  if (chkShowBaseMap.value && initialTk) {
     baseMapGroup.addTo(map)
   }
 
   getTiandituToken().then((freshTk) => {
-    if (!freshTk || freshTk === initialTk || !vecLayer || !cvaLayer) return
-    vecLayer.setUrl(buildTiandituUrl('vec', freshTk))
-    cvaLayer.setUrl(buildTiandituUrl('cva', freshTk))
+    if (!freshTk || !vecLayer || !cvaLayer || !map) return
+    if (freshTk !== initialTk) {
+      vecLayer.setUrl(buildTiandituUrl('vec', freshTk))
+      cvaLayer.setUrl(buildTiandituUrl('cva', freshTk))
+    }
+    if (chkShowBaseMap.value && !map.hasLayer(baseMapGroup)) {
+      baseMapGroup.addTo(map)
+    }
   }).catch(() => {})
+
+  initRoadTileLayer()
 
   updateZoomDisplay()
   map.on('zoom zoomend move', updateZoomDisplay)
   map.on('zoomend', refreshArrows)
   map.on('click', handleMapClick)
 
+  applySharedPoints()
   scheduleMapResize()
   fetchRoadNetworks()
 })
 
+function sendPointsToAStar() {
+  publishRoutePointsForEngine('astar', {
+    startLng: startLng.value,
+    startLat: startLat.value,
+    endLng: endLng.value,
+    endLat: endLat.value
+  })
+  router.replace({ path: '/algo/routing', query: { tab: 'astar' } })
+}
+
+function applySharedPoints() {
+  const incoming = consumeRoutePointsForEngine('pgrouting')
+  if (!incoming) return
+  if (incoming.startLng !== '') startLng.value = incoming.startLng
+  if (incoming.startLat !== '') startLat.value = incoming.startLat
+  if (incoming.endLng !== '') endLng.value = incoming.endLng
+  if (incoming.endLat !== '') endLat.value = incoming.endLat
+  updateMarkers()
+}
+
 onActivated(() => {
   mapAdapter.attach(mapContainer.value)
   mapScope.show()
+  if (map && baseMapGroup) {
+    if (chkShowBaseMap.value && !map.hasLayer(baseMapGroup)) {
+      baseMapGroup.addTo(map)
+    } else if (!chkShowBaseMap.value && map.hasLayer(baseMapGroup)) {
+      map.removeLayer(baseMapGroup)
+    }
+  }
+  toggleRoadNetworkVisibility()
+  updateZoomDisplay()
+  applySharedPoints()
   scheduleMapResize()
 })
 
@@ -286,6 +373,7 @@ onUnmounted(() => {
     resizeRafId = null
   }
   abortPendingRange()
+  disposeRoadLayers()
   mapAdapter.release()
   map = null
 })
@@ -301,7 +389,7 @@ onUnmounted(() => {
   font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-#map {
+.route-map-canvas {
   position: relative;
   width: 100%;
   height: 100%;
@@ -309,7 +397,7 @@ onUnmounted(() => {
   background-color: #041311;
 }
 
-.picking-cursor #map {
+.picking-cursor .route-map-canvas {
   cursor: crosshair !important;
 }
 
@@ -319,6 +407,7 @@ onUnmounted(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 1000;
+  max-width: min(680px, calc(100% - 40px));
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -328,9 +417,15 @@ onUnmounted(() => {
   border: 1px solid rgba(94, 206, 144, 0.28);
   color: #edf7f3;
   font-size: 12.5px;
+  line-height: 1.4;
   box-shadow: 0 8px 24px rgba(0, 10, 9, 0.52);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+.road-status-toast.is-warning {
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fde68a;
 }
 
 .road-status-toast.is-error {
@@ -341,14 +436,17 @@ onUnmounted(() => {
 .status-spinner {
   width: 13px;
   height: 13px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 2px solid rgba(94, 206, 144, 0.25);
   border-top-color: #5ece90;
   animation: road-spin 0.8s linear infinite;
 }
 
-.status-retry-btn {
+.status-retry-btn,
+.status-dismiss-btn {
   margin-left: 4px;
+  flex-shrink: 0;
   padding: 2px 9px;
   border-radius: 6px;
   border: 1px solid rgba(94, 206, 144, 0.45);
@@ -356,10 +454,21 @@ onUnmounted(() => {
   color: #edf7f3;
   font-size: 12px;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.road-status-toast.is-warning .status-dismiss-btn {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef3c7;
 }
 
 .status-retry-btn:hover {
   background: rgba(94, 206, 144, 0.28);
+}
+
+.status-dismiss-btn:hover {
+  background: rgba(245, 158, 11, 0.28);
 }
 
 @keyframes road-spin {
@@ -368,45 +477,24 @@ onUnmounted(() => {
   }
 }
 
-/* 实时 Zoom 悬浮显示 DOM 控件 */
-.zoom-badge {
+.routing-bottom-left {
   position: absolute;
   bottom: 20px;
   left: 20px;
   z-index: 1000;
-  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(94, 206, 144, 0.2);
-  border-radius: 10px;
-  padding: 6px 14px;
-  color: #edf7f3;
-  font-size: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.48), inset 0 1px 0 rgba(94, 206, 144, 0.08);
-  pointer-events: none;
-  user-select: none;
 }
 
-.zoom-label {
-  font-size: 11px;
-  color: #90afa5;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 600;
+@media (max-width: 768px) {
+  .routing-bottom-left {
+    left: 12px;
+    top: 62px;
+    bottom: auto;
+  }
 }
 
-.zoom-num {
-  font-weight: 700;
-  color: #5ece90;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 14.5px;
-}
-
-/* 标注 Pin 样式 */
 :deep(.pin-start) {
   width: 20px;
   height: 20px;
@@ -424,6 +512,4 @@ onUnmounted(() => {
   border-radius: 50%;
   box-shadow: 0 0 14px rgba(239, 68, 68, 0.9);
 }
-
-/* 弹窗与面板类样式已随组件迁到 components/road-route/（scoped 不穿透，各自带副本） */
 </style>

@@ -59,15 +59,21 @@
 
           <button
             type="button"
-            class="popover-close-btn"
+            class="popover-pin-btn"
+            :class="{ 'is-pinned': isPinned }"
             @pointerdown.stop
-            @click.stop="closePreview"
-            title="关闭预览"
-            aria-label="关闭预览"
+            @click.stop="togglePin"
+            :title="isPinned ? '取消固定（点击地图关闭）' : '固定显示（点击地图不关闭）'"
+            :aria-label="isPinned ? '取消固定显示' : '固定显示'"
+            :aria-pressed="isPinned"
           >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pin-icon">
+              <path d="M12 17v5" />
+              <path
+                d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+                :fill="isPinned ? 'currentColor' : 'none'"
+                :fill-opacity="isPinned ? 0.25 : 0"
+              />
             </svg>
           </button>
         </div>
@@ -239,6 +245,7 @@ const naturalAspect = ref(null)
 const isResizing = ref(false)
 const isDragging = ref(false)
 const isDetached = ref(false)
+const isPinned = ref(false)
 const detachedPos = reactive({ x: 0, y: 0 })
 
 let photosData = {}
@@ -252,6 +259,7 @@ let activeResizeSession = null
 let activeDragSession = null
 
 let scratchWinPos = null
+let lastMarkerClickAt = 0
 
 const buttonStyle = computed(() => {
   const b = typeof props.bottom === 'number' ? `${props.bottom}px` : props.bottom
@@ -541,23 +549,36 @@ const startAnchorTracking = (m, mapType, photo, fallbackClientPos = null) => {
       if (!previewActive.value || !activePhoto.value) return
       updateAnchorScreenPosition(m, 'leaflet', activePhoto.value)
     }
+    const onMapClick = () => {
+      if (Date.now() - lastMarkerClickAt < 120) return
+      if (previewActive.value && !isPinned.value) closePreview()
+    }
     m.on('move zoom viewreset resize', onMapMove)
+    m.on('click', onMapClick)
     trackingCleanup = () => {
       m.off('move zoom viewreset resize', onMapMove)
+      m.off('click', onMapClick)
     }
   } else if ((mapType === 'baidu' || mapType === 'tianditu') && typeof m.addEventListener === 'function') {
     const onMapMove = () => {
       if (!previewActive.value || !activePhoto.value) return
       updateAnchorScreenPosition(m, mapType, activePhoto.value)
     }
+    const onMapClick = (e) => {
+      if (Date.now() - lastMarkerClickAt < 120) return
+      if (e?.overlay) return
+      if (previewActive.value && !isPinned.value) closePreview()
+    }
     m.addEventListener('moving', onMapMove)
     m.addEventListener('moveend', onMapMove)
     m.addEventListener('zoomend', onMapMove)
+    m.addEventListener('click', onMapClick)
     trackingCleanup = () => {
       if (typeof m.removeEventListener === 'function') {
         m.removeEventListener('moving', onMapMove)
         m.removeEventListener('moveend', onMapMove)
         m.removeEventListener('zoomend', onMapMove)
+        m.removeEventListener('click', onMapClick)
       }
     }
   }
@@ -598,7 +619,7 @@ const stopActiveDrag = () => {
 const startDrag = (event) => {
   if (event.button !== 0) return
   const target = event.target
-  if (target?.closest?.('.popover-close-btn, .resize-edge, .resize-corner')) return
+  if (target?.closest?.('.popover-pin-btn, .resize-edge, .resize-corner')) return
 
   event.preventDefault()
   event.stopPropagation()
@@ -743,6 +764,10 @@ const triggerFileInput = () => {
   }
 }
 
+const togglePin = () => {
+  isPinned.value = !isPinned.value
+}
+
 const closePreview = () => {
   stopActiveDrag()
   stopActiveResize()
@@ -751,6 +776,7 @@ const closePreview = () => {
   activePhoto.value = null
   currentPhotoId.value = null
   isDetached.value = false
+  isPinned.value = false
   emit('preview-change', { active: false, photo: null })
 }
 
@@ -773,6 +799,7 @@ const showPreview = (photo, bdLng = null, bdLat = null, fallbackClientPos = null
   hasManualResize.value = false
   naturalAspect.value = null
   isDetached.value = false
+  isPinned.value = false
   previewActive.value = true
 
   const m = resolveMap()
@@ -827,12 +854,9 @@ const initCesiumClickHandler = (viewer) => {
   cesiumHandler = new Cesium.ScreenSpaceEventHandler(viewer.canvas)
   cesiumHandler.setInputAction((click) => {
     const pickedObject = viewer.scene.pick(click.position)
-    if (!Cesium.defined(pickedObject) || !pickedObject.id) {
-      return
-    }
+    const entity = Cesium.defined(pickedObject) ? pickedObject.id : null
+    const photoId = entity && (entity.id || entity._id)
 
-    const entity = pickedObject.id
-    const photoId = entity.id || entity._id
     if (photoId && photosData[photoId]) {
       const photo = photosData[photoId]
       const rect = viewer.canvas.getBoundingClientRect()
@@ -842,6 +866,12 @@ const initCesiumClickHandler = (viewer) => {
       }
       showPreview(photo, null, null, clickClientPos)
       emit('photo-click', photo)
+      return
+    }
+
+    // 点击地面或其它非照片实体时，若未处于固定状态则直接关闭预览框
+    if (previewActive.value && !isPinned.value) {
+      closePreview()
     }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 }
@@ -970,7 +1000,9 @@ const handleFileChange = async (event) => {
               fillOpacity: 0.95
             })
             marker.bindTooltip(file.name, { direction: 'top', offset: [0, -8] })
-            marker.on('click', () => {
+            marker.on('click', (e) => {
+              lastMarkerClickAt = Date.now()
+              if (e && L?.DomEvent?.stopPropagation) L.DomEvent.stopPropagation(e)
               showPreview(photo)
               emit('photo-click', photo)
             })
@@ -993,6 +1025,7 @@ const handleFileChange = async (event) => {
             }
             marker.setTitle(file.name)
             marker.addEventListener('click', () => {
+              lastMarkerClickAt = Date.now()
               showPreview(photo, bdLng, bdLat)
               emit('photo-click', photo)
             })
@@ -1002,6 +1035,7 @@ const handleFileChange = async (event) => {
             const pt = new window.T.LngLat(jd, wd)
             const marker = new window.T.Marker(pt)
             marker.addEventListener('click', () => {
+              lastMarkerClickAt = Date.now()
               showPreview(photo)
               emit('photo-click', photo)
             })
@@ -1275,7 +1309,7 @@ onUnmounted(() => {
   color: #90afa5;
 }
 
-.popover-close-btn {
+.popover-pin-btn {
   position: relative;
   z-index: 5;
   display: inline-flex;
@@ -1284,21 +1318,36 @@ onUnmounted(() => {
   width: 26px;
   height: 26px;
   margin-top: -1px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: #90afa5;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
-.popover-close-btn:hover {
+.popover-pin-btn .pin-icon {
+  transform: rotate(45deg);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.popover-pin-btn:hover {
   color: #edf7f3;
   background: rgba(94, 206, 144, 0.14);
 }
 
-.popover-close-btn:focus-visible {
+.popover-pin-btn.is-pinned {
+  color: #5ece90;
+  background: rgba(94, 206, 144, 0.16);
+  border-color: rgba(94, 206, 144, 0.38);
+}
+
+.popover-pin-btn.is-pinned .pin-icon {
+  transform: rotate(0deg);
+}
+
+.popover-pin-btn:focus-visible {
   outline: 2px solid #5ece90;
   outline-offset: 1px;
 }

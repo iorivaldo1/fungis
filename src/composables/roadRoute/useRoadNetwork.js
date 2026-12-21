@@ -1,14 +1,69 @@
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed } from 'vue'
 import L from 'leaflet'
-import { routeApiBase } from './api.js'
+import { routeApiBase, pgrbApiBase, xzqApiBase, wmtsRoadTileUrl } from './api.js'
 import { safeParseJson } from '@/utils/request.js'
+import { BoundaryRouteDecode } from '@/utils/boundary_route_decode.js'
+import { createLeafletBoundaryShaderLayer } from '@/utils/leafletBoundaryShaderLayer.js'
+
+const LEGACY_RANGE_LIMIT = 3000
+
+const LEVEL_LABELS = {
+  province: '省级',
+  city: '市级',
+  county: '区县',
+  town: '乡镇',
+  village: '村社/街道',
+  shp: '自定义SHP',
+  custom: '自定义',
+  legacy: '基础路网'
+}
+
+function inferNetworkLevel(net, pgrbInfo) {
+  const id = String(net?.id || '')
+  if (id.startsWith('xzq_province_')) return 'province'
+  if (id.startsWith('xzq_city_')) return 'city'
+  if (id.startsWith('xzq_county_')) return 'county'
+  if (id.startsWith('xzq_town_')) return 'town'
+  if (id.startsWith('xzq_village_') || id.startsWith('xzq_street_')) return 'village'
+  if (id.startsWith('shp_') || pgrbInfo?.level === 'shp' || net?.level === 'shp') return 'shp'
+  if (pgrbInfo?.level && LEVEL_LABELS[pgrbInfo.level]) return pgrbInfo.level
+  if (net?.level && LEVEL_LABELS[net.level]) return net.level
+  if (pgrbInfo) return 'custom'
+  return 'legacy'
+}
+
+function toFiniteCount(val) {
+  if (val === null || val === undefined || val === '') return null
+  const num = Number(val)
+  return Number.isFinite(num) && num >= 0 ? Math.round(num) : null
+}
+
+function enrichNetworkRecord(net, pgrbMap) {
+  const id = String(net?.id || '')
+  const pgrbInfo = pgrbMap.get(id) || null
+  const level = inferNetworkLevel(net, pgrbInfo)
+  const edgeCount = toFiniteCount(pgrbInfo?.edgeCount ?? net?.edgeCount)
+  const nodeCount = toFiniteCount(pgrbInfo?.nodeCount ?? net?.nodeCount)
+  return {
+    ...net,
+    id,
+    level,
+    levelLabel: LEVEL_LABELS[level] || '基础路网',
+    edgeCount,
+    nodeCount,
+    hasPgrbMeta: Boolean(pgrbInfo),
+    isLegacyTruncatedRisk: edgeCount !== null && edgeCount > LEGACY_RANGE_LIMIT
+  }
+}
 
 /**
- * 路网数据集域（第三阶段拆分：RoadRouteCalc 第二刀）。
+ * 路网数据集域（WMTS 切片 + PGRB 边界光效版）。
  *
- * 负责：路网列表/管理弹窗/上传弹窗、背景路网图层的加载与显隐。
- * 地图实例通过 getMap() 访问器注入（项目既定 getMap 模式），
- * 内部不持有 map，避免与页面装配时序耦合。
+ * 彻底替换被后端硬截断在 3,000 条的 /data-manage/range 矢量底图：
+ * - 使用 GeoServer WMTS `basemap:sc_road` 提供完整、流畅的道路底图切片；
+ * - 使用 `/pgrb/meta` + `/pgrb/boundary-binary`（兜底 `/xzq/boundary`）渲染区域边界流光轮廓；
+ * - 保留全部路网（2D/3D/自定义 SHP）并一次性并发合并 `/pgrb/list` 补齐级别与边数；
+ * - 移除全部原生 alert()/confirm() 阻塞弹窗，改为内联提示与行内二次确认。
  */
 export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   const networksList = ref([])
@@ -16,28 +71,62 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   const networksLoading = ref(true)
   const rangeLoading = ref(false)
   const rangeError = ref('')
+  const truncationWarning = ref('')
+  const coverageNotice = ref('')
   const selectedNetworkId = ref('')
   const chkShowRoads = ref(true)
 
   const showManageModal = ref(false)
   const showUploadModal = ref(false)
   const isUploading = ref(false)
+  const pendingDeleteNetworkId = ref(null)
+  const pendingPrjConfirm = ref(false)
   const uploadMsg = reactive({
     show: false,
     text: '',
     color: ''
   })
+  const manageNotice = reactive({
+    show: false,
+    type: 'info', // 'info' | 'success' | 'warning' | 'error'
+    text: ''
+  })
 
-  let roadNetworkLayer = null
-  let roadCanvasRenderer = null
+  let wmtsRoadLayer = null
+  let boundaryHighlightLayer = null
   let rangeLoadSeq = 0
   let rangeAbortController = null
+  let pendingUploadFormData = null
+  let manageNoticeTimer = null
 
-  function getRoadCanvasRenderer() {
-    if (!roadCanvasRenderer) {
-      roadCanvasRenderer = L.canvas({ padding: 0.5 })
+  const selectedNetwork = computed(() => {
+    if (!selectedNetworkId.value) return null
+    return networksList.value.find(n => n.id === selectedNetworkId.value) || null
+  })
+
+  function setManageNotice(type, text, autoClearMs = 0) {
+    if (manageNoticeTimer) {
+      clearTimeout(manageNoticeTimer)
+      manageNoticeTimer = null
     }
-    return roadCanvasRenderer
+    manageNotice.show = true
+    manageNotice.type = type
+    manageNotice.text = text
+    if (autoClearMs > 0) {
+      manageNoticeTimer = setTimeout(() => {
+        manageNotice.show = false
+        manageNoticeTimer = null
+      }, autoClearMs)
+    }
+  }
+
+  function clearManageNotice() {
+    if (manageNoticeTimer) {
+      clearTimeout(manageNoticeTimer)
+      manageNoticeTimer = null
+    }
+    manageNotice.show = false
+    manageNotice.text = ''
   }
 
   function abortPendingRange() {
@@ -47,9 +136,40 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     }
   }
 
+  function initRoadTileLayer() {
+    const map = getMap?.()
+    if (!map) return
+    if (!wmtsRoadLayer) {
+      wmtsRoadLayer = L.tileLayer(wmtsRoadTileUrl, {
+        minZoom: 1,
+        maxZoom: 18,
+        opacity: 0.85,
+        zIndex: 300
+      })
+    }
+    if (chkShowRoads.value && !map.hasLayer(wmtsRoadLayer)) {
+      wmtsRoadLayer.addTo(map)
+    }
+  }
+
+  function clearBoundaryLayer(targetMap) {
+    const map = targetMap || getMap?.()
+    if (boundaryHighlightLayer && map) {
+      try {
+        map.removeLayer(boundaryHighlightLayer)
+      } catch {
+        // 忽略已卸载图层
+      }
+    }
+    boundaryHighlightLayer = null
+  }
+
   function redrawRoadLayer() {
-    if (roadCanvasRenderer && roadCanvasRenderer._map && typeof roadCanvasRenderer.redraw === 'function') {
-      roadCanvasRenderer.redraw()
+    if (wmtsRoadLayer && typeof wmtsRoadLayer.redraw === 'function') {
+      wmtsRoadLayer.redraw()
+    }
+    if (boundaryHighlightLayer && typeof boundaryHighlightLayer._onResize === 'function') {
+      boundaryHighlightLayer._onResize()
     }
   }
 
@@ -65,15 +185,53 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
 
   function toggleRoadNetworkVisibility() {
     const map = getMap?.()
-    if (!roadNetworkLayer || !map) return
+    if (!map) return
+    if (!wmtsRoadLayer) {
+      initRoadTileLayer()
+    }
     if (chkShowRoads.value) {
-      if (!map.hasLayer(roadNetworkLayer)) {
-        map.addLayer(roadNetworkLayer)
-        redrawRoadLayer()
+      if (wmtsRoadLayer && !map.hasLayer(wmtsRoadLayer)) {
+        map.addLayer(wmtsRoadLayer)
+      }
+      if (boundaryHighlightLayer && !map.hasLayer(boundaryHighlightLayer)) {
+        boundaryHighlightLayer.addTo(map)
       }
     } else {
-      if (map.hasLayer(roadNetworkLayer)) {
-        map.removeLayer(roadNetworkLayer)
+      if (wmtsRoadLayer && map.hasLayer(wmtsRoadLayer)) {
+        map.removeLayer(wmtsRoadLayer)
+      }
+      if (boundaryHighlightLayer && map.hasLayer(boundaryHighlightLayer)) {
+        map.removeLayer(boundaryHighlightLayer)
+      }
+    }
+  }
+
+  function syncEditableNetworks() {
+    editableNetworks.value = networksList.value.map(net => ({
+      ...net,
+      editingName: net.name || net.id
+    }))
+  }
+
+  function updateNetworkStats(networkId, stats = {}) {
+    const idx = networksList.value.findIndex(n => n.id === networkId)
+    if (idx === -1) return
+    const current = networksList.value[idx]
+    const edgeCount = toFiniteCount(stats.edgeCount ?? current.edgeCount)
+    const nodeCount = toFiniteCount(stats.nodeCount ?? current.nodeCount)
+    const updated = {
+      ...current,
+      edgeCount,
+      nodeCount,
+      hasPgrbMeta: stats.hasPgrbMeta ?? current.hasPgrbMeta,
+      isLegacyTruncatedRisk: edgeCount !== null && edgeCount > LEGACY_RANGE_LIMIT
+    }
+    networksList.value[idx] = updated
+    const editIdx = editableNetworks.value.findIndex(n => n.id === networkId)
+    if (editIdx !== -1) {
+      editableNetworks.value[editIdx] = {
+        ...updated,
+        editingName: editableNetworks.value[editIdx].editingName
       }
     }
   }
@@ -82,17 +240,31 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     networksLoading.value = true
     rangeError.value = ''
     try {
-      const response = await fetch(`${routeApiBase}/networks`)
-      const res = await safeParseJson(response)
-      if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
-        networksList.value = res.data
-        editableNetworks.value = res.data.map(net => ({
-          ...net,
-          editingName: net.name || net.id
-        }))
-        if (!selectedNetworkId.value || !res.data.some(n => n.id === selectedNetworkId.value)) {
-          selectedNetworkId.value = res.data[0].id
+      const [networksResult, pgrbResult] = await Promise.allSettled([
+        fetch(`${routeApiBase}/networks`).then(safeParseJson),
+        fetch(`${pgrbApiBase}/list?level=all`).then(safeParseJson)
+      ])
+
+      if (networksResult.status !== 'fulfilled') {
+        throw networksResult.reason || new Error('网络异常')
+      }
+
+      const res = networksResult.value
+      const pgrbMap = new Map()
+      if (pgrbResult.status === 'fulfilled' && pgrbResult.value?.code === 200 && Array.isArray(pgrbResult.value.data)) {
+        for (const item of pgrbResult.value.data) {
+          const pid = String(item?.networkId || item?.id || '')
+          if (pid) pgrbMap.set(pid, item)
         }
+      }
+
+      if (res.code === 200 && Array.isArray(res.data) && res.data.length > 0) {
+        networksList.value = res.data.map(net => enrichNetworkRecord(net, pgrbMap))
+        syncEditableNetworks()
+        if (!selectedNetworkId.value || !networksList.value.some(n => n.id === selectedNetworkId.value)) {
+          selectedNetworkId.value = networksList.value[0].id
+        }
+        initRoadTileLayer()
         focusNetworkCenter(selectedNetworkId.value)
         loadRoadNetworkRange(selectedNetworkId.value)
       } else {
@@ -105,21 +277,31 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
       networksList.value = []
       editableNetworks.value = []
       rangeError.value = `路网配置加载失败: ${err.message || '网络异常'}`
-      const map = getMap?.()
-      if (roadNetworkLayer && map) {
-        map.removeLayer(roadNetworkLayer)
-        roadNetworkLayer = null
-      }
+      clearBoundaryLayer()
     } finally {
       networksLoading.value = false
     }
   }
 
   function onNetworkChange() {
-    // 切路网时清掉上一批起终点与路径（由页面注入，composable 不反向依赖 useRoutePlan）
     onNetworkSwitch?.()
     focusNetworkCenter(selectedNetworkId.value)
     loadRoadNetworkRange(selectedNetworkId.value)
+  }
+
+  async function fetchXzqBoundaryFallback(networkId, signal) {
+    try {
+      const resp = await fetch(`${xzqApiBase}/boundary?networkId=${encodeURIComponent(networkId)}`, { signal })
+      if (!resp.ok) return null
+      const json = await safeParseJson(resp)
+      if (json.code === 200 && json.data && json.data.geojson) {
+        const raw = json.data.geojson
+        return typeof raw === 'string' ? JSON.parse(raw) : raw
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err
+    }
+    return null
   }
 
   async function loadRoadNetworkRange(networkId) {
@@ -129,47 +311,130 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     rangeAbortController = controller
     rangeLoading.value = true
     rangeError.value = ''
+    truncationWarning.value = ''
+    coverageNotice.value = ''
 
     const map = getMap?.()
-    if (roadNetworkLayer && map) {
-      map.removeLayer(roadNetworkLayer)
-      roadNetworkLayer = null
+    clearBoundaryLayer(map)
+    initRoadTileLayer()
+
+    if (!networkId) {
+      rangeLoading.value = false
+      return
     }
-    const url = `${routeApiBase}/range` + (networkId ? `?networkId=${encodeURIComponent(networkId)}` : '')
+
+    const activeNet = networksList.value.find(n => n.id === networkId) || null
+    let meta = null
+    let boundaryGeo = null
+    let metaFailed = false
+
     try {
-      const response = await fetch(url, { signal: controller.signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const res = await safeParseJson(response)
+      const metaUrl = `${pgrbApiBase}/meta?networkId=${encodeURIComponent(networkId)}`
+      const boundaryUrl = `${pgrbApiBase}/boundary-binary?networkId=${encodeURIComponent(networkId)}`
+
+      const [metaResult, boundaryResult] = await Promise.allSettled([
+        fetch(metaUrl, { signal: controller.signal }),
+        fetch(boundaryUrl, { signal: controller.signal })
+      ])
+
+      if (loadSeq !== rangeLoadSeq) return
+
+      if (metaResult.status === 'fulfilled' && metaResult.value.ok) {
+        const metaJson = await safeParseJson(metaResult.value)
+        if (metaJson.code === 200 && metaJson.data) {
+          meta = metaJson.data
+          updateNetworkStats(networkId, {
+            edgeCount: meta.edgeCount,
+            nodeCount: meta.nodeCount,
+            hasPgrbMeta: true
+          })
+        } else {
+          metaFailed = true
+        }
+      } else {
+        if (metaResult.status === 'rejected' && metaResult.reason?.name === 'AbortError') return
+        metaFailed = true
+      }
+
+      if (boundaryResult.status === 'fulfilled' && boundaryResult.value.ok) {
+        const buf = await boundaryResult.value.arrayBuffer()
+        if (buf && buf.byteLength >= 8) {
+          try {
+            const decoded = BoundaryRouteDecode.decodeBoundary(buf)
+            boundaryGeo = decoded?.geojson || null
+          } catch (decodeErr) {
+            console.warn('[pgRouting] 边界二进制流解码异常，将尝试回退 GeoJSON 边界:', decodeErr)
+          }
+        }
+      } else if (boundaryResult.status === 'rejected' && boundaryResult.reason?.name === 'AbortError') {
+        return
+      }
+
+      if (!boundaryGeo && meta?.boundaryGeoJSON) {
+        boundaryGeo = meta.boundaryGeoJSON
+      }
+
+      if (!boundaryGeo) {
+        boundaryGeo = await fetchXzqBoundaryFallback(networkId, controller.signal)
+      }
+
       if (loadSeq !== rangeLoadSeq) return
       const activeMap = getMap?.()
-      if (res.code === 200 && res.data && activeMap) {
-        roadNetworkLayer = L.geoJSON(res.data, {
-          renderer: getRoadCanvasRenderer(),
-          style: {
-            color: '#5ece90',
-            weight: 1.8,
-            opacity: 0.78,
-            lineCap: 'round',
-            lineJoin: 'round'
+      if (!activeMap) return
+
+      // 优先使用服务端真实 bbox 定位视野；无 meta 时回退至列表中心点或边界包围盒
+      if (meta?.bbox &&
+        Number.isFinite(Number(meta.bbox.minLat)) &&
+        Number.isFinite(Number(meta.bbox.minLng)) &&
+        Number.isFinite(Number(meta.bbox.maxLat)) &&
+        Number.isFinite(Number(meta.bbox.maxLng))
+      ) {
+        const bounds = L.latLngBounds(
+          [Number(meta.bbox.minLat), Number(meta.bbox.minLng)],
+          [Number(meta.bbox.maxLat), Number(meta.bbox.maxLng)]
+        )
+        if (bounds.isValid()) {
+          activeMap.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: true, duration: 0.7 })
+        }
+      } else if (boundaryGeo) {
+        try {
+          const tempBounds = L.geoJSON(boundaryGeo).getBounds()
+          if (tempBounds && tempBounds.isValid()) {
+            activeMap.fitBounds(tempBounds, { padding: [48, 48], maxZoom: 15, animate: true, duration: 0.7 })
           }
+        } catch {
+          focusNetworkCenter(networkId)
+        }
+      } else {
+        focusNetworkCenter(networkId)
+      }
+
+      if (boundaryGeo) {
+        boundaryHighlightLayer = createLeafletBoundaryShaderLayer(boundaryGeo, {
+          haloColor: [0.02, 0.56, 0.44],
+          coreColor: [0.37, 0.85, 0.62],
+          lineWidth: 16.0,
+          speed: 58.0
         })
         if (chkShowRoads.value) {
-          roadNetworkLayer.addTo(activeMap)
+          boundaryHighlightLayer.addTo(activeMap)
         }
-        const bounds = roadNetworkLayer.getBounds()
-        if (bounds && bounds.isValid()) {
-          activeMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 15, animate: true, duration: 0.8 })
-        }
-        const featureCount = (res.data && res.data.features) ? res.data.features.length : 0
-        console.log(`[路网切换成功] 当前切换至路网 ID: ${networkId}, 查得渲染要素总数: ${featureCount} 条`)
-      } else if (res.code !== 200) {
-        rangeError.value = res.msg || '路网矢量数据加载失败'
+      }
+
+      const finalEdgeCount = toFiniteCount(meta?.edgeCount ?? activeNet?.edgeCount)
+      if (finalEdgeCount !== null && finalEdgeCount > LEGACY_RANGE_LIMIT) {
+        truncationWarning.value =
+          `该路网共 ${finalEdgeCount.toLocaleString()} 条边（旧版矢量接口会截断至前 ${LEGACY_RANGE_LIMIT.toLocaleString()} 条），已切换为完整 WMTS 切片与边界遮罩`
+      } else if (metaFailed) {
+        coverageNotice.value = boundaryGeo
+          ? '该路网暂无 PGRB 元数据，已使用 WMTS 切片与行政边界回退显示'
+          : '该路网暂无 PGRB 元数据与边界轮廓；若超出四川 WMTS 覆盖范围，请直接通过路径规划查看结果'
       }
     } catch (err) {
       if (err?.name === 'AbortError') return
       if (loadSeq !== rangeLoadSeq) return
-      rangeError.value = `路网图层加载失败: ${err.message || '网络异常'}`
-      console.error('加载路网背景 route_range 异常:', err)
+      rangeError.value = `路网边界加载失败: ${err.message || '网络异常'}`
+      console.error('加载 pgRouting 路网元数据与边界异常:', err)
     } finally {
       if (loadSeq === rangeLoadSeq) {
         rangeLoading.value = false
@@ -181,16 +446,18 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   }
 
   function openManageModal() {
-    editableNetworks.value = networksList.value.map(net => ({
-      ...net,
-      editingName: net.name || net.id
-    }))
+    syncEditableNetworks()
+    pendingDeleteNetworkId.value = null
+    clearManageNotice()
     showManageModal.value = true
   }
 
   function openUploadFromManage() {
     showManageModal.value = false
-    // 表单字段与文件选择器都已内聚到 ShpUploadModal，打开时由它自己重置
+    pendingDeleteNetworkId.value = null
+    clearManageNotice()
+    pendingPrjConfirm.value = false
+    pendingUploadFormData = null
     uploadMsg.show = false
     showUploadModal.value = true
   }
@@ -198,7 +465,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
   async function saveNetworkName(net) {
     const newName = net.editingName ? net.editingName.trim() : ''
     if (!newName) {
-      alert('路网名称不能为空！')
+      setManageNotice('warning', '路网名称不能为空')
       return
     }
 
@@ -207,32 +474,92 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
       const response = await fetch(url, { method: 'POST' })
       const res = await safeParseJson(response)
       if (res.code === 200) {
-        alert(`✅ ${res.msg || '名称更新成功！'}`)
+        setManageNotice('success', res.msg || `已更新「${net.id}」显示名称`, 3200)
         fetchRoadNetworks()
       } else {
-        alert(`❌ 更新失败: ${res.msg}`)
+        setManageNotice('error', `更新失败: ${res.msg || '服务端拒绝请求'}`)
       }
     } catch (err) {
-      alert(`❌ 请求异常: ${err.message}`)
+      setManageNotice('error', `请求异常: ${err.message || '网络异常'}`)
     }
   }
 
-  async function deleteNetwork(net) {
-    if (!confirm(`⚠️ 危险操作确认：\n确认要彻底删除路网【${net.name}】及其 PostgreSQL 数据库物理表 (${net.id}_base 和 ${net.id}_base_noded) 吗？\n此操作不可撤销！`)) {
-      return
-    }
+  function requestDeleteNetwork(net) {
+    if (!net?.id) return
+    pendingDeleteNetworkId.value = net.id
+    clearManageNotice()
+  }
 
+  function cancelDeleteNetwork() {
+    pendingDeleteNetworkId.value = null
+  }
+
+  async function confirmDeleteNetwork(net) {
+    if (!net?.id) return
+    pendingDeleteNetworkId.value = null
     try {
       const response = await fetch(`${routeApiBase}/delete?networkId=${encodeURIComponent(net.id)}`, { method: 'POST' })
       const res = await safeParseJson(response)
       if (res.code === 200) {
-        alert(`✅ ${res.msg || '删除成功！'}`)
+        setManageNotice('success', res.msg || `已删除路网「${net.name || net.id}」`, 3600)
         fetchRoadNetworks()
       } else {
-        alert(`❌ 删除失败: ${res.msg}`)
+        setManageNotice('error', `删除失败: ${res.msg || '服务端拒绝请求'}`)
       }
     } catch (err) {
-      alert(`❌ 请求异常: ${err.message}`)
+      setManageNotice('error', `请求异常: ${err.message || '网络异常'}`)
+    }
+  }
+
+  function showUploadError(text) {
+    uploadMsg.show = true
+    uploadMsg.color = '#f87171'
+    uploadMsg.text = text
+  }
+
+  async function executeUploadFormData(formData) {
+    pendingPrjConfirm.value = false
+    pendingUploadFormData = null
+
+    uploadMsg.show = true
+    uploadMsg.color = '#7dd3fc'
+    uploadMsg.text = '正在转换并构建拓扑路网（拆线、打断节点、构建拓扑），请稍候...'
+    isUploading.value = true
+
+    try {
+      const response = await fetch(`${routeApiBase}/upload-shp-folder`, {
+        method: 'POST',
+        body: formData
+      })
+      isUploading.value = false
+
+      if (response.status === 413) {
+        showUploadError('上传失败 (HTTP 413)：矢量文件夹体积超过服务器反向代理限制，请联系管理员调大 Nginx client_max_body_size 后重试。')
+        return
+      }
+
+      let res
+      try {
+        res = await response.json()
+      } catch {
+        showUploadError(`服务器响应异常 (HTTP ${response.status})：未返回有效的 JSON 数据，可能是网关超时或文件体积受限。`)
+        return
+      }
+
+      if (res.code === 200) {
+        uploadMsg.color = '#5ece90'
+        uploadMsg.text = res.data ? (res.data.msg || '路网构建成功') : (res.msg || '路网构建成功')
+        setTimeout(() => {
+          showUploadModal.value = false
+          fetchRoadNetworks()
+        }, 1200)
+      } else {
+        showUploadError(res.msg || '路网构建失败')
+      }
+    } catch (err) {
+      isUploading.value = false
+      showUploadError(`网络请求异常: ${err.message || '未知错误'}`)
+      console.error('Upload Error:', err)
     }
   }
 
@@ -242,16 +569,19 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     const netName = (payload.netName || '').trim()
     const encoding = payload.encoding || 'GBK'
 
+    pendingPrjConfirm.value = false
+    pendingUploadFormData = null
+
     if (!files || files.length === 0) {
-      alert('请先选择包含 .shp 文件的本地文件夹！')
+      showUploadError('请先选择包含 .shp 文件的本地文件夹')
       return
     }
     if (!netId) {
-      alert('请输入路网标识 Code（例: cd_road）！')
+      showUploadError('请输入路网标识 Code（例: cd_road）')
       return
     }
     if (!/^[a-zA-Z0-9_]+$/.test(netId)) {
-      alert('路网标识 Code 格式不合法，仅支持字母、数字和下划线！')
+      showUploadError('路网标识 Code 格式不合法，仅支持字母、数字和下划线')
       return
     }
 
@@ -273,99 +603,109 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     }
 
     if (!hasShp) {
-      alert('选择的文件夹中未找到核心 .shp 空间图形主文件，请选择包含 Shapefile 的文件夹！')
+      showUploadError('所选文件夹中未找到核心 .shp 空间图形主文件')
       return
     }
     if (!hasDbf) {
-      alert('选择的文件夹中缺少 .dbf 属性文件！Shapefile 图层必须包含配套的 .dbf 属性表。')
+      showUploadError('所选文件夹中缺少配套的 .dbf 属性文件')
       return
-    }
-
-    // 客户端前端预检 .prj 文件坐标系
-    if (prjFile) {
-      try {
-        const prjText = await prjFile.text()
-        if (prjText && (prjText.includes('PROJCS') || prjText.includes('Mercator') || prjText.includes('Gauss_Kruger') || prjText.includes('UTM'))) {
-          const confirmGo = confirm('⚠️ 投影预检提醒：\n检测到 .prj 文件定义为平面投影坐标系 (如高斯克吕格/墨卡托米制坐标)。\npgRouting 建图要求坐标系必须为 WGS84 经纬度 (EPSG:4326)，直接上传可能会导致服务端校验失败。\n是否仍要继续上传？')
-          if (!confirmGo) return
-        }
-      } catch (e) {
-        // 忽略读取异常，由服务端执行强校验
-      }
     }
 
     formData.append('networkId', netId)
     formData.append('networkName', netName || netId)
     formData.append('encoding', encoding)
 
-    uploadMsg.show = true
-    uploadMsg.color = '#38bdf8'
-    uploadMsg.text = '⏳ 正在转换并构建拓扑路网中（拆线、打断节点、构建拓扑），请稍候...'
-    isUploading.value = true
-
-    try {
-      const response = await fetch(`${routeApiBase}/upload-shp-folder`, {
-        method: 'POST',
-        body: formData
-      })
-      isUploading.value = false
-
-      if (response.status === 413) {
-        uploadMsg.color = '#ef4444'
-        uploadMsg.text = '❌ 上传失败 (HTTP 413 Content Too Large)：矢量文件夹体积超过服务器反向代理限制！\n【解决办法】：请在服务器 Nginx 配置文件 (/etc/nginx/nginx.conf) 的 http / server / location 块中设置:\n    client_max_body_size 500M;\n然后运行 sudo nginx -s reload 重新加载 Nginx 配置。'
-        return
-      }
-
-      let res
+    // 前端预检 .prj 投影定义：命中平面投影时使用内联确认条，不使用浏览器 confirm()
+    if (prjFile) {
       try {
-        res = await response.json()
-      } catch (e) {
-        uploadMsg.color = '#ef4444'
-        uploadMsg.text = `❌ 服务器响应异常 (HTTP ${response.status})：未能获取正确的 JSON 响应。\n可能是 Nginx / 网关代理拦截了请求 (如超时或文件体积受限)。`
-        return
+        const prjText = await prjFile.text()
+        if (prjText && (prjText.includes('PROJCS') || prjText.includes('Mercator') || prjText.includes('Gauss_Kruger') || prjText.includes('UTM'))) {
+          pendingUploadFormData = formData
+          pendingPrjConfirm.value = true
+          uploadMsg.show = true
+          uploadMsg.color = '#fbbf24'
+          uploadMsg.text = '检测到 .prj 文件为平面投影坐标系（高斯克吕格/墨卡托等）。pgRouting 建图要求 WGS84 经纬度 (EPSG:4326)，直接上传可能校验失败，是否仍继续上传？'
+          return
+        }
+      } catch {
+        // 忽略读取异常，交由服务端执行校验
       }
-
-      if (res.code === 200) {
-        uploadMsg.color = '#10b981'
-        uploadMsg.text = `✅ ${res.data ? res.data.msg : (res.msg || '路网构建成功！')}`
-        setTimeout(() => {
-          showUploadModal.value = false
-          fetchRoadNetworks()
-        }, 1500)
-      } else {
-        uploadMsg.color = '#ef4444'
-        uploadMsg.text = `${res.msg || '构建失败'}`
-      }
-    } catch (err) {
-      isUploading.value = false
-      uploadMsg.color = '#ef4444'
-      uploadMsg.text = `❌ 网络请求异常: ${err.message}`
-      console.error('Upload Error:', err)
     }
+
+    await executeUploadFormData(formData)
+  }
+
+  function confirmPrjUpload() {
+    if (!pendingUploadFormData) return
+    executeUploadFormData(pendingUploadFormData)
+  }
+
+  function cancelPrjUpload() {
+    pendingPrjConfirm.value = false
+    pendingUploadFormData = null
+    uploadMsg.show = false
+    uploadMsg.text = ''
+  }
+
+  function dismissRoadNotice() {
+    truncationWarning.value = ''
+    coverageNotice.value = ''
+  }
+
+  function disposeRoadLayers() {
+    abortPendingRange()
+    if (manageNoticeTimer) {
+      clearTimeout(manageNoticeTimer)
+      manageNoticeTimer = null
+    }
+    const map = getMap?.()
+    clearBoundaryLayer(map)
+    if (wmtsRoadLayer && map) {
+      try {
+        map.removeLayer(wmtsRoadLayer)
+      } catch {
+        // 忽略已卸载图层
+      }
+    }
+    wmtsRoadLayer = null
   }
 
   return {
     networksList,
     editableNetworks,
+    selectedNetwork,
     networksLoading,
     rangeLoading,
     rangeError,
+    truncationWarning,
+    coverageNotice,
     selectedNetworkId,
     chkShowRoads,
     showManageModal,
     showUploadModal,
     isUploading,
+    pendingDeleteNetworkId,
+    pendingPrjConfirm,
     uploadMsg,
+    manageNotice,
+    initRoadTileLayer,
     fetchRoadNetworks,
     onNetworkChange,
     loadRoadNetworkRange,
     toggleRoadNetworkVisibility,
     redrawRoadLayer,
     abortPendingRange,
+    dismissRoadNotice,
     openManageModal,
     openUploadFromManage,
+    clearManageNotice,
     saveNetworkName,
-    deleteNetwork,
-    submitUpload
+    requestDeleteNetwork,
+    cancelDeleteNetwork,
+    confirmDeleteNetwork,
+    submitUpload,
+    confirmPrjUpload,
+    cancelPrjUpload,
+    disposeRoadLayers
   }
 }

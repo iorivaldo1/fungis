@@ -2,7 +2,7 @@
   <!-- 路径规划控制面板：从 RoadRouteCalc.vue 原样迁出，逻辑仍在父页 -->
   <div class="route-panel">
     <div class="panel-header">
-      <span class="panel-title">🛣️ pgRouting 高速路径规划</span>
+      <span class="panel-title">pgRouting 道路路径规划</span>
     </div>
 
     <div class="form-group">
@@ -28,9 +28,22 @@
           :key="net.id"
           :value="net.id"
         >
-          {{ net.name }}
+          {{ formatNetworkOption(net) }}
         </option>
       </select>
+      <div v-if="selectedNetwork" class="network-meta-line">
+        <span>{{ selectedNetwork.levelLabel || '基础路网' }}</span>
+        <span aria-hidden="true">·</span>
+        <span v-if="selectedNetwork.edgeCount !== null" class="meta-num">{{ selectedNetwork.edgeCount.toLocaleString() }} 条边</span>
+        <span v-else>边数待补充</span>
+        <template v-if="selectedNetwork.nodeCount !== null">
+          <span aria-hidden="true">·</span>
+          <span class="meta-num">{{ selectedNetwork.nodeCount.toLocaleString() }} 节点</span>
+        </template>
+      </div>
+      <div v-if="selectedNetwork?.isLegacyTruncatedRisk" class="network-meta-warn">
+        旧版矢量接口会截断至前 3,000 条，当前已改用完整 WMTS 切片与边界遮罩。
+      </div>
     </div>
 
     <div class="form-group">
@@ -116,7 +129,7 @@
 
     <label class="option-row">
       <input type="checkbox" v-model="chkShowRoads" @change="emit('toggle-roads')" />
-      <span>👁️ 显示数据源</span>
+      <span>显示路网切片与边界</span>
     </label>
 
     <label class="option-row">
@@ -131,12 +144,21 @@
         :disabled="isPlanning"
         @click="emit('plan')"
       >
-        {{ isPlanning ? '⏳ 计算中...' : '🚀 开始规划路径' }}
+        {{ isPlanning ? '计算中...' : '开始规划路径' }}
       </button>
       <button type="button" class="btn-reset" @click="emit('reset')">
-        🔄 重置
+        重置
       </button>
     </div>
+
+    <button
+      type="button"
+      class="btn-cross-compare"
+      title="将当前起终点带入 PGRB A* 分层算路页进行对比"
+      @click="emit('compare-astar')"
+    >
+      带入 A* 分层对比
+    </button>
 
     <!-- 结果反馈区域 -->
     <div class="result-card" :class="{ show: showResultCard }">
@@ -172,7 +194,8 @@ const emit = defineEmits([
   'toggle-basemap',
   'toggle-roads',
   'plan',
-  'reset'
+  'reset',
+  'compare-astar'
 ])
 
 const selectedNetworkId = defineModel('selectedNetworkId', { type: [String, Number], default: '' })
@@ -187,6 +210,7 @@ const chkDirected = defineModel('chkDirected', { type: Boolean, default: true })
 defineProps({
   networksLoading: { type: Boolean, default: false },
   networksList: { type: Array, default: () => [] },
+  selectedNetwork: { type: Object, default: null },
   pickingMode: { type: String, default: null },
   isPlanning: { type: Boolean, default: false },
   showResultCard: { type: Boolean, default: false },
@@ -195,16 +219,27 @@ defineProps({
   resDistance: { type: String, default: '-- km' },
   resNodes: { type: String, default: '-- -> --' }
 })
+
+function formatNetworkOption(net) {
+  const name = net.name || net.id
+  const lvl = net.levelLabel || '基础路网'
+  if (net.edgeCount !== null && net.edgeCount !== undefined) {
+    return `${name} · ${lvl} · ${Number(net.edgeCount).toLocaleString()} 边`
+  }
+  return `${name} · ${lvl}`
+}
 </script>
 
 <style scoped>
 /* 路径规划浮动控制面板 */
 .route-panel {
   position: absolute;
-  top: 20px;
+  top: 62px;
   right: 20px;
   z-index: 1000;
   width: 340px;
+  max-height: calc(100% - 82px);
+  overflow-y: auto;
   background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -214,6 +249,26 @@ defineProps({
   color: #edf7f3;
   font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   box-shadow: 0 18px 40px rgba(0, 10, 9, 0.62), inset 0 1px 0 rgba(94, 206, 144, 0.08);
+}
+
+.btn-cross-compare {
+  width: 100%;
+  margin-top: 8px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  background: transparent;
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-cross-compare:hover {
+  background: rgba(94, 206, 144, 0.12);
+  border-color: rgba(94, 206, 144, 0.45);
 }
 
 .panel-header {
@@ -490,9 +545,38 @@ select.coord-input option {
   color: #90afa5;
 }
 
+.network-meta-line {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #90afa5;
+  line-height: 1.4;
+}
+
+.meta-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: #bed5cd;
+}
+
+.network-meta-warn {
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #fde68a;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  background: rgba(245, 158, 11, 0.08);
+}
+
 .result-val {
   color: #5ece90;
   font-weight: 700;
+  text-align: right;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }

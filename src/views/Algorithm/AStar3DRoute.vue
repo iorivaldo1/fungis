@@ -1,7 +1,7 @@
 <template>
   <div class="leaflet-container" :class="{ 'picking-cursor': pickingMode !== null || isContinuousPicking }">
-    <!-- 纯净全屏地图容器 -->
-    <div id="map" ref="mapContainer"></div>
+    <!-- 纯净全屏地图容器（使用唯一 ID，避免与 KeepAlive 下的 pgRouting 页冲突） -->
+    <div id="astar-route-map" class="route-map-canvas" ref="mapContainer"></div>
 
     <!-- 悬浮动画演进控制栏（已抽到 components/routing/HeapAnimPlayer.vue） -->
     <HeapAnimPlayer
@@ -24,9 +24,14 @@
       @speed-change="onAnimSpeedChange"
     />
 
-    <!-- 右下角照片上传与定位公共组件 -->
-    <UploadBtn :map="mapInstance" map-type="leaflet" :bottom="30" :right="450" />
-    <LocationBtn :map="mapInstance" map-type="leaflet" :bottom="30" :right="380" />
+    <!-- 左下角统一工具坞：缩放级别 + 定位 + 照片上传（自适应停靠，不再硬编码 right 偏移） -->
+    <div class="routing-bottom-left">
+      <ZoomBadge :value="zoomValue" />
+      <div class="routing-dock-tools">
+        <LocationBtn :map="mapInstance" map-type="leaflet" variant="dock" label="定位" />
+        <UploadBtn :map="mapInstance" map-type="leaflet" variant="dock" label="照片" />
+      </div>
+    </div>
 
     <!-- 左侧浮动智能导航指引抽屉（分步指引视图已抽到 components/routing/NavStepDrawer.vue） -->
     <NavStepDrawer
@@ -94,13 +99,8 @@
       @analyze="handleAnimateRoute"
       @focus-route="focusRoute"
       @open-nav-guide="openAndTriggerNavGuide"
+      @compare-pgrouting="sendPointsToPgRouting"
     />
-
-    <!-- 实时 Zoom 状态显示 DOM 节点 -->
-    <div id="zoomIndicator" class="zoom-badge">
-      <span class="zoom-label">Zoom Level</span>
-      <span class="zoom-num">{{ zoomValue }}</span>
-    </div>
 
     <!-- 路网管理 Modal（已抽到 components/routing/NetworkManageModal.vue） -->
     <NetworkManageModal
@@ -183,15 +183,22 @@
 import { ref, reactive, computed, shallowRef, onMounted, onUnmounted, onActivated, onDeactivated, markRaw } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { useRouter } from 'vue-router'
 import UploadBtn from '@/components/UploadBtn.vue'
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
+import { getTiandituToken } from '@/utils/tiandituToken.js'
 import LocationBtn from '@/components/LocationBtn.vue'
+import ZoomBadge from '@/components/routing/ZoomBadge.vue'
 import NavStepDrawer from '@/components/routing/NavStepDrawer.vue'
 import HeapAnimPlayer from '@/components/routing/HeapAnimPlayer.vue'
 import RouteControlPanel from '@/components/routing/RouteControlPanel.vue'
 import NetworkManageModal from '@/components/routing/NetworkManageModal.vue'
 import XzqBuildModal from '@/components/routing/XzqBuildModal.vue'
 import ShpUploadModal from '@/components/routing/ShpUploadModal.vue'
+import {
+  consumeRoutePointsForEngine,
+  publishRoutePointsForEngine
+} from '@/composables/routing/useSharedRoutePoints.js'
 import { useMapCamera } from '@/composables/routing/useMapCamera'
 import { useNavGuide } from '@/composables/routing/useNavGuide'
 import { useRouteAnimation } from '@/composables/routing/useRouteAnimation'
@@ -205,6 +212,7 @@ import { useBoundaryGuard } from '@/composables/routing/useBoundaryGuard'
 import { useLayerVisibility } from '@/composables/routing/useLayerVisibility'
 import { useNetworkHelpers } from '@/composables/routing/useNetworkHelpers'
 
+const router = useRouter()
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
 
@@ -225,7 +233,7 @@ const endLng = ref('')
 const endLat = ref('')
 
 const chkShowRoute = ref(true)
-const chkShowBaseMap = ref(false)
+const chkShowBaseMap = ref(true)
 const chkShowRoads = ref(true)
 
 const pickingMode = ref(null) // 'start' | 'end' | null
@@ -339,7 +347,10 @@ const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || ''
 const routeDataManageApiBase = `${apiBaseUrl}/get_geo_pg/geo/route/data-manage`
 const xzqApiBase = `${apiBaseUrl}/get_geo_pg/geo/route/xzq`
 const pgrbApiBase = `${apiBaseUrl}/get_geo_pg/geo/route/pgrb`
-const tk = '73a87062ca36baaed0feebe7989f453a'
+
+function buildTiandituUrl(layer, token) {
+  return `https://t{s}.tianditu.gov.cn/${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${token}`
+}
 
 const ROUTE_PALETTE = [
   '#38bdf8', '#f59e0b', '#10b981', '#ec4899', '#a855f7',
@@ -679,23 +690,36 @@ onMounted(() => {
   mapInstance.value = map
   ensureMapPanes()
 
-  // 1. 天地图底图
-  const vecUrl = `https://t{s}.tianditu.gov.cn/vec_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=vec&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
-  vecLayer = L.tileLayer(vecUrl, {
+  // 1. 天地图底图（统一走动态令牌刷新逻辑）
+  const initialTk = window.TMAP_AUTHKEY || ''
+  vecLayer = L.tileLayer(buildTiandituUrl('vec', initialTk), {
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
     minZoom: 1,
     maxZoom: 18,
     attribution: '天地图'
   })
 
-  const cvaUrl = `https://t{s}.tianditu.gov.cn/cva_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cva&STYLE=default&TILEMATRIXSET=w&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${tk}`
-  cvaLayer = L.tileLayer(cvaUrl, {
+  cvaLayer = L.tileLayer(buildTiandituUrl('cva', initialTk), {
     subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
     minZoom: 1,
     maxZoom: 18
   })
 
   baseMapGroup = L.layerGroup([vecLayer, cvaLayer])
+  if (chkShowBaseMap.value && initialTk) {
+    baseMapGroup.addTo(map)
+  }
+
+  getTiandituToken().then((freshTk) => {
+    if (!freshTk || !vecLayer || !cvaLayer || !map) return
+    if (freshTk !== initialTk) {
+      vecLayer.setUrl(buildTiandituUrl('vec', freshTk))
+      cvaLayer.setUrl(buildTiandituUrl('cva', freshTk))
+    }
+    if (chkShowBaseMap.value && !map.hasLayer(baseMapGroup)) {
+      baseMapGroup.addTo(map)
+    }
+  }).catch(() => {})
 
   // A* 动画专用 Canvas 渲染器与独立图层组
   initAnimationLayers()
@@ -727,15 +751,48 @@ onMounted(() => {
     }
   })
 
+  applySharedPoints()
   fetchRoadNetworks()
   window.addEventListener('keydown', onNavKeyDown)
 })
+
+function sendPointsToPgRouting() {
+  publishRoutePointsForEngine('pgrouting', {
+    startLng: startLng.value,
+    startLat: startLat.value,
+    endLng: endLng.value,
+    endLat: endLat.value
+  })
+  router.replace({ path: '/algo/routing', query: { tab: 'pgrouting' } })
+}
+
+function applySharedPoints() {
+  const incoming = consumeRoutePointsForEngine('astar')
+  if (!incoming) return
+  if (incoming.startLng !== '') startLng.value = incoming.startLng
+  if (incoming.startLat !== '') startLat.value = incoming.startLat
+  if (incoming.endLng !== '') endLng.value = incoming.endLng
+  if (incoming.endLat !== '') endLat.value = incoming.endLat
+  if (currentParadigm.value !== '1_to_1') {
+    switchParadigm('1_to_1')
+  }
+  updateMarkers()
+}
 
 onActivated(() => {
   // 切回本 tab：把共享实例的宿主 div 换挂回本页，并恢复本页相机与图层
   mapAdapter.attach(mapContainer.value)
   mapAdapter.resize()
   mapScope.show()
+  if (map && baseMapGroup) {
+    if (chkShowBaseMap.value && !map.hasLayer(baseMapGroup)) {
+      baseMapGroup.addTo(map)
+    } else if (!chkShowBaseMap.value && map.hasLayer(baseMapGroup)) {
+      map.removeLayer(baseMapGroup)
+    }
+  }
+  updateZoomDisplay()
+  applySharedPoints()
 })
 
 onDeactivated(() => {
@@ -766,7 +823,7 @@ onUnmounted(() => {
   font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-#map {
+.route-map-canvas {
   width: 100%;
   height: 100%;
   background-color: #041311;
@@ -778,42 +835,33 @@ onUnmounted(() => {
 
 /* 面板 / 抽屉 / 结果卡片 / 动画控制栏 / 三个路网弹窗样式均已迁至 components/routing/ */
 
-/* 实时 Zoom 悬浮显示 DOM 控件 */
-.zoom-badge {
+.routing-bottom-left {
   position: absolute;
   bottom: 20px;
   left: 20px;
   z-index: 1000;
-  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(94, 206, 144, 0.2);
-  border-radius: 10px;
-  padding: 6px 14px;
-  color: #edf7f3;
-  font-size: 13px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.48), inset 0 1px 0 rgba(94, 206, 144, 0.08);
-  pointer-events: none;
-  user-select: none;
 }
 
-.zoom-label {
-  font-size: 11px;
-  color: #90afa5;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 600;
+.routing-dock-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 10px;
+  background: rgba(6, 22, 19, 0.94);
+  border: 1px solid rgba(94, 206, 144, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 10, 9, 0.45);
 }
 
-.zoom-num {
-  font-weight: 700;
-  color: #5ece90;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 14.5px;
+@media (max-width: 768px) {
+  .routing-bottom-left {
+    left: 12px;
+    top: 62px;
+    bottom: auto;
+  }
 }
 </style>
 
