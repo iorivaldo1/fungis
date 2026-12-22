@@ -76,6 +76,14 @@
                 <span class="hud-switch-track"></span>
               </span>
             </label>
+
+            <label class="layer-row" :class="{ 'is-active': showScXzq }">
+              <span class="layer-row-label">四川行政区</span>
+              <span class="hud-switch sm">
+                <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
+                <span class="hud-switch-track"></span>
+              </span>
+            </label>
           </div>
         </div>
       </div>
@@ -332,10 +340,12 @@ const dockTools = computed(() => [
 
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
+const showScXzq = ref(false)
 
 let viewer = null
 let yaRiverLayer = null
 let scPeakLayer = null
+let scXzqLayer = null
 let handler = null
 let clickRedDotEntity = null
 
@@ -736,6 +746,9 @@ const toggleDmalEntity = (item) => {
   }
 }
 
+// GeoServer WMTS 统一走同源路径：开发/预览走代理，生产域名走 Nginx 反向代理，避免跨源缺少 CORS 头导致 net::ERR_FAILED 200 (OK)
+const GEOSERVER_WMTS_URL = '/geoserver/gwc/service/wmts'
+
 const toggleYaRiver = () => {
   if (showYaRiver.value) {
     if (!yaRiverLayer) {
@@ -745,7 +758,7 @@ const toggleYaRiver = () => {
       const north = Cesium.Math.toRadians(30.922261509850014);
 
       const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
-        url: `${import.meta.env.VITE_API_BASE_URL}/geoserver/gwc/service/wmts`,
+        url: GEOSERVER_WMTS_URL,
         layer: "hydro:ya_river",
         style: "",
         format: "image/png",
@@ -776,7 +789,7 @@ const toggleScPeak = () => {
       const north = Cesium.Math.toRadians(34.0369559);
 
       const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
-        url: `${import.meta.env.VITE_API_BASE_URL}/geoserver/gwc/service/wmts`,
+        url: GEOSERVER_WMTS_URL,
         layer: "basemap:sc_peak",
         style: "",
         format: "image/png",
@@ -794,6 +807,37 @@ const toggleScPeak = () => {
   } else {
     if (scPeakLayer) {
       scPeakLayer.show = false;
+    }
+  }
+}
+
+const toggleScXzq = () => {
+  if (showScXzq.value) {
+    if (!scXzqLayer) {
+      const west = Cesium.Math.toRadians(97.3474249673884);
+      const south = Cesium.Math.toRadians(26.04820739505527);
+      const east = Cesium.Math.toRadians(108.54256969503558);
+      const north = Cesium.Math.toRadians(34.31523870530208);
+
+      const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
+        url: GEOSERVER_WMTS_URL,
+        layer: "basemap:sc_xzq_layergroup",
+        style: "",
+        format: "image/png",
+        tileMatrixSetID: "EPSG:900913",
+        tileMatrixLabels: ["EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
+          "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
+          "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"],
+        rectangle: new Cesium.Rectangle(west, south, east, north),
+        maximumLevel: 18,
+      });
+      scXzqLayer = viewer.imageryLayers.addImageryProvider(wmtsProvider);
+    } else {
+      scXzqLayer.show = true;
+    }
+  } else {
+    if (scXzqLayer) {
+      scXzqLayer.show = false;
     }
   }
 }

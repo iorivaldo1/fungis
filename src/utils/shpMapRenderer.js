@@ -1039,6 +1039,7 @@ function addFeatureEntities(dataSource, feature, colors, featureIndex) {
   const coordinates = geometry.coordinates || []
 
   const rings = []
+  const lines = []
   const parts = []
   const points = []
 
@@ -1051,9 +1052,9 @@ function addFeatureEntities(dataSource, feature, colors, featureIndex) {
       parts.push(polyCoords)
     })
   } else if (type === 'LineString') {
-    rings.push(coordinates)
+    lines.push(coordinates)
   } else if (type === 'MultiLineString') {
-    rings.push(...coordinates)
+    lines.push(...coordinates)
   } else if (type === 'Point') {
     points.push(coordinates)
   } else if (type === 'MultiPoint') {
@@ -1089,7 +1090,7 @@ function addFeatureEntities(dataSource, feature, colors, featureIndex) {
     })
   }
 
-  // 边界：贴地折线，开关关闭或透明度为 0 时不生成
+  // 边界与线要素：贴地折线，开关关闭或透明度为 0 时不生成
   if (colors.strokeAlpha > 0 && colors.strokeWidth > 0) {
     rings.forEach((ring, ringIndex) => {
       if (!Array.isArray(ring) || ring.length < 2) return
@@ -1107,6 +1108,18 @@ function addFeatureEntities(dataSource, feature, colors, featureIndex) {
           clampToGround: true
         }
       }, `ring_${ringIndex}`)
+    })
+
+    lines.forEach((line, lineIndex) => {
+      if (!Array.isArray(line) || line.length < 2) return
+      appendEntity({
+        polyline: {
+          positions: toCartesians(line),
+          width: colors.strokeWidth,
+          material: colors.strokeColor,
+          clampToGround: true
+        }
+      }, `line_${lineIndex}`)
     })
   }
 

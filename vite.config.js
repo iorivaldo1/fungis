@@ -515,6 +515,9 @@ export default defineConfig(({ mode }) => {
         ignored: ['**/dist/**', '**/fungis/**']
       },
       proxy
+    },
+    preview: {
+      proxy
     }
   }
 })

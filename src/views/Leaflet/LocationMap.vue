@@ -73,6 +73,16 @@
               <span class="hud-switch-track"></span>
             </span>
           </label>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
+              <span class="hud-switch-label">四川行政区</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
         </div>
       </div>
     </template>
@@ -207,6 +217,7 @@ const selectBaseLayer = (mode) => {
 }
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
+const showScXzq = ref(false)
 const activeBaseLayer = ref('dom')
 const showZj = ref(true)
 
@@ -220,6 +231,7 @@ let toomapDlgLayer = null
 let toomapZjLayer = null
 let yaRiverLayer = null
 let scPeakLayer = null
+let scXzqLayer = null
 
 // 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
 const CHENGDU_CENTER = [30.6595, 104.0657]
@@ -270,10 +282,10 @@ const toggleZj = () => {
 }
 
 // 创建 GeoServer GWC WMTS 专题图层（EPSG:4326，与地图 L.CRS.EPSG4326 严格对齐：z=0 为 2×1 网格，zoomOffset=0）
+// 统一走同源 /geoserver 路径：开发/预览走代理，生产域名走 Nginx 反向代理
 const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
-  const apiBase = import.meta.env.VITE_API_BASE_URL || ''
   const wmtsUrl =
-    `${apiBase}/geoserver/gwc/service/wmts?` +
+    `/geoserver/gwc/service/wmts?` +
     `SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0` +
     `&LAYER=${encodeURIComponent(layerName)}` +
     `&STYLE=&FORMAT=image%2Fpng` +
@@ -291,6 +303,7 @@ const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
 
 const YA_RIVER_BOUNDS = L.latLngBounds([28.862478591599995, 101.9642680901], [30.922261509850014, 103.4113808093])
 const SC_PEAK_BOUNDS = L.latLngBounds([26.404817, 97.7523584], [34.0369559, 108.1851447])
+const SC_XZQ_BOUNDS = L.latLngBounds([26.04820739505527, 97.3474249673884], [34.31523870530208, 108.54256969503558])
 
 // 切换雅安河流（WMTS）
 const toggleYaRiver = () => {
@@ -322,6 +335,23 @@ const toggleScPeak = () => {
   } else {
     if (scPeakLayer && map.hasLayer(scPeakLayer)) {
       map.removeLayer(scPeakLayer)
+    }
+  }
+}
+
+// 切换四川行政区（WMTS 图层组）
+const toggleScXzq = () => {
+  if (!map) return
+  if (showScXzq.value) {
+    if (!scXzqLayer) {
+      scXzqLayer = createGeoServerWmtsLayer('basemap:sc_xzq_layergroup', SC_XZQ_BOUNDS, 9)
+    }
+    if (!map.hasLayer(scXzqLayer)) {
+      map.addLayer(scXzqLayer)
+    }
+  } else {
+    if (scXzqLayer && map.hasLayer(scXzqLayer)) {
+      map.removeLayer(scXzqLayer)
     }
   }
 }
