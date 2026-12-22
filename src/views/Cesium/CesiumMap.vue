@@ -54,41 +54,29 @@
     </template>
 
     <template #panel-layer>
-      <div class="hud-panel">
-        <div class="hud-section">
+      <div class="hud-panel layer-hud-compact">
+        <div class="hud-section layer-compact-section">
           <div class="hud-section-head">
             <span class="hud-section-title">三维专题图层</span>
           </div>
 
-          <label class="hud-switch-row is-plain">
-            <div class="hud-switch-meta">
-              <span class="hud-switch-label">雅安河流</span>
-            </div>
-            <span class="hud-switch">
-              <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver" />
-              <span class="hud-switch-track"></span>
-            </span>
-          </label>
+          <div class="layer-compact-list">
+            <label class="layer-row" :class="{ 'is-active': showYaRiver }">
+              <span class="layer-row-label">雅安河流</span>
+              <span class="hud-switch sm">
+                <input type="checkbox" v-model="showYaRiver" @change="toggleYaRiver" />
+                <span class="hud-switch-track"></span>
+              </span>
+            </label>
 
-          <label class="hud-switch-row is-plain">
-            <div class="hud-switch-meta">
-              <span class="hud-switch-label">四川河流</span>
-            </div>
-            <span class="hud-switch">
-              <input type="checkbox" v-model="showScRiver" @change="toggleScRiver" />
-              <span class="hud-switch-track"></span>
-            </span>
-          </label>
-
-          <label class="hud-switch-row is-plain">
-            <div class="hud-switch-meta">
-              <span class="hud-switch-label">四川山峰</span>
-            </div>
-            <span class="hud-switch">
-              <input type="checkbox" v-model="showScPeak" @change="toggleScPeak" />
-              <span class="hud-switch-track"></span>
-            </span>
-          </label>
+            <label class="layer-row" :class="{ 'is-active': showScPeak }">
+              <span class="layer-row-label">四川山峰</span>
+              <span class="hud-switch sm">
+                <input type="checkbox" v-model="showScPeak" @change="toggleScPeak" />
+                <span class="hud-switch-track"></span>
+              </span>
+            </label>
+          </div>
         </div>
       </div>
     </template>
@@ -322,7 +310,7 @@ const isDmalLoading = ref(false)
 const dockTools = computed(() => [
   { key: 'camera', label: '镜头信息', short: '镜头' },
   { key: 'click', label: '点击查询', short: '查询' },
-  { key: 'layer', label: '图层控制', short: '图层' },
+  { key: 'layer', label: '图层控制', short: '图层', width: 242, compact: true },
   { key: 'locate', label: '坐标定位', short: '定位' },
   { key: 'shp', label: 'SHP 图层', short: 'SHP' },
   { key: 'json', label: 'GeoJSON 图层', short: 'JSON' },
@@ -343,12 +331,10 @@ const dockTools = computed(() => [
 ])
 
 const showYaRiver = ref(false)
-const showScRiver = ref(false)
 const showScPeak = ref(false)
 
 let viewer = null
 let yaRiverLayer = null
-let scRiverLayer = null
 let scPeakLayer = null
 let handler = null
 let clickRedDotEntity = null
@@ -781,37 +767,6 @@ const toggleYaRiver = () => {
   }
 }
 
-const toggleScRiver = () => {
-  if (showScRiver.value) {
-    if (!scRiverLayer) {
-      const west = Cesium.Math.toRadians(97.3474930541613);
-      const south = Cesium.Math.toRadians(25.960892467945655);
-      const east = Cesium.Math.toRadians(114.32544881665831);
-      const north = Cesium.Math.toRadians(34.620088235065964);
-
-      const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
-        url: `${import.meta.env.VITE_API_BASE_URL || ''}/geoserver/gwc/service/wmts`,
-        layer: "hydro:sc_river",
-        style: "",
-        format: "image/png",
-        tileMatrixSetID: "EPSG:900913",
-        tileMatrixLabels: ["EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
-          "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
-          "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"],
-        rectangle: new Cesium.Rectangle(west, south, east, north),
-        maximumLevel: 18,
-      });
-      scRiverLayer = viewer.imageryLayers.addImageryProvider(wmtsProvider);
-    } else {
-      scRiverLayer.show = true;
-    }
-  } else {
-    if (scRiverLayer) {
-      scRiverLayer.show = false;
-    }
-  }
-}
-
 const toggleScPeak = () => {
   if (showScPeak.value) {
     if (!scPeakLayer) {
@@ -1235,5 +1190,52 @@ onUnmounted(() => {
 .dmal-tool-body {
   font-size: 12.5px;
   color: #bed5cd;
+}
+
+/* ---------- 紧凑型三维专题图层面板 ---------- */
+.layer-hud-compact {
+  gap: 8px;
+}
+
+.layer-compact-section {
+  gap: 6px;
+}
+
+.layer-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s var(--hud-ease), border-color 0.14s var(--hud-ease);
+}
+
+.layer-row:hover {
+  background: rgba(94, 206, 144, 0.08);
+}
+
+.layer-row.is-active {
+  background: rgba(94, 206, 144, 0.10);
+  border-color: rgba(94, 206, 144, 0.22);
+}
+
+.layer-row-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--hud-text);
+  line-height: 1.25;
+  white-space: nowrap;
 }
 </style>

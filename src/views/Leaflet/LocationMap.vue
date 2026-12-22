@@ -66,16 +66,6 @@
 
           <label class="hud-switch-row is-plain">
             <div class="hud-switch-meta">
-              <span class="hud-switch-label">四川河流</span>
-            </div>
-            <span class="hud-switch">
-              <input type="checkbox" v-model="showScRiver" @change="toggleScRiver" />
-              <span class="hud-switch-track"></span>
-            </span>
-          </label>
-
-          <label class="hud-switch-row is-plain">
-            <div class="hud-switch-meta">
               <span class="hud-switch-label">四川山峰</span>
             </div>
             <span class="hud-switch">
@@ -216,7 +206,6 @@ const selectBaseLayer = (mode) => {
   switchBaseLayer()
 }
 const showYaRiver = ref(false)
-const showScRiver = ref(false)
 const showScPeak = ref(false)
 const activeBaseLayer = ref('dom')
 const showZj = ref(true)
@@ -230,7 +219,6 @@ let toomapDomLayer = null
 let toomapDlgLayer = null
 let toomapZjLayer = null
 let yaRiverLayer = null
-let scRiverLayer = null
 let scPeakLayer = null
 
 // 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
@@ -302,7 +290,6 @@ const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
 }
 
 const YA_RIVER_BOUNDS = L.latLngBounds([28.862478591599995, 101.9642680901], [30.922261509850014, 103.4113808093])
-const SC_RIVER_BOUNDS = L.latLngBounds([25.960892467945655, 97.3474930541613], [34.620088235065964, 114.32544881665831])
 const SC_PEAK_BOUNDS = L.latLngBounds([26.404817, 97.7523584], [34.0369559, 108.1851447])
 
 // 切换雅安河流（WMTS）
@@ -318,23 +305,6 @@ const toggleYaRiver = () => {
   } else {
     if (yaRiverLayer && map.hasLayer(yaRiverLayer)) {
       map.removeLayer(yaRiverLayer)
-    }
-  }
-}
-
-// 切换四川河流（WMTS）
-const toggleScRiver = () => {
-  if (!map) return
-  if (showScRiver.value) {
-    if (!scRiverLayer) {
-      scRiverLayer = createGeoServerWmtsLayer('hydro:sc_river', SC_RIVER_BOUNDS, 10)
-    }
-    if (!map.hasLayer(scRiverLayer)) {
-      map.addLayer(scRiverLayer)
-    }
-  } else {
-    if (scRiverLayer && map.hasLayer(scRiverLayer)) {
-      map.removeLayer(scRiverLayer)
     }
   }
 }

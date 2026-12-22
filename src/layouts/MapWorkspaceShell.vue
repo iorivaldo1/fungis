@@ -97,6 +97,8 @@
         v-show="activeKey"
         ref="drawerRef"
         class="workspace-drawer"
+        :class="{ 'is-compact': activeTool?.compact }"
+        :style="{ width: (activeTool?.width || drawerWidth) + 'px' }"
         role="region"
         :aria-label="activeTool?.label || '工具面板'"
       >
@@ -339,7 +341,6 @@ defineExpose({
   position: absolute;
   top: 14px;
   right: 84px;
-  width: v-bind('drawerWidth + "px"');
   max-width: calc(100vw - 104px);
   max-height: calc(100% - 28px);
   z-index: 940;
@@ -440,6 +441,29 @@ defineExpose({
   overflow-y: auto;
   overflow-x: hidden;
   padding: 14px 16px 16px;
+}
+
+.workspace-drawer.is-compact .workspace-drawer-header {
+  height: 36px;
+  padding: 0 8px 0 12px;
+}
+
+.workspace-drawer.is-compact .drawer-title {
+  font-size: 12.5px;
+}
+
+.workspace-drawer.is-compact .drawer-esc {
+  font-size: 9.5px;
+  padding: 1px 4px;
+}
+
+.workspace-drawer.is-compact .drawer-close {
+  width: 22px;
+  height: 22px;
+}
+
+.workspace-drawer.is-compact .workspace-drawer-body {
+  padding: 8px 10px 10px;
 }
 
 .dock-panel {
