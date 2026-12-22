@@ -953,7 +953,7 @@ onMounted(async () => {
     recTool = createRectTool(map, { fillColor: 'green', fillOpacity: 0.08 })
 
     const apiBaseUrl = resolveApiBaseUrl()
-    setSourceBounds(`${apiBaseUrl}/geoserver/elevation/wms?REQUEST=GetCapabilities`, 'sc_dem_fab', map)
+    setSourceBounds(`${apiBaseUrl}/geoserver/gwc/service/wmts?service=WMTS&version=1.0.0&request=GetCapabilities`, 'sc_dem_fab', map)
 
     // 加载河流：已登录时优先走 PostGIS 接口，未登录或 401 时自动回退到公开的 GeoServer WFS (hydro:ya_river)
     let useWfsRiverFallback = false

@@ -290,30 +290,57 @@ export const setDEMUrl = async (layerName, bbox) => {
 export const setSourceBounds = async (url, layerName, map) => {
     try {
         const response = await fetch(url)
+        if (!response.ok) {
+            throw new Error(`GetCapabilities HTTP ${response.status}`)
+        }
         const xmlText = await response.text()
         const parser = new DOMParser()
         const xmlDoc = parser.parseFromString(xmlText, 'text/xml')
-        const layerElements = xmlDoc.getElementsByTagName('Layer')
-        for (let layerElem of layerElements) {
-            const name = layerElem.getElementsByTagName('Name')[0]?.textContent
-            if (name == layerName) {
-                const bbox = layerElem.getElementsByTagName('BoundingBox')[0]
+        const layerElements = Array.from(xmlDoc.getElementsByTagNameNS('*', 'Layer'))
+        let bboxCoords = null
+        for (const layerElem of layerElements) {
+            const children = Array.from(layerElem.children)
+            // WMTS: <ows:Identifier> + <ows:WGS84BoundingBox>
+            const ident = children.find(el => el.localName === 'Identifier')?.textContent?.trim()
+            if (ident && (ident === layerName || ident.endsWith(`:${layerName}`))) {
+                const wgs84Box = children.find(el => el.localName === 'WGS84BoundingBox')
+                if (wgs84Box) {
+                    const boxChildren = Array.from(wgs84Box.children)
+                    const lower = boxChildren.find(el => el.localName === 'LowerCorner')?.textContent?.trim().split(/\s+/).map(Number)
+                    const upper = boxChildren.find(el => el.localName === 'UpperCorner')?.textContent?.trim().split(/\s+/).map(Number)
+                    if (lower?.length === 2 && upper?.length === 2 && lower.every(Number.isFinite) && upper.every(Number.isFinite)) {
+                        bboxCoords = { minX: lower[0], minY: lower[1], maxX: upper[0], maxY: upper[1] }
+                        break
+                    }
+                }
+            }
+            // WMS 兼容回退: <Name> + <BoundingBox>
+            const name = children.find(el => el.localName === 'Name')?.textContent?.trim()
+            if (name && (name === layerName || name.endsWith(`:${layerName}`))) {
+                const bbox = children.find(el => el.localName === 'BoundingBox')
                 if (bbox) {
                     const minX = parseFloat(bbox.getAttribute('minx'))
                     const minY = parseFloat(bbox.getAttribute('miny'))
                     const maxX = parseFloat(bbox.getAttribute('maxx'))
-                    const maxy = parseFloat(bbox.getAttribute('maxy'))
-                    const points = [
-                        new window.T.LngLat(minX, maxy),
-                        new window.T.LngLat(maxX, maxy),
-                        new window.T.LngLat(maxX, minY),
-                        new window.T.LngLat(minX, minY),
-                        new window.T.LngLat(minX, maxy)
-                    ]
-                    const line = new window.T.Polyline(points, { color: '#049ef4', weight: 1, opacity: 0.7, lineStyle: 'dashed' })
-                    map.addOverLay(line)
+                    const maxY = parseFloat(bbox.getAttribute('maxy'))
+                    if ([minX, minY, maxX, maxY].every(Number.isFinite)) {
+                        bboxCoords = { minX, minY, maxX, maxY }
+                        break
+                    }
                 }
             }
+        }
+        if (bboxCoords) {
+            const { minX, minY, maxX, maxY } = bboxCoords
+            const points = [
+                new window.T.LngLat(minX, maxY),
+                new window.T.LngLat(maxX, maxY),
+                new window.T.LngLat(maxX, minY),
+                new window.T.LngLat(minX, minY),
+                new window.T.LngLat(minX, maxY)
+            ]
+            const line = new window.T.Polyline(points, { color: '#049ef4', weight: 1, opacity: 0.7, lineStyle: 'dashed' })
+            map.addOverLay(line)
         }
     } catch (e) {
         console.warn("SetSourceBounds failed", e)

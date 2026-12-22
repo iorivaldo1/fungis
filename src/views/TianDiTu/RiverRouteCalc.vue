@@ -222,7 +222,7 @@ const imageURL = baseUrl +
   '&TILEROW={y}' +
   '&TILECOL={x}'
 
-const capsUrl = apiBaseUrl + '/geoserver/hydro/wms?service=WMS&version=1.1.1&request=GetCapabilities'
+const capsUrl = apiBaseUrl + '/geoserver/gwc/service/wmts?service=WMTS&version=1.0.0&request=GetCapabilities'
 
 function formatDistance(km) {
   const n = Number(km)
@@ -274,24 +274,27 @@ function loadCapabilitiesLayer() {
     .then(xmlText => {
       if (!map || disposed) return
       const xml = new DOMParser().parseFromString(xmlText, 'text/xml')
-      const layers = xml.querySelectorAll('Layer > Name')
+      const wmtsLayers = Array.from(xml.getElementsByTagNameNS('*', 'Layer'))
       let bbox = null
-      layers.forEach(nameEl => {
-        if (nameEl.textContent.trim() === 'ya_river') {
-          const layerEl = nameEl.parentElement
-          const bb = layerEl.querySelector('LatLonBoundingBox')
-          if (bb) {
-            bbox = {
-              minx: parseFloat(bb.getAttribute('minx')),
-              miny: parseFloat(bb.getAttribute('miny')),
-              maxx: parseFloat(bb.getAttribute('maxx')),
-              maxy: parseFloat(bb.getAttribute('maxy'))
+      for (const layerEl of wmtsLayers) {
+        const identEl = Array.from(layerEl.children).find(el => el.localName === 'Identifier')
+        const ident = identEl?.textContent?.trim() || ''
+        if (ident === 'hydro:ya_river' || ident === 'ya_river') {
+          const bbEl = Array.from(layerEl.children).find(el => el.localName === 'WGS84BoundingBox')
+          if (bbEl) {
+            const lowerEl = Array.from(bbEl.children).find(el => el.localName === 'LowerCorner')
+            const upperEl = Array.from(bbEl.children).find(el => el.localName === 'UpperCorner')
+            const lower = lowerEl?.textContent?.trim().split(/\s+/).map(Number)
+            const upper = upperEl?.textContent?.trim().split(/\s+/).map(Number)
+            if (lower?.length === 2 && upper?.length === 2 && lower.every(Number.isFinite) && upper.every(Number.isFinite)) {
+              bbox = { minx: lower[0], miny: lower[1], maxx: upper[0], maxy: upper[1] }
+              break
             }
           }
         }
-      })
+      }
 
-      if (!bbox) throw new Error('未在 Capabilities 中找到 ya_river 范围')
+      if (!bbox) throw new Error('未在 WMTS Capabilities 中找到 hydro:ya_river 范围')
       const fBounds = new window.T.LngLatBounds(
         new window.T.LngLat(bbox.minx, bbox.miny),
         new window.T.LngLat(bbox.maxx, bbox.maxy)

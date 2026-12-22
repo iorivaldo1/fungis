@@ -281,21 +281,36 @@ const toggleZj = () => {
   }
 }
 
-// 切换雅安河流
+// 创建 GeoServer GWC WMTS 专题图层（EPSG:4326，与地图 L.CRS.EPSG4326 严格对齐：z=0 为 2×1 网格，zoomOffset=0）
+const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
+  const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+  const wmtsUrl =
+    `${apiBase}/geoserver/gwc/service/wmts?` +
+    `SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0` +
+    `&LAYER=${encodeURIComponent(layerName)}` +
+    `&STYLE=&FORMAT=image%2Fpng` +
+    `&TILEMATRIXSET=EPSG%3A4326` +
+    `&TILEMATRIX=EPSG%3A4326%3A{z}` +
+    `&TILEROW={y}&TILECOL={x}`
+  return L.tileLayer(wmtsUrl, {
+    tileSize: 256,
+    minZoom: 2,
+    maxZoom: 18,
+    bounds,
+    zIndex
+  })
+}
+
+const YA_RIVER_BOUNDS = L.latLngBounds([28.862478591599995, 101.9642680901], [30.922261509850014, 103.4113808093])
+const SC_RIVER_BOUNDS = L.latLngBounds([25.960892467945655, 97.3474930541613], [34.620088235065964, 114.32544881665831])
+const SC_PEAK_BOUNDS = L.latLngBounds([26.404817, 97.7523584], [34.0369559, 108.1851447])
+
+// 切换雅安河流（WMTS）
 const toggleYaRiver = () => {
   if (!map) return
   if (showYaRiver.value) {
     if (!yaRiverLayer) {
-      const apiBase = import.meta.env.VITE_API_BASE_URL || ''
-      yaRiverLayer = L.tileLayer.wms(`${apiBase}/geoserver/hydro/wms`, {
-        layers: 'hydro:ya_river',
-        format: 'image/png',
-        transparent: true,
-        crs: L.CRS.EPSG4326,
-        minZoom: 2,
-        maxZoom: 18,
-        zIndex: 10
-      })
+      yaRiverLayer = createGeoServerWmtsLayer('hydro:ya_river', YA_RIVER_BOUNDS, 10)
     }
     if (!map.hasLayer(yaRiverLayer)) {
       map.addLayer(yaRiverLayer)
@@ -307,21 +322,12 @@ const toggleYaRiver = () => {
   }
 }
 
-// 切换四川河流
+// 切换四川河流（WMTS）
 const toggleScRiver = () => {
   if (!map) return
   if (showScRiver.value) {
     if (!scRiverLayer) {
-      const apiBase = import.meta.env.VITE_API_BASE_URL || ''
-      scRiverLayer = L.tileLayer.wms(`${apiBase}/geoserver/hydro/wms`, {
-        layers: 'hydro:sc_river',
-        format: 'image/png',
-        transparent: true,
-        crs: L.CRS.EPSG4326,
-        minZoom: 2,
-        maxZoom: 18,
-        zIndex: 10
-      })
+      scRiverLayer = createGeoServerWmtsLayer('hydro:sc_river', SC_RIVER_BOUNDS, 10)
     }
     if (!map.hasLayer(scRiverLayer)) {
       map.addLayer(scRiverLayer)
@@ -333,21 +339,12 @@ const toggleScRiver = () => {
   }
 }
 
-// 切换四川山峰
+// 切换四川山峰（WMTS）
 const toggleScPeak = () => {
   if (!map) return
   if (showScPeak.value) {
     if (!scPeakLayer) {
-      const apiBase = import.meta.env.VITE_API_BASE_URL || ''
-      scPeakLayer = L.tileLayer.wms(`${apiBase}/geoserver/basemap/wms`, {
-        layers: 'basemap:sc_peak',
-        format: 'image/png',
-        transparent: true,
-        crs: L.CRS.EPSG4326,
-        minZoom: 2,
-        maxZoom: 18,
-        zIndex: 11
-      })
+      scPeakLayer = createGeoServerWmtsLayer('basemap:sc_peak', SC_PEAK_BOUNDS, 11)
     }
     if (!map.hasLayer(scPeakLayer)) {
       map.addLayer(scPeakLayer)
