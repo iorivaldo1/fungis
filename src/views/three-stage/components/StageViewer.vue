@@ -90,6 +90,7 @@ let camera = null
 let controls = null
 let pmremGenerator = null
 let envRenderTarget = null
+let skyboxTexture = null
 let clock = null
 let isSoftwareGl = false
 let disposed = false
@@ -1316,6 +1317,29 @@ onMounted(() => {
   scene.background = new THREE.Color(0x061210)
   scene.fog = new THREE.FogExp2(0x061210, 0.032)
 
+  // Equirectangular skybox background (warm dusk horizon)
+  const skyLoader = new THREE.TextureLoader()
+  skyLoader.load(
+    '/assets/aistudio/bg1_41904657.jpeg',
+    (tex) => {
+      if (disposed || !scene) {
+        tex.dispose()
+        return
+      }
+      tex.mapping = THREE.EquirectangularReflectionMapping
+      tex.colorSpace = THREE.SRGBColorSpace
+      skyboxTexture = tex
+      scene.background = tex
+      scene.backgroundIntensity = 0.92
+      scene.backgroundRotation.y = -Math.PI * 0.7
+      scene.fog = new THREE.FogExp2(0x7e87af, 0.016)
+    },
+    undefined,
+    () => {
+      // Fallback retains dark studio background color
+    }
+  )
+
   const w = Math.max(1, el.clientWidth)
   const h = Math.max(1, el.clientHeight)
   camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 120)
@@ -1461,6 +1485,8 @@ onBeforeUnmount(() => {
   disposeObject3D(dropMarkerGroup)
 
   controls?.dispose()
+  skyboxTexture?.dispose()
+  skyboxTexture = null
   envRenderTarget?.dispose()
   pmremGenerator?.dispose()
   renderer?.dispose()

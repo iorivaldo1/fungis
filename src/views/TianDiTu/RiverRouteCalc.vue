@@ -479,11 +479,11 @@ onUnmounted(() => {
 
 .river-panel {
   position: absolute;
-  top: 62px;
+  top: 20px;
   right: 20px;
   z-index: 1000;
   width: 340px;
-  max-height: calc(100% - 82px);
+  max-height: calc(100% - 40px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -867,7 +867,7 @@ onUnmounted(() => {
   }
   .river-bottom-left {
     left: 12px;
-    top: 62px;
+    top: 16px;
     bottom: auto;
   }
 }

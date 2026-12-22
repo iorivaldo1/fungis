@@ -99,7 +99,6 @@
       @analyze="handleAnimateRoute"
       @focus-route="focusRoute"
       @open-nav-guide="openAndTriggerNavGuide"
-      @compare-pgrouting="sendPointsToPgRouting"
     />
 
     <!-- 路网管理 Modal（已抽到 components/routing/NetworkManageModal.vue） -->
@@ -183,7 +182,6 @@
 import { ref, reactive, computed, shallowRef, onMounted, onUnmounted, onActivated, onDeactivated, markRaw } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { useRouter } from 'vue-router'
 import UploadBtn from '@/components/UploadBtn.vue'
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
 import { getTiandituToken } from '@/utils/tiandituToken.js'
@@ -195,10 +193,6 @@ import RouteControlPanel from '@/components/routing/RouteControlPanel.vue'
 import NetworkManageModal from '@/components/routing/NetworkManageModal.vue'
 import XzqBuildModal from '@/components/routing/XzqBuildModal.vue'
 import ShpUploadModal from '@/components/routing/ShpUploadModal.vue'
-import {
-  consumeRoutePointsForEngine,
-  publishRoutePointsForEngine
-} from '@/composables/routing/useSharedRoutePoints.js'
 import { useMapCamera } from '@/composables/routing/useMapCamera'
 import { useNavGuide } from '@/composables/routing/useNavGuide'
 import { useRouteAnimation } from '@/composables/routing/useRouteAnimation'
@@ -212,7 +206,6 @@ import { useBoundaryGuard } from '@/composables/routing/useBoundaryGuard'
 import { useLayerVisibility } from '@/composables/routing/useLayerVisibility'
 import { useNetworkHelpers } from '@/composables/routing/useNetworkHelpers'
 
-const router = useRouter()
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
 
@@ -320,7 +313,7 @@ const xzqBuildSteps = [
 
 let map = null
 // 本页在共享 Leaflet 实例里的图层作用域：map 实为 scope.wrap(rawMap) 的代理壳
-// persist：租约归零也不销毁，离开 /algo/routing 再回来复用同一份实例（与天地图 / Cesium 水系口径一致）
+// persist：租约归零也不销毁，离开本页再回来复用同一份实例（与天地图 / Cesium 水系口径一致）
 const mapAdapter = useMapAdapter({ engine: 'leaflet', deps: { L }, persist: true })
 const mapScope = mapAdapter.createScope()
 let rawMap = null
@@ -724,8 +717,8 @@ onMounted(() => {
   // A* 动画专用 Canvas 渲染器与独立图层组
   initAnimationLayers()
 
-  // 2. WMTS 背景瓦片
-  const wmtsTileUrl = `${apiBaseUrl || 'http://localhost:8080'}/geoserver/gwc/service/wmts?` +
+  // 2. WMTS 背景瓦片（走同源 /geoserver 代理，避免硬编码 localhost:8080 导致代理与跨域失败）
+  const wmtsTileUrl = `${apiBaseUrl}/geoserver/gwc/service/wmts?` +
     'Request=GetTile&Service=WMTS&Version=1.0.0' +
     '&LAYER=basemap:sc_road&STYLE=&Format=image%2Fpng' +
     '&TILEMATRIXSET=EPSG%3A900913&TILEMATRIX=EPSG%3A900913%3A{z}' +
@@ -751,36 +744,12 @@ onMounted(() => {
     }
   })
 
-  applySharedPoints()
   fetchRoadNetworks()
   window.addEventListener('keydown', onNavKeyDown)
 })
 
-function sendPointsToPgRouting() {
-  publishRoutePointsForEngine('pgrouting', {
-    startLng: startLng.value,
-    startLat: startLat.value,
-    endLng: endLng.value,
-    endLat: endLat.value
-  })
-  router.replace({ path: '/algo/routing', query: { tab: 'pgrouting' } })
-}
-
-function applySharedPoints() {
-  const incoming = consumeRoutePointsForEngine('astar')
-  if (!incoming) return
-  if (incoming.startLng !== '') startLng.value = incoming.startLng
-  if (incoming.startLat !== '') startLat.value = incoming.startLat
-  if (incoming.endLng !== '') endLng.value = incoming.endLng
-  if (incoming.endLat !== '') endLat.value = incoming.endLat
-  if (currentParadigm.value !== '1_to_1') {
-    switchParadigm('1_to_1')
-  }
-  updateMarkers()
-}
-
 onActivated(() => {
-  // 切回本 tab：把共享实例的宿主 div 换挂回本页，并恢复本页相机与图层
+  // 切回本页：把共享实例的宿主 div 换挂回本页，并恢复本页相机与图层
   mapAdapter.attach(mapContainer.value)
   mapAdapter.resize()
   mapScope.show()
@@ -792,7 +761,6 @@ onActivated(() => {
     }
   }
   updateZoomDisplay()
-  applySharedPoints()
 })
 
 onDeactivated(() => {
@@ -859,7 +827,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .routing-bottom-left {
     left: 12px;
-    top: 62px;
+    top: 16px;
     bottom: auto;
   }
 }

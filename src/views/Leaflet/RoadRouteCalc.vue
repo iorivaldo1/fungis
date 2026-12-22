@@ -31,7 +31,6 @@
       @toggle-roads="toggleRoadNetworkVisibility"
       @plan="planRoute"
       @reset="resetRoute"
-      @compare-astar="sendPointsToAStar"
     />
 
     <!-- 左下角统一缩放状态条 -->
@@ -99,7 +98,6 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
-import { useRouter } from 'vue-router'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useMapAdapter } from '@/composables/map/useMapAdapter.js'
@@ -110,12 +108,6 @@ import ZoomBadge from '@/components/routing/ZoomBadge.vue'
 import RoadRouteControlPanel from '@/components/road-route/RoadRouteControlPanel.vue'
 import NetworkManageModal from '@/components/road-route/NetworkManageModal.vue'
 import ShpUploadModal from '@/components/road-route/ShpUploadModal.vue'
-import {
-  consumeRoutePointsForEngine,
-  publishRoutePointsForEngine
-} from '@/composables/routing/useSharedRoutePoints.js'
-
-const router = useRouter()
 
 /**
  * pgRouting 路网算路页（WMTS 切片 + PGRB 边界光效版）。
@@ -270,7 +262,7 @@ onMounted(() => {
   const safeBounds = targetBounds.pad(0.3)
 
   map = mapScope.wrap(mapAdapter.acquire(mapContainer.value, {
-    initialView: { center: [30.632, 104.114], zoom: 13 },
+    initialView: { center: [30.632, 104.114], zoom: 17 },
     options: {
       minZoom: 6,
       maxZoom: 18,
@@ -281,7 +273,6 @@ onMounted(() => {
       preferCanvas: false
     }
   }).map)
-  mapScope.show()
 
   const initialTk = window.TMAP_AUTHKEY || ''
 
@@ -321,30 +312,9 @@ onMounted(() => {
   map.on('zoomend', refreshArrows)
   map.on('click', handleMapClick)
 
-  applySharedPoints()
   scheduleMapResize()
   fetchRoadNetworks()
 })
-
-function sendPointsToAStar() {
-  publishRoutePointsForEngine('astar', {
-    startLng: startLng.value,
-    startLat: startLat.value,
-    endLng: endLng.value,
-    endLat: endLat.value
-  })
-  router.replace({ path: '/algo/routing', query: { tab: 'astar' } })
-}
-
-function applySharedPoints() {
-  const incoming = consumeRoutePointsForEngine('pgrouting')
-  if (!incoming) return
-  if (incoming.startLng !== '') startLng.value = incoming.startLng
-  if (incoming.startLat !== '') startLat.value = incoming.startLat
-  if (incoming.endLng !== '') endLng.value = incoming.endLng
-  if (incoming.endLat !== '') endLat.value = incoming.endLat
-  updateMarkers()
-}
 
 onActivated(() => {
   mapAdapter.attach(mapContainer.value)
@@ -358,7 +328,6 @@ onActivated(() => {
   }
   toggleRoadNetworkVisibility()
   updateZoomDisplay()
-  applySharedPoints()
   scheduleMapResize()
 })
 
@@ -490,7 +459,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .routing-bottom-left {
     left: 12px;
-    top: 62px;
+    top: 16px;
     bottom: auto;
   }
 }

@@ -151,15 +151,6 @@
       </button>
     </div>
 
-    <button
-      type="button"
-      class="btn-cross-compare"
-      title="将当前起终点带入 PGRB A* 分层算路页进行对比"
-      @click="emit('compare-astar')"
-    >
-      带入 A* 分层对比
-    </button>
-
     <!-- 结果反馈区域 -->
     <div class="result-card" :class="{ show: showResultCard }">
       <div class="result-item">
@@ -194,8 +185,7 @@ const emit = defineEmits([
   'toggle-basemap',
   'toggle-roads',
   'plan',
-  'reset',
-  'compare-astar'
+  'reset'
 ])
 
 const selectedNetworkId = defineModel('selectedNetworkId', { type: [String, Number], default: '' })
@@ -234,11 +224,11 @@ function formatNetworkOption(net) {
 /* 路径规划浮动控制面板 */
 .route-panel {
   position: absolute;
-  top: 62px;
+  top: 20px;
   right: 20px;
   z-index: 1000;
   width: 340px;
-  max-height: calc(100% - 82px);
+  max-height: calc(100% - 40px);
   overflow-y: auto;
   background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
   backdrop-filter: blur(16px);
@@ -249,26 +239,6 @@ function formatNetworkOption(net) {
   color: #edf7f3;
   font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
   box-shadow: 0 18px 40px rgba(0, 10, 9, 0.62), inset 0 1px 0 rgba(94, 206, 144, 0.08);
-}
-
-.btn-cross-compare {
-  width: 100%;
-  margin-top: 8px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid rgba(94, 206, 144, 0.24);
-  background: transparent;
-  color: #a7f3d0;
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
-}
-
-.btn-cross-compare:hover {
-  background: rgba(94, 206, 144, 0.12);
-  border-color: rgba(94, 206, 144, 0.45);
 }
 
 .panel-header {

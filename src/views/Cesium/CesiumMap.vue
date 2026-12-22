@@ -72,6 +72,16 @@
 
           <label class="hud-switch-row is-plain">
             <div class="hud-switch-meta">
+              <span class="hud-switch-label">四川河流</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showScRiver" @change="toggleScRiver" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
               <span class="hud-switch-label">四川山峰</span>
             </div>
             <span class="hud-switch">
@@ -333,10 +343,12 @@ const dockTools = computed(() => [
 ])
 
 const showYaRiver = ref(false)
+const showScRiver = ref(false)
 const showScPeak = ref(false)
 
 let viewer = null
 let yaRiverLayer = null
+let scRiverLayer = null
 let scPeakLayer = null
 let handler = null
 let clickRedDotEntity = null
@@ -765,6 +777,37 @@ const toggleYaRiver = () => {
   } else {
     if (yaRiverLayer) {
       yaRiverLayer.show = false;
+    }
+  }
+}
+
+const toggleScRiver = () => {
+  if (showScRiver.value) {
+    if (!scRiverLayer) {
+      const west = Cesium.Math.toRadians(97.3474930541613);
+      const south = Cesium.Math.toRadians(25.960892467945655);
+      const east = Cesium.Math.toRadians(114.32544881665831);
+      const north = Cesium.Math.toRadians(34.620088235065964);
+
+      const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
+        url: `${import.meta.env.VITE_API_BASE_URL || ''}/geoserver/gwc/service/wmts`,
+        layer: "hydro:sc_river",
+        style: "",
+        format: "image/png",
+        tileMatrixSetID: "EPSG:900913",
+        tileMatrixLabels: ["EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
+          "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
+          "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"],
+        rectangle: new Cesium.Rectangle(west, south, east, north),
+        maximumLevel: 18,
+      });
+      scRiverLayer = viewer.imageryLayers.addImageryProvider(wmtsProvider);
+    } else {
+      scRiverLayer.show = true;
+    }
+  } else {
+    if (scRiverLayer) {
+      scRiverLayer.show = false;
     }
   }
 }

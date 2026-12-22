@@ -109,6 +109,9 @@ const ENGINE_IMPLS = {
       const key = (type, fn) => `${type}::${fn && fn.toString()}`
 
       const wrap = (rawMap) => {
+        if (visible && rawMap && !rawMap.hasLayer(group)) {
+          rawMap.addLayer(group)
+        }
         facade = new Proxy(rawMap, {
           get(target, prop) {
             if (prop === 'addLayer') {

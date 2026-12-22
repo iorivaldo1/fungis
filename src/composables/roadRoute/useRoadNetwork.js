@@ -173,14 +173,72 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
     }
   }
 
-  function focusNetworkCenter(networkId) {
+  function flyMapToBounds(map, bounds, options = { padding: [50, 50], duration: 0.8, maxZoom: 17 }) {
+    return new Promise((resolve) => {
+      if (!map || !bounds || (typeof bounds.isValid === 'function' && !bounds.isValid())) {
+        resolve()
+        return
+      }
+      let resolved = false
+      const onMoveEnd = () => {
+        if (!resolved) {
+          resolved = true
+          map.off('moveend', onMoveEnd)
+          resolve()
+        }
+      }
+      map.once('moveend', onMoveEnd)
+      map.fitBounds(bounds, {
+        padding: options.padding || [50, 50],
+        maxZoom: options.maxZoom !== undefined ? options.maxZoom : 17,
+        animate: true,
+        duration: options.duration || 0.8
+      })
+      setTimeout(() => {
+        if (!resolved) {
+          resolved = true
+          map.off('moveend', onMoveEnd)
+          resolve()
+        }
+      }, (options.duration || 0.8) * 1000 + 100)
+    })
+  }
+
+  function flyMapToCenter(map, lat, lng, zoom = 15, duration = 0.8) {
+    return new Promise((resolve) => {
+      if (!map || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+        resolve()
+        return
+      }
+      let resolved = false
+      const onMoveEnd = () => {
+        if (!resolved) {
+          resolved = true
+          map.off('moveend', onMoveEnd)
+          resolve()
+        }
+      }
+      map.once('moveend', onMoveEnd)
+      map.setView([Number(lat), Number(lng)], zoom, { animate: true, duration })
+      setTimeout(() => {
+        if (!resolved) {
+          resolved = true
+          map.off('moveend', onMoveEnd)
+          resolve()
+        }
+      }, duration * 1000 + 100)
+    })
+  }
+
+  function focusNetworkCenter(networkId, duration = 0.8) {
     const map = getMap?.()
-    if (!map || !networkId) return
+    if (!map || !networkId) return Promise.resolve()
     const net = networksList.value.find(n => n.id === networkId)
     if (net && Number.isFinite(Number(net.centerLat)) && Number.isFinite(Number(net.centerLng))) {
-      const z = Number.isFinite(Number(net.defaultZoom)) ? Math.min(Number(net.defaultZoom), 14) : 13
-      map.setView([Number(net.centerLat), Number(net.centerLng)], z, { animate: false })
+      const z = Number.isFinite(Number(net.defaultZoom)) ? Number(net.defaultZoom) : 15
+      return flyMapToCenter(map, net.centerLat, net.centerLng, z, duration)
     }
+    return Promise.resolve()
   }
 
   function toggleRoadNetworkVisibility() {
@@ -265,7 +323,6 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
           selectedNetworkId.value = networksList.value[0].id
         }
         initRoadTileLayer()
-        focusNetworkCenter(selectedNetworkId.value)
         loadRoadNetworkRange(selectedNetworkId.value)
       } else {
         networksList.value = []
@@ -285,7 +342,6 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
 
   function onNetworkChange() {
     onNetworkSwitch?.()
-    focusNetworkCenter(selectedNetworkId.value)
     loadRoadNetworkRange(selectedNetworkId.value)
   }
 
@@ -382,7 +438,7 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
       const activeMap = getMap?.()
       if (!activeMap) return
 
-      // 优先使用服务端真实 bbox 定位视野；无 meta 时回退至列表中心点或边界包围盒
+      // 与 PGRB A* 页面保持一致：仅在拿到最终元数据/边界后执行一次平滑飞行，到位后再渲染光效边界
       if (meta?.bbox &&
         Number.isFinite(Number(meta.bbox.minLat)) &&
         Number.isFinite(Number(meta.bbox.minLng)) &&
@@ -393,21 +449,23 @@ export function useRoadNetwork({ getMap, onNetworkSwitch } = {}) {
           [Number(meta.bbox.minLat), Number(meta.bbox.minLng)],
           [Number(meta.bbox.maxLat), Number(meta.bbox.maxLng)]
         )
-        if (bounds.isValid()) {
-          activeMap.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: true, duration: 0.7 })
-        }
+        await flyMapToBounds(activeMap, bounds, { padding: [50, 50], maxZoom: 17, duration: 0.8 })
       } else if (boundaryGeo) {
         try {
           const tempBounds = L.geoJSON(boundaryGeo).getBounds()
           if (tempBounds && tempBounds.isValid()) {
-            activeMap.fitBounds(tempBounds, { padding: [48, 48], maxZoom: 15, animate: true, duration: 0.7 })
+            await flyMapToBounds(activeMap, tempBounds, { padding: [50, 50], maxZoom: 17, duration: 0.8 })
+          } else {
+            await focusNetworkCenter(networkId, 0.8)
           }
         } catch {
-          focusNetworkCenter(networkId)
+          await focusNetworkCenter(networkId, 0.8)
         }
       } else {
-        focusNetworkCenter(networkId)
+        await focusNetworkCenter(networkId, 0.8)
       }
+
+      if (loadSeq !== rangeLoadSeq) return
 
       if (boundaryGeo) {
         boundaryHighlightLayer = createLeafletBoundaryShaderLayer(boundaryGeo, {

@@ -74,39 +74,110 @@ const portalRoutes = [
 
   // ---------- 第二阶段：Tab 壳轻收口（旧页面原样懒加载，不改内部实现） ----------
   {
-    path: '/algo/routing',
-    name: 'RoutingWorkspace',
-    component: () => import('../views/routing-algo/RoutingWorkspace.vue'),
-    meta: { group: 'routing-algo', title: '路网与水系路径规划', icon: 'route', menuOrder: 1,
-      card: { tags: ['A*', 'pgRouting', '水系溯源', '三引擎对照'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/pgrouting.png', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: '✦ 推荐' } }
+    path: '/algo/astar-route',
+    name: 'AStar3DRoutePage',
+    component: () => import('../views/Algorithm/AStar3DRoute.vue'),
+    meta: { group: 'routing-algo', title: 'PGRB A* 分层算路', icon: 'route', menuOrder: 1,
+      card: {
+        tags: ['A*', 'Z层拓扑', '堆演进动画', '分步导航'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/pgrb.svg', style: { width: '50px', height: '50px' } },
+          { src: '/images/brands/pgrouting.png', style: { width: '50px', height: '50px' } }
+        ],
+        featured: true,
+        badge: '✦ 推荐'
+      } }
+  },
+  {
+    path: '/algo/pgrouting',
+    name: 'PgRoutingRoadPage',
+    component: () => import('../views/Leaflet/RoadRouteCalc.vue'),
+    meta: { group: 'routing-algo', title: 'pgRouting 道路算路', icon: 'route', menuOrder: 2,
+      card: {
+        tags: ['pgRouting', '有向单行', 'WMTS切片', 'SHP上传'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/pgrouting.png', style: { width: '50px', height: '50px' } },
+          { src: '/images/brands/geoserver.svg', style: { width: '46px', height: '46px' } }
+        ]
+      } }
+  },
+  {
+    path: '/algo/river-route',
+    name: 'RiverRouteCalcPage',
+    component: () => import('../views/TianDiTu/RiverRouteCalc.vue'),
+    meta: { group: 'routing-algo', title: '水系溯源算路', icon: 'river', menuOrder: 3,
+      card: {
+        tags: ['天地图', 'PostGIS', 'WFS溯源', '汇流分析'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          '/images/brands/tianditu.svg',
+          '/images/brands/geoserver.svg',
+          '/images/brands/postgis.svg'
+        ]
+      } }
   },
   {
     path: '/algo/spatial-index',
     name: 'SpatialIndexWorkspace',
     component: () => import('../views/routing-algo/SpatialIndexWorkspace.vue'),
-    meta: { group: 'routing-algo', title: '空间索引 KNN 步进对比', icon: 'wrench', menuOrder: 2,
-      card: { tags: ['QIX 四叉树', 'SBN KD 树', 'GiST R 树', '同页对比'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/postgis.svg', bgIconStyle: { width: '88px', height: '88px' }, featured: true, badge: 'NEW' } }
+    meta: { group: 'routing-algo', title: '空间索引 KNN 步进对比', icon: 'wrench', menuOrder: 4,
+      card: {
+        tags: ['QIX 四叉树', 'SBN KD 树', 'GiST R 树', '同页对比'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          '/images/brands/qgis.svg',
+          '/images/brands/arcgis.svg',
+          '/images/brands/postgresql.svg'
+        ],
+        featured: true,
+        badge: 'NEW'
+      } }
   },
   {
     path: '/lab3d/terrain',
     name: 'TerrainSandbox',
     component: () => import('../views/lab-3d/TerrainSandboxPage.vue'),
     meta: { group: 'threejs', title: '现切三维地形沙盘', icon: 'three', menuOrder: 2,
-      card: { tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/threejs.svg', bgIconStyle: { width: '82px', height: '82px' }, featured: true, badge: '✦ 推荐' } }
+      card: {
+        tags: ['WCS地形', '天地图DOM', '网格开关', '扩散查询'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/threejs.svg', style: { width: '48px', height: '48px' } },
+          { src: '/images/brands/tianditu.svg', style: { width: '48px', height: '48px' } }
+        ],
+        featured: true,
+        badge: '✦ 推荐'
+      } }
   },
   {
     path: '/lab3d/simulation',
     name: 'SimulationStage',
     component: () => import('../views/lab-3d/SimulationStagePage.vue'),
     meta: { group: 'threejs', title: 'WebGL 物理场模拟', icon: 'three', menuOrder: 3,
-      card: { tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/webgl.svg', bgIconStyle: { width: '116px', height: '54px' } } }
+      card: {
+        tags: ['GPGPU 粒子', '浅水方程', '河流拟真', '场景切换'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/threejs.svg', style: { width: '44px', height: '44px' } },
+          { src: '/images/brands/webgl.svg', style: { width: '92px', height: '42px' } }
+        ]
+      } }
   },
   {
     path: '/lab3d/cesium-river',
     name: 'CesiumRiverWorkspace',
     component: () => import('../views/lab-3d/CesiumRiverWorkspace.vue'),
     meta: { group: 'lab-3d', title: 'Cesium 水系数据源对比', icon: 'cesium', menuOrder: 6, preloadCesium: true,
-      card: { tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/cesium.svg', bgIconStyle: { width: '86px', height: '86px' } } }
+      card: {
+        tags: ['WMTS 瓦片', 'GeoJSON+Shader', 'PostGIS', '单页切换'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/cesium.svg', style: { width: '48px', height: '48px' } },
+          { src: '/images/brands/geoserver.svg', style: { width: '48px', height: '48px' } }
+        ]
+      } }
   },
   {
     // 百度坐标系 2 合 1：坐标偏差对比 / BD09MC 切片网格 共用一份 BMap 实例
@@ -114,14 +185,32 @@ const portalRoutes = [
     name: 'BaiduCrsPage',
     component: () => import('../views/tools/BaiduCrsPage.vue'),
     meta: { group: 'tools', title: '百度坐标系转换与切片', icon: 'river', menuOrder: 2,
-      card: { tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/baidu-map.svg', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: 'NEW' } }
+      card: {
+        tags: ['BMap', 'BD09MC', '坐标偏差', '自定义切片', '模式切换'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/baidu-map.svg', style: { width: '48px', height: '48px' } },
+          { src: '/images/brands/geoserver.svg', style: { width: '48px', height: '48px' } }
+        ],
+        featured: true,
+        badge: 'NEW'
+      } }
   },
   {
     path: '/threejs/character-stage',
     name: 'ThreeCharacterStage',
     component: () => import('../views/three-stage/CharacterStagePage.vue'),
     meta: { group: 'threejs', title: '3D 角色动作展示台', icon: 'three', menuOrder: 1,
-      card: { tags: ['GLB/FBX', '骨骼重定向', '多角色舞台', '连招编排'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/threejs.svg', bgIconStyle: { width: '84px', height: '84px' }, featured: true, badge: 'NEW' } }
+      card: {
+        tags: ['GLB/FBX', '骨骼重定向', '多角色舞台', '连招编排'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          { src: '/images/brands/threejs.svg', style: { width: '48px', height: '48px' } },
+          { src: '/images/brands/mixamo.png', style: { width: '46px', height: '46px' } }
+        ],
+        featured: true,
+        badge: 'NEW'
+      } }
   },
 
   // ---------- 以下为按引擎分组的旧页面：已收口的一律保留旧路径做 redirect ----------
@@ -195,11 +284,11 @@ const portalRoutes = [
         name: 'DatabaseRiver',
         redirect: { path: '/lab3d/terrain' }
       },
-      // 已收口到 /algo/routing（Tab 壳）
+      // 已拆分为独立页面
       {
         path: 'river-route-calc',
         name: 'RiverRouteCalc',
-        redirect: { path: '/algo/routing', query: { tab: 'river' } }
+        redirect: { path: '/algo/river-route' }
       }
     ]
   },
@@ -295,11 +384,11 @@ const portalRoutes = [
         name: 'PostGisRTree',
         redirect: { path: '/algo/spatial-index', query: { tab: 'gist' } }
       },
-      // 已收口到 /algo/routing（Tab 壳）
+      // 已拆分为独立页面
       {
         path: 'astar-3d-route',
         name: 'AStar3DRoute',
-        redirect: { path: '/algo/routing', query: { tab: 'astar' } }
+        redirect: { path: '/algo/astar-route' }
       }
     ]
   },
@@ -316,11 +405,11 @@ const portalRoutes = [
         meta: { group: 'map-workspace', title: 'Leaflet 二维定位', icon: 'leaflet', menuOrder: 2,
           card: { tags: ['Leaflet', '图层控制', 'SHP/JSON', '坐标定位'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/leaflet-leaf.svg', bgIconStyle: { width: '80px', height: '86px' } } }
       },
-      // 已收口到 /algo/routing（Tab 壳）
+      // 已拆分为独立页面
       {
         path: 'road-route-calc',
         name: 'LeafletRoadRouteCalc',
-        redirect: { path: '/algo/routing', query: { tab: 'pgrouting' } }
+        redirect: { path: '/algo/pgrouting' }
       }
     ]
   },
@@ -330,7 +419,17 @@ const portalRoutes = [
     component: () => import('../views/MapLibre_GL.vue'),
     alias: ['/maplibre', '/maplibregl'],
     meta: { group: 'map-workspace', title: '矢量切片与路网旗舰版', icon: 'route', menuOrder: 5,
-      card: { tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/maplibre-icon.svg', bgIconStyle: { width: '86px', height: '86px' }, featured: true, badge: '✦ 旗舰' } }
+      card: {
+        tags: ['MapLibre GL', '矢量瓦片', '3D建筑', 'PGRB算路'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          '/images/brands/maplibre-icon.svg',
+          '/images/brands/geoserver.svg',
+          '/images/brands/pgrouting.png'
+        ],
+        featured: true,
+        badge: '✦ 旗舰'
+      } }
   },
   {
     // OSM 底图工作台：四川省 OSM 切片（Planetiler/OpenMapTiles）+ 旗舰版全部业务功能
@@ -338,7 +437,16 @@ const portalRoutes = [
     name: 'MapLibreOSM',
     component: () => import('../views/MapLibreOSM.vue'),
     meta: { group: 'map-workspace', title: 'OSM+Maplibre-gl.js', icon: 'route', menuOrder: 6,
-      card: { tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/osm.svg', bgIconStyle: { width: '88px', height: '88px' }, badge: 'NEW' } }
+      card: {
+        tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          '/images/brands/osm.svg',
+          '/images/brands/maplibre-icon.svg',
+          '/images/brands/geoserver.svg'
+        ],
+        badge: 'NEW'
+      } }
   },
   {
     path: '/mobile-entry',

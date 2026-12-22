@@ -66,6 +66,16 @@
 
           <label class="hud-switch-row is-plain">
             <div class="hud-switch-meta">
+              <span class="hud-switch-label">四川河流</span>
+            </div>
+            <span class="hud-switch">
+              <input type="checkbox" v-model="showScRiver" @change="toggleScRiver" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+
+          <label class="hud-switch-row is-plain">
+            <div class="hud-switch-meta">
               <span class="hud-switch-label">四川山峰</span>
             </div>
             <span class="hud-switch">
@@ -206,6 +216,7 @@ const selectBaseLayer = (mode) => {
   switchBaseLayer()
 }
 const showYaRiver = ref(false)
+const showScRiver = ref(false)
 const showScPeak = ref(false)
 const activeBaseLayer = ref('dom')
 const showZj = ref(true)
@@ -219,6 +230,7 @@ let toomapDomLayer = null
 let toomapDlgLayer = null
 let toomapZjLayer = null
 let yaRiverLayer = null
+let scRiverLayer = null
 let scPeakLayer = null
 
 // 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
@@ -291,6 +303,32 @@ const toggleYaRiver = () => {
   } else {
     if (yaRiverLayer && map.hasLayer(yaRiverLayer)) {
       map.removeLayer(yaRiverLayer)
+    }
+  }
+}
+
+// 切换四川河流
+const toggleScRiver = () => {
+  if (!map) return
+  if (showScRiver.value) {
+    if (!scRiverLayer) {
+      const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+      scRiverLayer = L.tileLayer.wms(`${apiBase}/geoserver/hydro/wms`, {
+        layers: 'hydro:sc_river',
+        format: 'image/png',
+        transparent: true,
+        crs: L.CRS.EPSG4326,
+        minZoom: 2,
+        maxZoom: 18,
+        zIndex: 10
+      })
+    }
+    if (!map.hasLayer(scRiverLayer)) {
+      map.addLayer(scRiverLayer)
+    }
+  } else {
+    if (scRiverLayer && map.hasLayer(scRiverLayer)) {
+      map.removeLayer(scRiverLayer)
     }
   }
 }

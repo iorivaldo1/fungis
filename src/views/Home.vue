@@ -47,6 +47,21 @@
             :style="{ backgroundImage: `url('${card.bgIcon}')`, ...(card.bgIconStyle || {}) }"
             aria-hidden="true"
           ></div>
+          <div
+            v-else-if="Array.isArray(card.bgIcons) && card.bgIcons.length"
+            class="card-brand-bg-group"
+            :style="card.bgIconsStyle || undefined"
+            aria-hidden="true"
+          >
+            <img
+              v-for="(icon, iIndex) in card.bgIcons"
+              :key="typeof icon === 'string' ? `${icon}-${iIndex}` : `${icon.src}-${iIndex}`"
+              :src="typeof icon === 'string' ? icon : icon.src"
+              alt=""
+              class="card-brand-bg-item"
+              :style="typeof icon === 'string' ? undefined : icon.style"
+            />
+          </div>
           <div class="card-overlay" aria-hidden="true"></div>
 
           <div class="card-content">
@@ -333,6 +348,35 @@ onMounted(() => {
   opacity: 0.44;
 }
 
+.card-brand-bg-group {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  opacity: 0.34;
+  filter: drop-shadow(0 6px 14px rgba(0, 8, 7, 0.38));
+  transform-origin: right bottom;
+  transition:
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.card-brand-bg-item {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  display: block;
+}
+
+.card:hover .card-brand-bg-group {
+  transform: scale(1.05);
+  opacity: 0.58;
+}
+
 .card-overlay {
   position: absolute;
   inset: 0;
@@ -441,12 +485,14 @@ onMounted(() => {
 @media (prefers-reduced-motion: reduce) {
   .tab,
   .card,
-  .card-brand-bg {
+  .card-brand-bg,
+  .card-brand-bg-group {
     transition: none;
   }
 
   .card:hover,
-  .card:hover .card-brand-bg {
+  .card:hover .card-brand-bg,
+  .card:hover .card-brand-bg-group {
     transform: none;
   }
 }

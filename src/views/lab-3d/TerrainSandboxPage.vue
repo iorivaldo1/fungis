@@ -1,129 +1,247 @@
 <template>
-    <div class="test-page">
+    <div class="terrain-page">
         <div class="no-select" id="map"></div>
-        <button class="no-select" id="getDem" @click="HD1">T</button>
 
-        <div class="no-select" id="coordSwitchButton">
-            <span>显示坐标</span>
-            <button class="switch" @click="toggleCoord">
-                <span class="switch_circle" :class="{ 'circle_right': showCoord, 'circle_left': !showCoord }"></span>
-            </button>
-            <div id="coordInfoContainer" v-show="showCoord">
-                <span id="coord">{{ coordInfo }}</span>
+        <!-- 左上角：坐标显隐开关 + 说明按钮 -->
+        <div class="hud-top-left no-select">
+            <div class="hud-bar">
+                <button
+                    type="button"
+                    class="hud-toggle-btn"
+                    :class="{ 'is-active': showCoord }"
+                    :aria-pressed="showCoord"
+                    @click="toggleCoord"
+                >
+                    <svg viewBox="0 0 20 20" fill="none" class="hud-icon" aria-hidden="true">
+                        <circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.6" />
+                        <path d="M10 1.8V4.6M10 15.4V18.2M1.8 10H4.6M15.4 10H18.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                        <circle cx="10" cy="10" r="1.8" fill="currentColor" />
+                    </svg>
+                    <span>坐标拾取</span>
+                </button>
+
+                <span class="hud-divider" aria-hidden="true"></span>
+
+                <button
+                    type="button"
+                    class="hud-toggle-btn"
+                    :class="{ 'is-active': showPageInfo }"
+                    :aria-expanded="showPageInfo"
+                    @click="showPageInfo = !showPageInfo"
+                >
+                    <svg viewBox="0 0 20 20" fill="none" class="hud-icon" aria-hidden="true">
+                        <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.6" />
+                        <path d="M10 9.2V13.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                        <circle cx="10" cy="6.4" r="1" fill="currentColor" />
+                    </svg>
+                    <span>说明</span>
+                </button>
+            </div>
+
+            <div v-show="showCoord" class="coord-readout">
+                {{ coordInfo || '移动鼠标至地图查看经纬度' }}
+            </div>
+
+            <!-- 可折叠说明面板（深翠毛玻璃，与主站风格统一） -->
+            <div v-if="showPageInfo" class="guide-panel">
+                <div class="guide-header">
+                    <span class="guide-title">操作与数据说明</span>
+                    <button type="button" class="icon-btn" title="收起说明" aria-label="收起说明" @click="showPageInfo = false">
+                        <svg viewBox="0 0 16 16" fill="none" class="btn-svg" aria-hidden="true">
+                            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="guide-group">
+                    <div class="guide-label">地形框选</div>
+                    <p class="guide-text">点击左下角「框选生成 3D 地形」后在地图上拖拽矩形；覆盖范围为雅安市，单边建议小于 0.08°（约 8km）。</p>
+                </div>
+
+                <div class="guide-group">
+                    <div class="guide-label">数据来源</div>
+                    <p class="guide-text">DEM 采用自建 GeoServer WCS（FABDEM 30m），DOM 采用天地图 Zoom 18 级 WMTS 影像。</p>
+                </div>
+
+                <div class="guide-group">
+                    <div class="guide-label">3D 窗口交互</div>
+                    <p class="guide-text">拖拽标题栏移动窗口，拖拽边缘或右下角调整尺寸；左键旋转、右键平移、滚轮缩放。</p>
+                </div>
+
+                <div class="guide-group">
+                    <div class="guide-label">图层开关</div>
+                    <p class="guide-text">支持独立切换河流、桥梁、网格线框、点击查询与扩散圆环（ring_wave Shader）。</p>
+                </div>
             </div>
         </div>
 
+        <!-- 左下角：主操作按钮（框选生成 / 取消框选） -->
+        <div class="hud-bottom-left no-select">
+            <button
+                type="button"
+                class="primary-fab"
+                :class="{ 'is-selecting': isSelecting }"
+                @click="HD1"
+            >
+                <svg v-if="!isSelecting" viewBox="0 0 20 20" fill="none" class="fab-icon" aria-hidden="true">
+                    <path d="M3 6V4C3 3.45 3.45 3 4 3H6M14 3H16C16.55 3 17 3.45 17 4V6M17 14V16C17 16.55 16.55 17 16 17H14M6 17H4C3.45 17 3 16.55 3 16V14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                    <path d="M6.5 12.5L9 9.5L11.2 11.5L13.5 8.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <svg v-else viewBox="0 0 20 20" fill="none" class="fab-icon" aria-hidden="true">
+                    <path d="M5.5 5.5L14.5 14.5M14.5 5.5L5.5 14.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <span>{{ isSelecting ? '取消框选' : '框选生成 3D 地形' }}</span>
+            </button>
+            <div v-if="isSelecting" class="select-hint">在地图上按住鼠标左键拖拽矩形区域</div>
+        </div>
+
+        <!-- 非阻塞顶部提示条（替代原生 alert） -->
+        <transition name="notice-fade">
+            <div v-if="noticeText" class="notice-banner" :class="`is-${noticeType}`" role="status" aria-live="polite">
+                <span>{{ noticeText }}</span>
+                <button type="button" class="notice-close" aria-label="关闭提示" @click="noticeText = ''">
+                    <svg viewBox="0 0 16 16" fill="none" class="btn-svg" aria-hidden="true">
+                        <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                    </svg>
+                </button>
+            </div>
+        </transition>
+
+        <!-- 3D 浮动预览窗口（保留 Window_3D / .v_header / threeCon1 供 dragResize 与 Three.js 复用） -->
         <div class="viewer_3d" id="Window_3D" :style="{ visibility: show3DWindow ? 'visible' : 'hidden' }">
             <div class="v_header">
-                <span>DEM来源:FABDEM | DOM来源:天地图</span>
-                <div class="header_controls">
-                    <button class="viewer_ctrl_btns" id="reloadScene1" title="Reload View"
-                        @click="resetCamera">R</button>
-                    <button class="viewer_ctrl_btns close-btn" id="clo_con1" title="Close"
-                        @click="close3DWindow">X</button>
+                <div class="v_title_group">
+                    <span class="v_title">三维地形预览</span>
+                    <span class="v_meta">FABDEM 30m · 天地图 Zoom 18</span>
+                </div>
+                <div class="header_controls" @mousedown.stop>
+                    <button
+                        type="button"
+                        class="viewer_ctrl_btns"
+                        id="reloadScene1"
+                        title="重置视角"
+                        aria-label="重置视角"
+                        @click="resetCamera"
+                    >
+                        <svg viewBox="0 0 16 16" fill="none" class="btn-svg" aria-hidden="true">
+                            <path d="M13 8A5 5 0 1 1 11.4 4.35L13 5.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M13 2.5V5.8H9.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        class="viewer_ctrl_btns close-btn"
+                        id="clo_con1"
+                        title="关闭窗口"
+                        aria-label="关闭窗口"
+                        @click="close3DWindow"
+                    >
+                        <svg viewBox="0 0 16 16" fill="none" class="btn-svg" aria-hidden="true">
+                            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                        </svg>
+                    </button>
                 </div>
             </div>
+
             <div class="three_container" id="threeCon1" ref="threeContainer"></div>
-            <div class="sh_ctr_group">
-                <div class="sw_container no-select" @click="toggleRiver">
-                    <span>河流</span>
-                    <button class="switch" :class="{ 'switch_active': showRiver }">
-                        <span class="switch_circle"
-                            :class="{ 'circle_right': showRiver, 'circle_left': !showRiver }"></span>
-                    </button>
-                </div>
-                <div class="sw_container no-select" @click="toggleBridge">
-                    <span>桥梁</span>
-                    <button class="switch" :class="{ 'switch_active': showBridge }">
-                        <span class="switch_circle"
-                            :class="{ 'circle_right': showBridge, 'circle_left': !showBridge }"></span>
-                    </button>
-                </div>
-                <div class="sw_container no-select" @click="toggleGrid">
-                    <span>网格</span>
-                    <button class="switch" :class="{ 'switch_active': showGrid }">
-                        <span class="switch_circle"
-                            :class="{ 'circle_right': showGrid, 'circle_left': !showGrid }"></span>
-                    </button>
-                </div>
-                <div class="sw_container no-select" @click="toggleClickQuery">
-                    <span>点击查询</span>
-                    <button class="switch" :class="{ 'switch_active': showClickQuery }">
-                        <span class="switch_circle"
-                            :class="{ 'circle_right': showClickQuery, 'circle_left': !showClickQuery }"></span>
-                    </button>
-                </div>
-                <div class="sw_container no-select" @click="toggleRing">
-                    <span>扩散查询</span>
-                    <button class="switch" :class="{ 'switch_active': showRing }">
-                        <span class="switch_circle"
-                            :class="{ 'circle_right': showRing, 'circle_left': !showRing }"></span>
-                    </button>
-                </div>
+
+            <div class="sh_ctr_group no-select">
+                <button
+                    type="button"
+                    class="ctrl-chip"
+                    :class="{ 'is-active': showRiver }"
+                    :aria-pressed="showRiver"
+                    @click="toggleRiver"
+                >
+                    河流
+                </button>
+                <button
+                    type="button"
+                    class="ctrl-chip"
+                    :class="{ 'is-active': showBridge }"
+                    :aria-pressed="showBridge"
+                    @click="toggleBridge"
+                >
+                    桥梁
+                </button>
+                <button
+                    type="button"
+                    class="ctrl-chip"
+                    :class="{ 'is-active': showGrid }"
+                    :aria-pressed="showGrid"
+                    @click="toggleGrid"
+                >
+                    网格
+                </button>
+                <button
+                    type="button"
+                    class="ctrl-chip"
+                    :class="{ 'is-active': showClickQuery }"
+                    :aria-pressed="showClickQuery"
+                    @click="toggleClickQuery"
+                >
+                    点击查询
+                </button>
+                <button
+                    type="button"
+                    class="ctrl-chip"
+                    :class="{ 'is-active': showRing }"
+                    :aria-pressed="showRing"
+                    @click="toggleRing"
+                >
+                    扩散查询
+                </button>
+                <span class="resize-corner-grip" aria-hidden="true">
+                    <svg viewBox="0 0 12 12" fill="none">
+                        <path d="M10.5 4.5L4.5 10.5M10.5 8L8 10.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                    </svg>
+                </span>
             </div>
         </div>
 
-        <!-- 页面说明 -->
-        <div class="page-info" :class="{ 'info-collapsed': !showPageInfo }">
-            <div class="info-container" v-if="showPageInfo">
-                <div class="info-header">
-                    <div class="info-title">📌 页面说明</div>
-                    <div class="close-btn" @click="showPageInfo = false" title="收起">×</div>
-                </div>
-                <div class="info-section-title">🗺️ 地形生成</div>
-                <div class="info-item">• 点击左下角 <kbd>T</kbd> 按钮激活框选工具，在地图上框选区域生成3D地形</div>
-                <div class="info-item">• 数据覆盖范围：雅安市（地图上蓝色虚线框区域）</div>
-                <div class="info-item">• 框选边长限制：≤ 0.08° (约 8km)，过大会影响服务器性能</div>
-                <div class="info-section-title">📡 数据来源</div>
-                <div class="info-item">• <strong>DEM</strong>：自建 GeoServer WCS 服务，数据源 FABDEM，空间分辨率 30m</div>
-                <div class="info-item">• <strong>DOM</strong>：天地图 WMTS 影像服务，固定 Zoom 18 级，分辨率约 1.2m</div>
-                <div class="info-section-title">🧭 3D 窗口操作</div>
-                <div class="info-item">• 拖拽标题栏移动窗口，拖拽边缘调整窗口大小</div>
-                <div class="info-item">• 鼠标左键旋转视角，右键平移，滚轮缩放</div>
-                <div class="info-item">• 点击 <kbd>R</kbd> 重置相机视角，点击 <kbd>X</kbd> 关闭窗口</div>
-                <div class="info-section-title">🔧 功能开关</div>
-                <div class="info-item">• <strong>河流</strong> / <strong>桥梁</strong>：控制 3D 场景中河流线与桥梁标注的显示</div>
-                <div class="info-item">• <strong>网格</strong>：在 DOM 贴图与 DEM 线框之间切换（同一份网格，不重新下载地形）</div>
-                <div class="info-item">• <strong>点击查询</strong>：开启后可点击 3D 地形或二维地图查询经纬度与高程信息</div>
-                <div class="info-item">• <strong>扩散查询</strong>：点击位置叠加扩散圆环（ring_wave Shader），可与点击查询分开开关</div>
-                <div class="info-item">• <strong>显示坐标</strong>：左上角开关，鼠标悬停时实时显示地图坐标</div>
-            </div>
-            <div class="info-collapsed-icon" v-else @click="showPageInfo = true" title="展开说明">
-                <span>📌</span>
-            </div>
-        </div>
-
-        <!-- Simple Loading Overlay -->
+        <!-- 地形生成加载遮罩 -->
         <div v-if="loading" class="loading-overlay">
-            <div class="loading-spinner"></div>
-            <div>Loading Data...</div>
+            <div class="modal-card loading-card">
+                <div class="loading-spinner"></div>
+                <div class="loading-label">{{ loadingText }}</div>
+            </div>
         </div>
 
-        <!-- 下载进度条 -->
+        <!-- 瓦片下载进度遮罩 -->
         <div v-if="showDownloadProgress" class="progress-overlay">
-            <div class="progress-container">
-                <div class="progress-title">📥 正在下载瓦片...</div>
-                <div class="progress-info">
-                    <span>已下载: {{ loadedTiles }} / {{ totalTiles }}</span>
-                    <span>{{ Math.round(downloadProgress) }}%</span>
+            <div class="modal-card progress-container">
+                <div class="progress-header">
+                    <span class="progress-title">正在下载影像瓦片</span>
+                    <span class="progress-pct">{{ Math.round(downloadProgress) }}%</span>
                 </div>
                 <div class="progress-bar">
                     <div class="progress-fill" :style="{ width: downloadProgress + '%' }"></div>
                 </div>
+                <div class="progress-info">
+                    <span>已完成 {{ loadedTiles }} / {{ totalTiles }} 张</span>
+                    <span>Zoom 18</span>
+                </div>
             </div>
         </div>
 
-        <!-- 确认对话框遮罩 -->
+        <!-- 确认下载对话框 -->
         <div v-if="showTileInfo" class="dialog-overlay">
-            <div class="confirm-dialog">
-                <div class="dialog-title">📊 确认下载</div>
-                <div class="dialog-content">
-                    <div class="dialog-item">瓦片数量: <strong>{{ tileCount }}</strong> 张</div>
-                    <div class="dialog-item">Zoom等级: 18</div>
+            <div class="modal-card confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="tileDialogTitle">
+                <div id="tileDialogTitle" class="dialog-title">确认加载影像瓦片</div>
+                <p class="dialog-desc">当前框选范围较大，继续将下载以下天地图影像与注记瓦片。</p>
+                <div class="dialog-metrics">
+                    <div class="metric-cell">
+                        <span class="metric-label">瓦片数量</span>
+                        <span class="metric-value">{{ tileCount }} 张</span>
+                    </div>
+                    <div class="metric-cell">
+                        <span class="metric-label">影像层级</span>
+                        <span class="metric-value">Zoom 18</span>
+                    </div>
                 </div>
                 <div class="dialog-buttons">
-                    <button class="btn-confirm-dialog" @click="confirmDownload">✓ 确认下载</button>
-                    <button class="btn-cancel-dialog" @click="cancelSelection">✕ 取消</button>
+                    <button type="button" class="btn-cancel-dialog" @click="cancelSelection">取消</button>
+                    <button type="button" class="btn-confirm-dialog" @click="confirmDownload">开始生成</button>
                 </div>
             </div>
         </div>
@@ -198,7 +316,22 @@ const showGrid = ref(false)
 const showRing = ref(false)
 const showPageInfo = ref(false)
 const loading = ref(false)
+const loadingText = ref('正在生成三维地形...')
+const isSelecting = ref(false)
+const noticeText = ref('')
+const noticeType = ref('warning')
 const threeContainer = ref(null)
+let noticeTimer = null
+
+const showNotice = (msg, type = 'warning', duration = 3600) => {
+    noticeText.value = msg
+    noticeType.value = type
+    if (noticeTimer) clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => {
+        noticeText.value = ''
+        noticeTimer = null
+    }, duration)
+}
 
 // Download Progress State
 const showTileInfo = ref(false)
@@ -244,7 +377,7 @@ const toggleCoord = () => {
 const onMapMousemove = (e) => {
     const jd = e.lnglat.getLng().toFixed(5)
     const wd = e.lnglat.getLat().toFixed(5)
-    coordInfo.value = `经度:${jd}:纬度${wd}`
+    coordInfo.value = `${jd}° E  ·  ${wd}° N`
 }
 
 const resetCamera = () => {
@@ -296,6 +429,7 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
     click_geo_marker_query = null
     click_geo_marker_ring = null
 
+    loadingText.value = '正在获取 DEM 高程与天地图影像...'
     loading.value = true
     try {
 
@@ -392,7 +526,7 @@ const startTerrainGeneration = async (bbox_geo_expand) => {
 
     } catch (e) {
         console.error(e)
-        alert("Error loading data")
+        showNotice('地形数据加载失败，请缩小范围或稍后重试', 'error', 4800)
     } finally {
         loading.value = false
         showDownloadProgress.value = false
@@ -414,69 +548,81 @@ const cancelSelection = () => {
 }
 
 const HD1 = async () => {
-    clearOverLays(map, demOverLayerList)
-    show3DWindow.value = false // Reset visibility first
-    if (recTool) {
+    if (!recTool) return
+    if (isSelecting.value) {
+        recTool.removeEventListener('draw')
         recTool.clear()
-        recTool.open()
-        const bbox_geo = await getBbox(recTool)
+        isSelecting.value = false
+        return
+    }
 
-        const x_range = bbox_geo.getNorthEast().lng - bbox_geo.getSouthWest().lng
-        const y_range = bbox_geo.getNorthEast().lat - bbox_geo.getSouthWest().lat
+    clearOverLays(map, demOverLayerList)
+    show3DWindow.value = false
+    noticeText.value = ''
+    recTool.removeEventListener('draw')
+    recTool.clear()
+    recTool.open()
+    isSelecting.value = true
 
-        if (x_range >= 0.08 || y_range >= 0.08) {
-            alert('框选范围过大！请重新选择范围')
-            recTool.clear()
-            return
-        } else if (x_range <= 0.0003 || y_range <= 0.0003) {
-            alert('框选范围过小！请重新选择范围')
-            recTool.clear()
-            return
-        }
+    const bbox_geo = await getBbox(recTool)
+    isSelecting.value = false
 
-        // 计算与 WCS DEM 实际覆盖范围对齐后的扩展 BBox（失败则退回原始框选边界）
-        loading.value = true
-        let bbox_geo_expand = bbox_geo
-        try {
-            const [, bounds] = await setDEMUrl('elevation:sc_dem_fab', bbox_geo)
-            bbox_geo_expand = new window.T.LngLatBounds(
-                new window.T.LngLat(bounds[0], bounds[1]),
-                new window.T.LngLat(bounds[2], bounds[3])
-            )
-        } catch (e) {
-            console.warn('计算扩展 DEM 边界失败，使用原始框选边界', e)
-        } finally {
-            loading.value = false
-        }
+    const x_range = bbox_geo.getNorthEast().lng - bbox_geo.getSouthWest().lng
+    const y_range = bbox_geo.getNorthEast().lat - bbox_geo.getSouthWest().lat
 
-        // Calculate Tile Count using the EXPANDED BBox
-        const zoom = 18
-        const expMinX = bbox_geo_expand.getSouthWest().lng
-        const expMinY = bbox_geo_expand.getSouthWest().lat
-        const expMaxX = bbox_geo_expand.getNorthEast().lng
-        const expMaxY = bbox_geo_expand.getNorthEast().lat
+    if (x_range >= 0.08 || y_range >= 0.08) {
+        showNotice('框选范围过大（单边须小于 0.08°），请重新选择', 'warning')
+        recTool.clear()
+        return
+    } else if (x_range <= 0.0003 || y_range <= 0.0003) {
+        showNotice('框选范围过小，请拖动稍大区域后松开', 'warning')
+        recTool.clear()
+        return
+    }
 
-        const nw = lngLatToTile(expMinX, expMaxY, zoom)
-        const ne = lngLatToTile(expMaxX, expMaxY, zoom)
-        const sw = lngLatToTile(expMinX, expMinY, zoom)
-        const se = lngLatToTile(expMaxX, expMinY, zoom)
+    // 计算与 WCS DEM 实际覆盖范围对齐后的扩展 BBox（失败则退回原始框选边界）
+    loadingText.value = '正在计算 DEM 覆盖范围...'
+    loading.value = true
+    let bbox_geo_expand = bbox_geo
+    try {
+        const [, bounds] = await setDEMUrl('elevation:sc_dem_fab', bbox_geo)
+        bbox_geo_expand = new window.T.LngLatBounds(
+            new window.T.LngLat(bounds[0], bounds[1]),
+            new window.T.LngLat(bounds[2], bounds[3])
+        )
+    } catch (e) {
+        console.warn('计算扩展 DEM 边界失败，使用原始框选边界', e)
+    } finally {
+        loading.value = false
+    }
 
-        const minCol = Math.min(nw[0], sw[0])
-        const maxCol = Math.max(ne[0], se[0])
-        const minRow = Math.min(ne[1], se[1])
-        const maxRow = Math.max(nw[1], sw[1])
+    // Calculate Tile Count using the EXPANDED BBox
+    const zoom = 18
+    const expMinX = bbox_geo_expand.getSouthWest().lng
+    const expMinY = bbox_geo_expand.getSouthWest().lat
+    const expMaxX = bbox_geo_expand.getNorthEast().lng
+    const expMaxY = bbox_geo_expand.getNorthEast().lat
 
-        const count = (maxCol - minCol + 1) * (maxRow - minRow + 1)
-        // Double the count because we download IMG and CIA
-        tileCount.value = count * 2
-        totalTiles.value = count * 2
+    const nw = lngLatToTile(expMinX, expMaxY, zoom)
+    const ne = lngLatToTile(expMaxX, expMaxY, zoom)
+    const sw = lngLatToTile(expMinX, expMinY, zoom)
+    const se = lngLatToTile(expMaxX, expMinY, zoom)
 
-        if (tileCount.value > 200) {
-            pendingBbox = bbox_geo_expand
-            showTileInfo.value = true
-        } else {
-            startTerrainGeneration(bbox_geo_expand)
-        }
+    const minCol = Math.min(nw[0], sw[0])
+    const maxCol = Math.max(ne[0], se[0])
+    const minRow = Math.min(ne[1], se[1])
+    const maxRow = Math.max(nw[1], sw[1])
+
+    const count = (maxCol - minCol + 1) * (maxRow - minRow + 1)
+    // Double the count because we download IMG and CIA
+    tileCount.value = count * 2
+    totalTiles.value = count * 2
+
+    if (tileCount.value > 200) {
+        pendingBbox = bbox_geo_expand
+        showTileInfo.value = true
+    } else {
+        startTerrainGeneration(bbox_geo_expand)
     }
 }
 
@@ -977,6 +1123,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+    if (noticeTimer) {
+        clearTimeout(noticeTimer)
+        noticeTimer = null
+    }
     if (riverFetchTimer) {
         clearTimeout(riverFetchTimer)
         riverFetchTimer = null
@@ -995,11 +1145,12 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.test-page {
+.terrain-page {
     width: 100%;
     height: 100%;
     position: relative;
-    background-color: #000;
+    background-color: #041210;
+    font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 #map {
@@ -1011,129 +1162,320 @@ onUnmounted(() => {
     user-select: none;
 }
 
-#getDem {
-    position: absolute;
-    bottom: 100px;
-    left: 20px;
-    z-index: 450;
-    padding: 10px 15px;
-    background-color: rgba(30, 30, 40, 0.75);
-    color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 6px;
-    font-weight: bold;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: all 0.3s ease;
-}
-
-#getDem:hover {
-    background-color: rgba(60, 60, 80, 0.9);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    transform: translateY(-2px);
-}
-
-#coordSwitchButton {
+/* 左上角统一深翠控制栏 */
+.hud-top-left {
     position: absolute;
     top: 20px;
     left: 20px;
-    z-index: 450;
+    z-index: 560;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.hud-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: rgba(6, 23, 22, 0.86);
+    border: 1px solid rgba(94, 206, 144, 0.22);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 8, 7, 0.36);
+    backdrop-filter: blur(12px);
+    pointer-events: auto;
+}
+
+.hud-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: #c5ded6;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.hud-toggle-btn:hover {
+    color: #f1f8f5;
+    background: rgba(94, 206, 144, 0.1);
+}
+
+.hud-toggle-btn.is-active {
+    color: #5ece90;
+    background: rgba(0, 88, 66, 0.6);
+    border-color: rgba(94, 206, 144, 0.35);
+}
+
+.hud-toggle-btn:focus-visible,
+.primary-fab:focus-visible,
+.ctrl-chip:focus-visible,
+.viewer_ctrl_btns:focus-visible,
+.icon-btn:focus-visible,
+.btn-confirm-dialog:focus-visible,
+.btn-cancel-dialog:focus-visible,
+.notice-close:focus-visible {
+    outline: 2px solid #5ece90;
+    outline-offset: 2px;
+}
+
+.hud-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.hud-divider {
+    width: 1px;
+    height: 18px;
+    background: rgba(94, 206, 144, 0.16);
+}
+
+.coord-readout {
+    padding: 6px 12px;
+    background: rgba(6, 23, 22, 0.84);
+    border: 1px solid rgba(94, 206, 144, 0.18);
+    border-radius: 8px;
+    color: #e6f4ef;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    backdrop-filter: blur(10px);
+    pointer-events: auto;
+}
+
+/* 可折叠说明面板 */
+.guide-panel {
+    width: 312px;
+    max-width: calc(100vw - 40px);
+    padding: 16px;
+    background: rgba(6, 22, 21, 0.92);
+    border: 1px solid rgba(94, 206, 144, 0.24);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 8, 7, 0.48);
+    backdrop-filter: blur(14px);
+    color: #d6e9e2;
+    pointer-events: auto;
+}
+
+.guide-header {
     display: flex;
     align-items: center;
-    gap: 10px;
-    color: white;
-    background: rgba(0, 0, 0, 0.5);
-    padding: 5px 10px;
-    border-radius: 4px;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid rgba(94, 206, 144, 0.16);
 }
 
-.switch {
-    width: 40px;
-    height: 20px;
-    background: #333;
-    border-radius: 10px;
-    position: relative;
+.guide-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f1f8f5;
+    letter-spacing: 0.01em;
+}
+
+.guide-group {
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.guide-group:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.guide-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #5ece90;
+    margin-bottom: 4px;
+}
+
+.guide-text {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #a9c7bd;
+}
+
+.icon-btn {
+    width: 26px;
+    height: 26px;
     border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #9bb8ae;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.switch_circle {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: white;
+.icon-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f1f8f5;
+}
+
+.btn-svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+/* 左下角主操作按钮 */
+.hud-bottom-left {
     position: absolute;
-    top: 2px;
-    transition: all 0.3s;
-}
-
-.circle_left {
-    left: 2px;
-    background: #999;
-}
-
-.circle_right {
-    left: 22px;
-    background: #5ECE90;
-}
-
-.switch_active {
-    background: #1a6640;
-}
-
-.sh_ctr_group {
+    bottom: 24px;
+    left: 20px;
+    z-index: 460;
     display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 8px 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.03);
-    border-radius: 0 0 12px 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
 }
 
-.sw_container {
-    display: flex;
+.primary-fab {
+    display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 10px;
-    background: rgba(255, 255, 255, 0.07);
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 13px;
-    color: #ccc;
-    user-select: none;
-}
-
-.sw_container:hover {
-    background: rgba(255, 255, 255, 0.13);
-    color: #fff;
-}
-
-#coordInfoContainer {
-    background: rgba(0, 0, 0, 0.45);
-    color: #fff;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 13px;
+    padding: 11px 18px;
+    border-radius: 10px;
+    border: 1px solid rgba(94, 206, 144, 0.45);
+    background: linear-gradient(155deg, rgba(0, 102, 74, 0.94) 0%, rgba(0, 74, 56, 0.96) 100%);
+    color: #f2fbf7;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.2;
     white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 8, 7, 0.42);
+    backdrop-filter: blur(10px);
+    transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.16s ease, background-color 0.16s ease;
 }
 
+.primary-fab:hover {
+    transform: translateY(-2px);
+    border-color: rgba(94, 206, 144, 0.78);
+    background: linear-gradient(155deg, rgba(0, 122, 88, 0.96) 0%, rgba(0, 90, 68, 0.98) 100%);
+}
+
+.primary-fab.is-selecting {
+    border-color: rgba(251, 191, 36, 0.58);
+    background: rgba(120, 53, 15, 0.88);
+    color: #fef3c7;
+}
+
+.primary-fab.is-selecting:hover {
+    border-color: rgba(251, 191, 36, 0.82);
+    background: rgba(146, 64, 14, 0.94);
+}
+
+.fab-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+.select-hint {
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: rgba(6, 23, 22, 0.88);
+    border: 1px solid rgba(251, 191, 36, 0.32);
+    color: #fde68a;
+    font-size: 12px;
+    white-space: nowrap;
+    backdrop-filter: blur(8px);
+}
+
+/* 非阻塞顶部提示条 */
+.notice-banner {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1050;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(520px, calc(100vw - 40px));
+    padding: 9px 12px 9px 16px;
+    border-radius: 10px;
+    background: rgba(6, 23, 22, 0.94);
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    color: #fef3c7;
+    font-size: 13px;
+    line-height: 1.4;
+    box-shadow: 0 10px 28px rgba(0, 8, 7, 0.46);
+    backdrop-filter: blur(12px);
+}
+
+.notice-banner.is-error {
+    border-color: rgba(248, 113, 113, 0.48);
+    color: #fee2e2;
+}
+
+.notice-close {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: currentColor;
+    opacity: 0.72;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.16s ease, background-color 0.16s ease;
+}
+
+.notice-close:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.notice-fade-enter-active,
+.notice-fade-leave-active {
+    transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.notice-fade-enter-from,
+.notice-fade-leave-to {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+}
+
+/* 3D 浮动预览窗口 */
 .viewer_3d {
     position: absolute;
     top: 20px;
     right: 20px;
     width: 610px;
     height: 650px;
-    background-color: rgba(30, 30, 40, 0.75);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    max-width: calc(100vw - 40px);
+    max-height: calc(100vh - 40px);
+    background: rgba(6, 22, 21, 0.9);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(94, 206, 144, 0.24);
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(0, 8, 7, 0.56);
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    color: #fff;
+    color: #eef7f3;
     z-index: 500;
     user-select: none;
 }
@@ -1142,375 +1484,380 @@ onUnmounted(() => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 10px 15px;
-    background-color: rgba(255, 255, 255, 0.05);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    gap: 12px;
+    padding: 11px 14px 11px 16px;
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid rgba(94, 206, 144, 0.14);
+}
+
+.v_title_group {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.v_title {
     font-size: 14px;
+    font-weight: 600;
+    color: #f1f8f5;
+    white-space: nowrap;
+}
+
+.v_meta {
+    font-size: 12px;
+    color: #88a99e;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .header_controls {
     display: flex;
-    gap: 8px;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
 }
 
 .viewer_ctrl_btns {
-    width: 24px;
-    height: 24px;
-    border: none;
-    background-color: rgba(255, 255, 255, 0.15);
-    color: #fff;
-    border-radius: 4px;
+    width: 28px;
+    height: 28px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: #cde3db;
+    border-radius: 7px;
     cursor: pointer;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
 .viewer_ctrl_btns:hover {
-    background-color: rgba(255, 255, 255, 0.3);
+    background: rgba(94, 206, 144, 0.14);
+    border-color: rgba(94, 206, 144, 0.3);
+    color: #ffffff;
 }
 
 .viewer_ctrl_btns.close-btn:hover {
-    background-color: rgba(255, 60, 60, 0.6);
+    background: rgba(239, 68, 68, 0.24);
+    border-color: rgba(248, 113, 113, 0.4);
+    color: #fecaca;
 }
 
 .three_container {
     flex: 1;
     width: 100%;
     overflow: hidden;
-    background-color: rgba(0, 0, 0, 0.2);
+    background: #04100f;
 }
 
-.loading-overlay {
+.sh_ctr_group {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 30px 10px 14px;
+    border-top: 1px solid rgba(94, 206, 144, 0.14);
+    background: rgba(4, 16, 15, 0.68);
+}
+
+.ctrl-chip {
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: #a4c1b7;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.ctrl-chip:hover {
+    color: #eef7f3;
+    border-color: rgba(94, 206, 144, 0.28);
+    background: rgba(94, 206, 144, 0.09);
+}
+
+.ctrl-chip.is-active {
+    color: #5ece90;
+    border-color: rgba(94, 206, 144, 0.45);
+    background: rgba(0, 88, 66, 0.56);
+    font-weight: 600;
+}
+
+.resize-corner-grip {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.7);
+    right: 6px;
+    bottom: 6px;
+    width: 12px;
+    height: 12px;
+    color: rgba(144, 175, 165, 0.45);
+    pointer-events: none;
+}
+
+/* 统一深翠遮罩与对话框 */
+.loading-overlay,
+.progress-overlay,
+.dialog-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(2, 12, 11, 0.62);
+    backdrop-filter: blur(4px);
     z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.dialog-overlay {
+    z-index: 1010;
+}
+
+.modal-card {
+    background: rgba(7, 25, 24, 0.96);
+    border: 1px solid rgba(94, 206, 144, 0.26);
+    border-radius: 14px;
+    box-shadow: 0 20px 48px rgba(0, 6, 5, 0.58);
+    color: #eef7f3;
+}
+
+.loading-card {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    color: white;
-    font-size: 20px;
+    gap: 14px;
+    padding: 24px 32px;
 }
 
 .loading-spinner {
-    border: 4px solid #f3f3f3;
-    border-top: 4px solid #3498db;
+    width: 34px;
+    height: 34px;
+    border: 3px solid rgba(94, 206, 144, 0.18);
+    border-top-color: #5ece90;
     border-radius: 50%;
-    width: 40px;
-    height: 40px;
-    animation: spin 1s linear infinite;
-    margin-bottom: 20px;
+    animation: spin 0.9s linear infinite;
+}
+
+.loading-label {
+    font-size: 13.5px;
+    color: #cde3db;
+    white-space: nowrap;
 }
 
 @keyframes spin {
-    0% {
+    from {
         transform: rotate(0deg);
     }
 
-    100% {
+    to {
         transform: rotate(360deg);
     }
 }
 
-/* 进度条样式 */
-.progress-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.7);
-    z-index: 1000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.progress-container {
+    width: 332px;
+    max-width: 100%;
+    padding: 20px 22px;
 }
 
-.progress-container {
-    background: white;
-    padding: 20px;
-    border-radius: 12px;
-    width: 300px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+.progress-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 12px;
 }
 
 .progress-title {
-    font-size: 16px;
-    font-weight: bold;
-    margin-bottom: 15px;
-    color: #333;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #f1f8f5;
+}
+
+.progress-pct {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #5ece90;
+}
+
+.progress-bar {
+    height: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+
+.progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #5ece90);
+    transition: width 0.2s ease;
 }
 
 .progress-info {
     display: flex;
     justify-content: space-between;
     font-size: 12px;
-    color: #666;
-    margin-bottom: 8px;
-}
-
-.progress-bar {
-    height: 8px;
-    background: #eee;
-    border-radius: 4px;
-    overflow: hidden;
-}
-
-.progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #667eea, #764ba2);
-    transition: width 0.3s ease;
-}
-
-/* 确认对话框样式 */
-.dialog-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.6);
-    z-index: 1001;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    backdrop-filter: blur(2px);
+    font-variant-numeric: tabular-nums;
+    color: #88a99e;
 }
 
 .confirm-dialog {
-    background: white;
-    border-radius: 12px;
-    padding: 24px;
-    width: 320px;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
-    animation: slideIn 0.3s ease;
+    width: 348px;
+    max-width: 100%;
+    padding: 22px;
+    animation: dialogIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dialog-title {
-    font-size: 18px;
-    font-weight: bold;
-    color: #333;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.dialog-content {
-    margin-bottom: 24px;
-    background: #f8f9fa;
-    padding: 12px;
-    border-radius: 8px;
-}
-
-.dialog-item {
-    margin-bottom: 8px;
-    color: #555;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.dialog-item:last-child {
-    margin-bottom: 0;
-}
-
-.dialog-item strong {
-    color: #667eea;
     font-size: 16px;
+    font-weight: 600;
+    color: #f1f8f5;
+    margin-bottom: 8px;
+}
+
+.dialog-desc {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #9cb9b0;
+}
+
+.dialog-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(94, 206, 144, 0.12);
+}
+
+.metric-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.metric-label {
+    font-size: 12px;
+    color: #88a99e;
+}
+
+.metric-value {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 15px;
+    font-weight: 600;
+    color: #5ece90;
 }
 
 .dialog-buttons {
     display: flex;
-    gap: 12px;
+    gap: 10px;
 }
 
 .btn-confirm-dialog,
 .btn-cancel-dialog {
     flex: 1;
-    padding: 10px;
-    border: none;
-    border-radius: 6px;
-    font-size: 14px;
-    font-weight: 500;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.btn-confirm-dialog {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-}
-
-.btn-confirm-dialog:hover {
-    opacity: 0.9;
-    transform: translateY(-1px);
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .btn-cancel-dialog {
-    background: #f1f3f5;
-    color: #495057;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cde3db;
 }
 
 .btn-cancel-dialog:hover {
-    background: #e9ecef;
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
 }
 
-@keyframes slideIn {
+.btn-confirm-dialog {
+    border: 1px solid rgba(94, 206, 144, 0.48);
+    background: linear-gradient(155deg, #006b4f 0%, #00523c 100%);
+    color: #f1fbf6;
+}
+
+.btn-confirm-dialog:hover {
+    border-color: rgba(94, 206, 144, 0.78);
+    background: linear-gradient(155deg, #00825f 0%, #00664a 100%);
+}
+
+@keyframes dialogIn {
     from {
         opacity: 0;
-        transform: translateY(20px);
+        transform: translateY(10px) scale(0.98);
     }
 
     to {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateY(0) scale(1);
     }
 }
 
-.loading-spinner {
-    width: 40px;
-    height: 40px;
-    border: 4px solid #f3f3f3;
-    border-top: 4px solid #3498db;
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin-bottom: 10px;
-}
-
-@keyframes spin {
-    0% {
-        transform: rotate(0deg);
+@media (max-width: 720px) {
+    .hud-top-left {
+        top: 16px;
+        left: 14px;
     }
 
-    100% {
-        transform: rotate(360deg);
+    .hud-bottom-left {
+        bottom: 18px;
+        left: 14px;
+    }
+
+    .viewer_3d {
+        top: 72px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        height: 58vh;
+    }
+
+    .v_meta {
+        display: none;
     }
 }
 
-/* Page Info Styles (Copied from CesiumMap.vue) */
-.page-info {
-    position: absolute;
-    top: 80px;
-    left: 20px;
-    z-index: 550;
-    /* Increased z-index to be above viewer_3d (500) */
-    background: rgba(255, 255, 255, 0.95);
-    border-radius: 12px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    padding: 15px 20px;
-    min-width: 310px;
-    backdrop-filter: blur(10px);
-    user-select: none;
-    pointer-events: auto;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
+@media (prefers-reduced-motion: reduce) {
+    .hud-toggle-btn,
+    .primary-fab,
+    .ctrl-chip,
+    .viewer_ctrl_btns,
+    .icon-btn,
+    .notice-close,
+    .progress-fill,
+    .btn-confirm-dialog,
+    .btn-cancel-dialog,
+    .notice-fade-enter-active,
+    .notice-fade-leave-active {
+        transition: none;
+    }
 
-.page-info.info-collapsed {
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    overflow: hidden;
-    min-width: 0;
-}
+    .loading-spinner,
+    .confirm-dialog {
+        animation: none;
+    }
 
-.info-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-    border-bottom: 2px solid #5ECE90;
-    padding-bottom: 8px;
-}
-
-.page-info .info-title {
-    font-size: 16px;
-    font-weight: 600;
-    color: #333;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    background: none;
-    border-bottom: none;
-    padding: 0;
-    text-shadow: none;
-    margin-bottom: 0;
-}
-
-.close-btn {
-    cursor: pointer;
-    font-size: 20px;
-    color: #999;
-    line-height: 1;
-    padding: 0 5px;
-    transition: color 0.2s;
-}
-
-.close-btn:hover {
-    color: #333;
-}
-
-.info-collapsed-icon {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    cursor: pointer;
-}
-
-.info-collapsed-icon:hover {
-    background-color: rgba(0, 0, 0, 0.05);
-}
-
-.page-info .info-item {
-    font-size: 12.5px;
-    color: #555;
-    line-height: 1.8;
-    padding-left: 8px;
-    text-shadow: none;
-    user-select: none;
-}
-
-.page-info .info-item:hover {
-    background-color: transparent;
-}
-
-.page-info .info-section-title {
-    font-size: 12px;
-    font-weight: 700;
-    color: #2c6e8a;
-    margin-top: 8px;
-    margin-bottom: 2px;
-    padding-left: 4px;
-    letter-spacing: 0.03em;
-    user-select: none;
-}
-
-.page-info kbd {
-    display: inline-block;
-    padding: 0 5px;
-    font-size: 11px;
-    font-family: monospace;
-    line-height: 1.5;
-    background: #f0f0f0;
-    border: 1px solid #bbb;
-    border-radius: 3px;
-    color: #333;
+    .primary-fab:hover {
+        transform: none;
+    }
 }
 </style>

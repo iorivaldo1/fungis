@@ -239,14 +239,6 @@
             重置
           </button>
         </div>
-        <button
-          type="button"
-          class="btn-cross-compare"
-          title="将当前起终点带入 pgRouting 道路算路页进行对比"
-          @click="emit('compare-pgrouting')"
-        >
-          带入 pgRouting 对比
-        </button>
       </div>
     </div>
 </template>
@@ -299,7 +291,7 @@ const emit = defineEmits([
   'toggle-pick', 'update-markers', 'toggle-continuous',
   'clear-origins', 'remove-origin', 'clear-dests', 'remove-dest',
   'toggle-route-visibility', 'toggle-base-map', 'toggle-road-layer',
-  'plan', 'reset', 'analyze', 'focus-route', 'open-nav-guide', 'compare-pgrouting'
+  'plan', 'reset', 'analyze', 'focus-route', 'open-nav-guide'
 ])
 </script>
 
@@ -307,12 +299,12 @@ const emit = defineEmits([
 /* 路径规划浮动控制面板 */
 .route-panel {
   position: absolute;
-  top: 62px;
-  bottom: 16px;
-  right: 16px;
+  top: 20px;
+  bottom: 20px;
+  right: 20px;
   z-index: 1000;
   width: 350px;
-  max-height: calc(100vh - 78px);
+  max-height: calc(100vh - 40px);
   background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(6, 22, 26, 0.97) 100%);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -373,26 +365,6 @@ const emit = defineEmits([
   background: rgba(4, 18, 17, 0.86);
   flex-shrink: 0;
   box-shadow: 0 -8px 20px rgba(0, 10, 9, 0.42);
-}
-
-.btn-cross-compare {
-  width: 100%;
-  margin-top: 8px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid rgba(94, 206, 144, 0.24);
-  background: transparent;
-  color: #a7f3d0;
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
-}
-
-.btn-cross-compare:hover {
-  background: rgba(94, 206, 144, 0.12);
-  border-color: rgba(94, 206, 144, 0.45);
 }
 
 .mode-badge {
