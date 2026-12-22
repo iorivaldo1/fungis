@@ -259,7 +259,7 @@ const scXzqOpacity = ref(1)
 
 const SC_XZQ_MODES = [
   { value: 'auto', label: '自动', layers: [{ name: 'basemap:sc_xzq_layergroup', zIndex: 9 }] },
-  { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_point', zIndex: 9 }] },
+  { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_province_point', zIndex: 9 }] },
   { value: 'city', label: '市', layers: [{ name: 'basemap:sc_xzq_city_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_city_point', zIndex: 9 }] },
   { value: 'county', label: '县', layers: [{ name: 'basemap:sc_xzq_county_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_county_point', zIndex: 9 }] },
   { value: 'village', label: '乡', layers: [{ name: 'basemap:sc_xzq_village_point', zIndex: 9 }] }
@@ -1027,6 +1027,10 @@ const handleJsonClearAll = () => {
   flex-direction: column;
   gap: 6px;
   padding: 2px 10px 8px;
+}
+
+.xzq-controls .hud-seg-btn {
+  padding: 0 4px;
 }
 
 .xzq-opacity-row {

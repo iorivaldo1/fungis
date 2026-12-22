@@ -382,7 +382,7 @@ const scXzqOpacity = ref(1)
 
 const SC_XZQ_MODES = [
   { value: 'auto', label: '自动', layers: ['basemap:sc_xzq_layergroup'] },
-  { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_point'] },
+  { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon', 'basemap:sc_xzq_province_point'] },
   { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon', 'basemap:sc_xzq_city_point'] },
   { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon', 'basemap:sc_xzq_county_point'] },
   { value: 'village', label: '乡', layers: ['basemap:sc_xzq_village_point'] }
@@ -1379,6 +1379,10 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 6px;
   padding: 2px 8px 8px;
+}
+
+.xzq-controls .hud-seg-btn {
+  padding: 0 4px;
 }
 
 .xzq-opacity-row {
