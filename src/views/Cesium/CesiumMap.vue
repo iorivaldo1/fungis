@@ -77,13 +77,49 @@
               </span>
             </label>
 
-            <label class="layer-row" :class="{ 'is-active': showScXzq }">
-              <span class="layer-row-label">四川行政区</span>
-              <span class="hud-switch sm">
-                <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
-                <span class="hud-switch-track"></span>
-              </span>
-            </label>
+            <div class="layer-group-block" :class="{ 'is-active': showScXzq }">
+              <label class="layer-row">
+                <span class="layer-row-label">四川行政区</span>
+                <span class="hud-switch sm">
+                  <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
+                  <span class="hud-switch-track"></span>
+                </span>
+              </label>
+
+              <div v-if="showScXzq" class="xzq-controls">
+                <div class="hud-segmented sm" role="radiogroup" aria-label="行政区显示级别">
+                  <button
+                    v-for="item in SC_XZQ_MODES"
+                    :key="item.value"
+                    type="button"
+                    class="hud-seg-btn"
+                    role="radio"
+                    :aria-checked="scXzqMode === item.value"
+                    :class="{ active: scXzqMode === item.value }"
+                    @click="selectScXzqMode(item.value)"
+                  >
+                    {{ item.label }}
+                  </button>
+                </div>
+
+                <div class="xzq-opacity-row">
+                  <span class="xzq-opacity-label">透明度</span>
+                  <input
+                    v-model.number="scXzqOpacity"
+                    type="range"
+                    class="xzq-opacity-slider"
+                    min="0.15"
+                    max="1"
+                    step="0.05"
+                    aria-label="行政区图层透明度"
+                    @input="applyScXzqOpacity"
+                  />
+                  <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
+                </div>
+
+                <div v-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -341,11 +377,21 @@ const dockTools = computed(() => [
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const showScXzq = ref(false)
+const scXzqMode = ref('auto')
+const scXzqOpacity = ref(1)
+
+const SC_XZQ_MODES = [
+  { value: 'auto', label: '自动', layers: ['basemap:sc_xzq_layergroup'] },
+  { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_point'] },
+  { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon', 'basemap:sc_xzq_city_point'] },
+  { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon', 'basemap:sc_xzq_county_point'] },
+  { value: 'village', label: '乡', layers: ['basemap:sc_xzq_village_point'] }
+]
 
 let viewer = null
 let yaRiverLayer = null
 let scPeakLayer = null
-let scXzqLayer = null
+const scXzqLayersByMode = {}
 let handler = null
 let clickRedDotEntity = null
 
@@ -811,35 +857,69 @@ const toggleScPeak = () => {
   }
 }
 
-const toggleScXzq = () => {
-  if (showScXzq.value) {
-    if (!scXzqLayer) {
-      const west = Cesium.Math.toRadians(97.3474249673884);
-      const south = Cesium.Math.toRadians(26.04820739505527);
-      const east = Cesium.Math.toRadians(108.54256969503558);
-      const north = Cesium.Math.toRadians(34.31523870530208);
+const SC_XZQ_TILE_MATRIX_LABELS = [
+  "EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
+  "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
+  "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"
+]
 
-      const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
-        url: GEOSERVER_WMTS_URL,
-        layer: "basemap:sc_xzq_layergroup",
-        style: "",
-        format: "image/png",
-        tileMatrixSetID: "EPSG:900913",
-        tileMatrixLabels: ["EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
-          "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
-          "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"],
-        rectangle: new Cesium.Rectangle(west, south, east, north),
-        maximumLevel: 18,
-      });
-      scXzqLayer = viewer.imageryLayers.addImageryProvider(wmtsProvider);
-    } else {
-      scXzqLayer.show = true;
-    }
-  } else {
-    if (scXzqLayer) {
-      scXzqLayer.show = false;
-    }
+const createScXzqImageryLayer = (layerName) => {
+  const west = Cesium.Math.toRadians(97.3474249673884)
+  const south = Cesium.Math.toRadians(26.04820739505527)
+  const east = Cesium.Math.toRadians(108.54256969503558)
+  const north = Cesium.Math.toRadians(34.31523870530208)
+
+  const wmtsProvider = new Cesium.WebMapTileServiceImageryProvider({
+    url: GEOSERVER_WMTS_URL,
+    layer: layerName,
+    style: "",
+    format: "image/png",
+    tileMatrixSetID: "EPSG:900913",
+    tileMatrixLabels: SC_XZQ_TILE_MATRIX_LABELS,
+    rectangle: new Cesium.Rectangle(west, south, east, north),
+    maximumLevel: 18
+  })
+  const layer = viewer.imageryLayers.addImageryProvider(wmtsProvider)
+  layer.alpha = scXzqOpacity.value
+  return layer
+}
+
+const syncScXzqLayers = () => {
+  if (!viewer) return
+  Object.values(scXzqLayersByMode).forEach(list => {
+    list.forEach(layer => { layer.show = false })
+  })
+  if (!showScXzq.value) return
+
+  const mode = scXzqMode.value
+  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
+  if (!cfg) return
+
+  if (!scXzqLayersByMode[mode]) {
+    scXzqLayersByMode[mode] = cfg.layers.map(name => createScXzqImageryLayer(name))
   }
+  scXzqLayersByMode[mode].forEach(layer => {
+    layer.alpha = scXzqOpacity.value
+    layer.show = true
+  })
+}
+
+const toggleScXzq = () => {
+  syncScXzqLayers()
+}
+
+const selectScXzqMode = (mode) => {
+  if (scXzqMode.value === mode) return
+  scXzqMode.value = mode
+  if (showScXzq.value) {
+    syncScXzqLayers()
+  }
+}
+
+const applyScXzqOpacity = () => {
+  const active = scXzqLayersByMode[scXzqMode.value]
+  if (!active) return
+  active.forEach(layer => { layer.alpha = scXzqOpacity.value })
 }
 
 
@@ -1281,5 +1361,57 @@ onUnmounted(() => {
   color: var(--hud-text);
   line-height: 1.25;
   white-space: nowrap;
+}
+
+.layer-group-block {
+  border-radius: 7px;
+  border: 1px solid transparent;
+  transition: background-color 0.14s var(--hud-ease), border-color 0.14s var(--hud-ease);
+}
+
+.layer-group-block.is-active {
+  background: rgba(94, 206, 144, 0.08);
+  border-color: rgba(94, 206, 144, 0.22);
+}
+
+.xzq-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 8px;
+}
+
+.xzq-opacity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.xzq-opacity-label {
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  white-space: nowrap;
+}
+
+.xzq-opacity-slider {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  accent-color: #5ece90;
+  cursor: pointer;
+}
+
+.xzq-opacity-value {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--hud-text);
+  min-width: 30px;
+  text-align: right;
+}
+
+.xzq-mode-hint {
+  font-size: 10.5px;
+  color: var(--hud-text-muted);
+  line-height: 1.2;
 }
 </style>

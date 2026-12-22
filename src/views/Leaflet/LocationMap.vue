@@ -74,15 +74,51 @@
             </span>
           </label>
 
-          <label class="hud-switch-row is-plain">
-            <div class="hud-switch-meta">
-              <span class="hud-switch-label">四川行政区</span>
+          <div class="xzq-layer-group" :class="{ 'is-active': showScXzq }">
+            <label class="hud-switch-row is-plain">
+              <div class="hud-switch-meta">
+                <span class="hud-switch-label">四川行政区</span>
+              </div>
+              <span class="hud-switch">
+                <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
+                <span class="hud-switch-track"></span>
+              </span>
+            </label>
+
+            <div v-if="showScXzq" class="xzq-controls">
+              <div class="hud-segmented sm" role="radiogroup" aria-label="行政区显示级别">
+                <button
+                  v-for="item in SC_XZQ_MODES"
+                  :key="item.value"
+                  type="button"
+                  class="hud-seg-btn"
+                  role="radio"
+                  :aria-checked="scXzqMode === item.value"
+                  :class="{ active: scXzqMode === item.value }"
+                  @click="selectScXzqMode(item.value)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+
+              <div class="xzq-opacity-row">
+                <span class="xzq-opacity-label">透明度</span>
+                <input
+                  v-model.number="scXzqOpacity"
+                  type="range"
+                  class="xzq-opacity-slider"
+                  min="0.15"
+                  max="1"
+                  step="0.05"
+                  aria-label="行政区图层透明度"
+                  @input="applyScXzqOpacity"
+                />
+                <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
+              </div>
+
+              <div v-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
             </div>
-            <span class="hud-switch">
-              <input type="checkbox" v-model="showScXzq" @change="toggleScXzq" />
-              <span class="hud-switch-track"></span>
-            </span>
-          </label>
+          </div>
         </div>
       </div>
     </template>
@@ -218,6 +254,17 @@ const selectBaseLayer = (mode) => {
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const showScXzq = ref(false)
+const scXzqMode = ref('auto')
+const scXzqOpacity = ref(1)
+
+const SC_XZQ_MODES = [
+  { value: 'auto', label: '自动', layers: [{ name: 'basemap:sc_xzq_layergroup', zIndex: 9 }] },
+  { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_point', zIndex: 9 }] },
+  { value: 'city', label: '市', layers: [{ name: 'basemap:sc_xzq_city_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_city_point', zIndex: 9 }] },
+  { value: 'county', label: '县', layers: [{ name: 'basemap:sc_xzq_county_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_county_point', zIndex: 9 }] },
+  { value: 'village', label: '乡', layers: [{ name: 'basemap:sc_xzq_village_point', zIndex: 9 }] }
+]
+
 const activeBaseLayer = ref('dom')
 const showZj = ref(true)
 
@@ -231,7 +278,7 @@ let toomapDlgLayer = null
 let toomapZjLayer = null
 let yaRiverLayer = null
 let scPeakLayer = null
-let scXzqLayer = null
+const scXzqLayersByMode = {}
 
 // 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
 const CHENGDU_CENTER = [30.6595, 104.0657]
@@ -339,21 +386,47 @@ const toggleScPeak = () => {
   }
 }
 
-// 切换四川行政区（WMTS 图层组）
-const toggleScXzq = () => {
+// 同步四川行政区图层（支持自动比例尺模式与手动分级切换）
+const syncScXzqLayers = () => {
   if (!map) return
-  if (showScXzq.value) {
-    if (!scXzqLayer) {
-      scXzqLayer = createGeoServerWmtsLayer('basemap:sc_xzq_layergroup', SC_XZQ_BOUNDS, 9)
-    }
-    if (!map.hasLayer(scXzqLayer)) {
-      map.addLayer(scXzqLayer)
-    }
-  } else {
-    if (scXzqLayer && map.hasLayer(scXzqLayer)) {
-      map.removeLayer(scXzqLayer)
-    }
+  Object.values(scXzqLayersByMode).forEach(list => {
+    list.forEach(layer => {
+      if (map.hasLayer(layer)) map.removeLayer(layer)
+    })
+  })
+  if (!showScXzq.value) return
+
+  const mode = scXzqMode.value
+  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
+  if (!cfg) return
+
+  if (!scXzqLayersByMode[mode]) {
+    scXzqLayersByMode[mode] = cfg.layers.map(item =>
+      createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex)
+    )
   }
+  scXzqLayersByMode[mode].forEach(layer => {
+    layer.setOpacity(scXzqOpacity.value)
+    if (!map.hasLayer(layer)) map.addLayer(layer)
+  })
+}
+
+const toggleScXzq = () => {
+  syncScXzqLayers()
+}
+
+const selectScXzqMode = (mode) => {
+  if (scXzqMode.value === mode) return
+  scXzqMode.value = mode
+  if (showScXzq.value) {
+    syncScXzqLayers()
+  }
+}
+
+const applyScXzqOpacity = () => {
+  const active = scXzqLayersByMode[scXzqMode.value]
+  if (!active) return
+  active.forEach(layer => { layer.setOpacity(scXzqOpacity.value) })
 }
 
 const updateClickMarker = (latlng) => {
@@ -936,5 +1009,57 @@ const handleJsonClearAll = () => {
 
 :deep(.click-red-pin) {
   cursor: pointer;
+}
+
+.xzq-layer-group {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.xzq-layer-group.is-active {
+  background: rgba(94, 206, 144, 0.08);
+  border-color: rgba(94, 206, 144, 0.22);
+}
+
+.xzq-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 10px 8px;
+}
+
+.xzq-opacity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.xzq-opacity-label {
+  font-size: 11px;
+  color: var(--hud-text-muted);
+  white-space: nowrap;
+}
+
+.xzq-opacity-slider {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  accent-color: #5ece90;
+  cursor: pointer;
+}
+
+.xzq-opacity-value {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--hud-text);
+  min-width: 30px;
+  text-align: right;
+}
+
+.xzq-mode-hint {
+  font-size: 10.5px;
+  color: var(--hud-text-muted);
+  line-height: 1.2;
 }
 </style>
