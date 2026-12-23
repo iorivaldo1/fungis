@@ -617,5 +617,6 @@ onBeforeUnmount(() => {
   z-index: 0;
   pointer-events: none;
   display: block;
+  opacity: 0.15;
 }
 </style>

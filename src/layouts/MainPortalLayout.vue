@@ -1,8 +1,12 @@
 <template>
   <div class="portal-layout">
     <!-- 左侧导航：展开态显示完整菜单；收起态为 56px 图标轨道（Rail），悬停整体滑出预览 -->
-    <nav class="sidebar" :class="{ rail: isRail, peek: isRail && isPeek }" @mouseenter="onRailEnter"
-      @mouseleave="onRailLeave">
+    <nav
+      class="sidebar"
+      :class="{ rail: isRail, peek: isRail && isPeek }"
+      @mouseenter="onRailEnter"
+      @mouseleave="onRailLeave"
+    >
       <div class="sidebar-header" @click="toggleSidebar">
         <div class="logo">
           <IconLogo class="logo-icon" />
@@ -12,33 +16,65 @@
       </div>
 
       <div class="menu-items">
-        <router-link to="/" class="menu-item" active-class="active" exact-active-class="active" title="首页">
+        <router-link
+          to="/"
+          class="menu-item"
+          active-class="active"
+          exact-active-class="active"
+          @mouseenter="showTooltip($event, '首页')"
+          @mouseleave="hideTooltip"
+        >
           <IconHome />
           <span class="menu-text" v-show="!isCompact">首页</span>
         </router-link>
 
         <!-- 业务分组菜单：由 router/modules.config.js 单一数据源驱动 -->
-        <div v-for="group in menuGroups" :key="group.key" class="menu-group"
-          :class="{ expanded: expandedGroups[group.key] }">
-          <div class="menu-item parent" :class="{ active: route.meta.group === group.key }" :title="group.label"
-            @click="onGroupClick(group.key)">
+        <div
+          v-for="group in menuGroups"
+          :key="group.key"
+          class="menu-group"
+          :class="{ expanded: expandedGroups[group.key] }"
+        >
+          <div
+            class="menu-item parent"
+            :class="{ active: route.meta.group === group.key }"
+            @click="onGroupClick(group.key)"
+            @mouseenter="showTooltip($event, group.label)"
+            @mouseleave="hideTooltip"
+          >
             <component :is="ICONS[group.icon]" />
             <span class="menu-text" v-show="!isCompact">{{ group.label }}</span>
-            <IconArrow v-show="!isCompact" class="arrow-icon" :class="{ rotated: expandedGroups[group.key] }" width="16"
-              height="16" />
+            <IconArrow
+              v-show="!isCompact"
+              class="arrow-icon"
+              :class="{ rotated: expandedGroups[group.key] }"
+              width="16"
+              height="16"
+            />
           </div>
           <transition name="menu-slide">
             <div v-show="subVisible(group.key)" class="sub-menu">
               <template v-if="group.externalLinks">
-                <a v-for="link in group.externalLinks" :key="link.url" :href="link.url" target="_blank"
-                  class="menu-item sub">
+                <a
+                  v-for="link in group.externalLinks"
+                  :key="link.url"
+                  :href="link.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="menu-item sub"
+                >
                   <div class="sub-dot"></div>
                   <span class="menu-text">{{ link.title }}</span>
                 </a>
               </template>
               <template v-else>
-                <router-link v-for="item in group.items" :key="item.path" :to="item.path" class="menu-item sub"
-                  active-class="active">
+                <router-link
+                  v-for="item in group.items"
+                  :key="item.path"
+                  :to="item.path"
+                  class="menu-item sub"
+                  active-class="active"
+                >
                   <div class="sub-dot"></div>
                   <span class="menu-text">{{ item.title }}</span>
                 </router-link>
@@ -48,18 +84,54 @@
         </div>
       </div>
 
-      <!-- 底部系统设置 -->
+      <!-- 底部设置：默认关闭的飘雪彩蛋开关 + 后台设置 -->
       <div class="sidebar-footer">
-        <router-link to="/server-admin/login" class="menu-item gear-item" active-class="active" title="后台设置">
+        <button
+          type="button"
+          class="menu-item footer-toggle"
+          :class="{ 'is-enabled': snowEnabled }"
+          :aria-pressed="snowEnabled"
+          @click="toggleSnowEnabled"
+          @mouseenter="showTooltip($event, snowEnabled ? '关闭飘雪彩蛋' : '开启飘雪彩蛋')"
+          @mouseleave="hideTooltip"
+        >
+          <svg class="snow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="2" x2="12" y2="22" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+            <line x1="19.07" y1="4.93" x2="4.93" y2="19.07" />
+          </svg>
+          <span class="menu-text" v-show="!isCompact">飘雪氛围</span>
+          <span v-show="!isCompact" class="mini-switch" :class="{ on: snowEnabled }" aria-hidden="true">
+            <span class="mini-switch-knob"></span>
+          </span>
+        </button>
+
+        <router-link
+          to="/server-admin/login"
+          class="menu-item gear-item"
+          active-class="active"
+          @mouseenter="showTooltip($event, '后台设置')"
+          @mouseleave="hideTooltip"
+        >
           <IconGear />
           <span class="menu-text" v-show="!isCompact">后台设置</span>
         </router-link>
       </div>
     </nav>
 
+    <!-- 收起态暗色悬停 Tooltip -->
+    <div
+      v-if="tooltip.visible && isCompact"
+      class="rail-tooltip"
+      :style="{ top: `${tooltip.y}px` }"
+      role="tooltip"
+    >
+      {{ tooltip.text }}
+    </div>
+
     <!-- 右侧主体 -->
     <main class="main-content" ref="mainContentRef">
-      <!-- 游客 Token 就绪后再渲染视图，避免地图页在后端未就绪时反复闪烁 -->
       <div class="router-view-container" v-if="isReady">
         <router-view />
       </div>
@@ -68,7 +140,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import IconLogo from '../components/icons/IconLogo.vue'
 import IconChevronLeft from '../components/icons/IconChevronLeft.vue'
@@ -78,6 +150,7 @@ import IconGear from '../components/icons/IconGear.vue'
 import { ICONS } from '../components/icons/index.js'
 import { MODULE_GROUPS, routes } from '../router/modules.config.js'
 import { isFeatureEnabled, getMobileEntryVisible } from '@/utils/mapConfig.js'
+import { snowEnabled, toggleSnowEnabled } from '@/composables/usePortalPrefs.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -85,13 +158,21 @@ const router = useRouter()
 const mainContentRef = ref(null)
 const isReady = ref(false)
 
-// ---------- 菜单数据：由路由配置中心推导（path 为父子拼接后的完整路径） ----------
+// ---------- 菜单数据：由路由配置中心推导 ----------
 const collectMenuItems = (routeList, parentPath = '') => {
   const items = []
   for (const r of routeList) {
     const fullPath = r.path.startsWith('/') ? r.path : `${parentPath}/${r.path}`
     if (r.children) items.push(...collectMenuItems(r.children, fullPath))
-    else if (r.meta && r.meta.group) items.push({ path: fullPath, title: r.meta.title, group: r.meta.group, order: r.meta.menuOrder || 0, featureFlag: r.meta.featureFlag || null })
+    else if (r.meta && r.meta.group) {
+      items.push({
+        path: fullPath,
+        title: r.meta.title,
+        group: r.meta.group,
+        order: r.meta.menuOrder || 0,
+        featureFlag: r.meta.featureFlag || null
+      })
+    }
   }
   return items
 }
@@ -107,23 +188,34 @@ const menuGroups = computed(() =>
     }))
 )
 
-// 各分组展开状态：导航到某分组页面时自动展开该分组
+// 各分组展开状态
 const expandedGroups = ref({})
 watch(() => route.meta.group, (g) => { if (g) expandedGroups.value[g] = true }, { immediate: true })
 
 // ---------- 侧边栏收起：56px Icon Rail ----------
-const isRail = ref(true)                      // 默认保持收起为图标轨道（包含根路径首页）
-const isPeek = ref(false)                     // 图标轨道悬停时滑出完整菜单预览（覆盖在内容之上，不改变地图尺寸）
+const isRail = ref(true)
+const isPeek = ref(false)
 let peekTimer = null
 
 const subVisible = (key) => expandedGroups.value[key] && (!isRail.value || isPeek.value)
-// 紧凑态：已收起且未悬停预览（此时只显示图标，文字与箭头隐藏）
 const isCompact = computed(() => isRail.value && !isPeek.value)
 
+const tooltip = reactive({ visible: false, text: '', y: 0 })
+const showTooltip = (event, text) => {
+  if (!isCompact.value || !event?.currentTarget) return
+  const rect = event.currentTarget.getBoundingClientRect()
+  tooltip.text = text
+  tooltip.y = rect.top + rect.height / 2
+  tooltip.visible = true
+}
+const hideTooltip = () => {
+  tooltip.visible = false
+}
+
 const onGroupClick = (key) => {
-  // 图标轨道未预览时，点击分组先把菜单滑出；已滑出则正常折叠/展开
   if (isRail.value && !isPeek.value) {
     isPeek.value = true
+    hideTooltip()
     return
   }
   expandedGroups.value[key] = !expandedGroups.value[key]
@@ -132,16 +224,19 @@ const onGroupClick = (key) => {
 const onRailEnter = () => {
   if (!isRail.value) return
   if (peekTimer) clearTimeout(peekTimer)
-  peekTimer = setTimeout(() => { isPeek.value = true }, 120)
+  peekTimer = setTimeout(() => {
+    isPeek.value = true
+    hideTooltip()
+  }, 140)
 }
 const onRailLeave = () => {
+  hideTooltip()
   if (!isRail.value) return
   if (peekTimer) clearTimeout(peekTimer)
   peekTimer = setTimeout(() => { isPeek.value = false }, 180)
 }
 
-// 侧边栏展开/收起过渡动画耗时 300ms，在动画期间加锁，屏蔽中间过程的频繁重绘；
-// 动画结束时做一次精准校准，避免 WebGL 画布在过渡中反复清屏产生黑闪
+// 过渡期间屏蔽中间态频繁 resize
 let transitionTimer = null
 let isSidebarTransitioning = false
 const dispatchResize = () => window.dispatchEvent(new Event('resize'))
@@ -154,12 +249,12 @@ const notifySidebarTransition = () => {
   }, 320)
 }
 
-// 监听路由变化：切换页面（含回到根路径首页）时均保持收起为图标轨道
 watch(
   () => route.path,
   () => {
     isRail.value = true
     isPeek.value = false
+    hideTooltip()
     notifySidebarTransition()
   }
 )
@@ -167,20 +262,18 @@ watch(
 const toggleSidebar = () => {
   isRail.value = !isRail.value
   isPeek.value = false
+  hideTooltip()
   notifySidebarTransition()
 }
 
-// ---------- 主内容尺寸变化 → 通知所有地图/3D 画布自适应 ----------
+// ---------- 主内容尺寸变化 → 通知地图/3D 画布自适应 ----------
 let resizeObserver = null
 let animFrame = null
 let onTransitionStart = null
 let onTransitionEnd = null
 
 onMounted(async () => {
-  // 异步同步服务端静态配置中的功能开关（若本地已有配置则即时命中）
   getMobileEntryVisible().catch(() => {})
-
-  // 等待首次路由解析完成后立即渲染视图（公开演示页不再发送已失效的写死默认账号登录请求）
   if (!router.currentRoute.value.matched.length) {
     await router.isReady()
   }
@@ -230,72 +323,72 @@ onUnmounted(() => {
   display: flex;
   width: 100%;
   height: 100%;
+  background: #060D0E;
 }
 
-/* ---------- 侧边栏 ---------- */
+/* ---------- 暗色玻璃态侧边栏 ---------- */
 .sidebar {
   width: var(--sidebar-width);
   height: 100%;
-  background: linear-gradient(160deg,
-      #002a20 0%,
-      #004d3a 35%,
-      #006b50 65%,
-      #003d2e 100%);
-  border-right: 1px solid rgba(94, 206, 144, 0.12);
+  background: rgba(8, 16, 18, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   z-index: 1001;
-  box-shadow: 4px 0 24px rgba(0, 30, 20, 0.5);
+  box-shadow: 4px 0 28px rgba(0, 0, 0, 0.45);
   overflow: hidden;
-  transition: transform 0.3s ease, padding-left 0.3s ease, box-shadow 0.3s ease;
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), padding-left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.28s ease;
   position: relative;
   transform: translateX(0);
   user-select: none;
 }
 
-/* 图标轨道：整体左移，仅保留 56px 图标列 */
 .sidebar.rail {
   transform: translateX(calc(var(--sidebar-rail) - var(--sidebar-width)));
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
 }
 
-/* 收起时把内容整体推进到右侧 56px 可视列内，否则图标会因 290px 居中而滑到视口外 */
 .sidebar.rail:not(.peek) {
   padding-left: calc(var(--sidebar-width) - var(--sidebar-rail));
 }
 
-/* 悬停预览：整体滑回，覆盖在内容之上（不改变地图视口尺寸，避免重绘抖动） */
 .sidebar.rail.peek {
   transform: translateX(0);
   z-index: 1003;
-  box-shadow: 8px 0 32px rgba(0, 0, 0, 0.55);
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.65);
 }
 
 .sidebar-header {
-  color: var(--text-main);
-  font-size: 16px;
+  color: #F1F5F9;
+  font-size: 15px;
   font-weight: 600;
-  background: rgba(0, 77, 64, 0.4);
-  border-bottom: 1px solid rgba(219, 246, 222, 0.1);
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  letter-spacing: 0.5px;
+  background: rgba(6, 13, 14, 0.55);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  letter-spacing: 0.4px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: background 0.3s ease;
+  transition: background-color 0.2s ease;
   height: var(--header-height);
   flex-shrink: 0;
 }
 
 .sidebar-header:hover {
-  background: rgba(0, 77, 64, 0.6);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .collapse-icon {
-  transition: transform 0.3s ease;
+  color: #64748B;
+  transition: transform 0.28s ease, color 0.2s ease;
   flex-shrink: 0;
   margin-right: 12px;
+}
+
+.sidebar-header:hover .collapse-icon {
+  color: #E2E8F0;
 }
 
 .collapse-icon.rotated {
@@ -305,65 +398,92 @@ onUnmounted(() => {
 .logo {
   display: flex;
   align-items: center;
-  padding: 0 20px;
+  padding: 0 18px;
   gap: 10px;
   flex: 1;
   min-width: 0;
 }
 
 .logo .logo-icon {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
 }
 
 .logo-text {
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 1px;
-  color: var(--accent-color);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: #F1F5F9;
   white-space: nowrap;
 }
 
-/* ---------- 菜单 ---------- */
+/* ---------- 菜单项 ---------- */
 .menu-items {
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
   overflow-y: auto;
   overflow-x: hidden;
 }
 
 .menu-item {
+  position: relative;
   display: flex;
   align-items: center;
-  padding: 12px 20px;
-  color: rgba(255, 255, 255, 0.95);
+  padding: 10px 18px;
+  margin: 0 8px;
+  border-radius: 8px;
+  color: #64748B;
   text-decoration: none;
-  transition: background-color 0.2s ease;
+  border: none;
+  background: transparent;
+  width: calc(100% - 16px);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
   gap: 12px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
   line-height: 1.4;
   white-space: nowrap;
+  font-family: inherit;
 }
 
 .menu-item:hover {
-  background-color: rgba(94, 206, 144, 0.15);
-  color: var(--text-main);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #E2E8F0;
+}
+
+.menu-item:focus-visible {
+  outline: 2px solid #10B981;
+  outline-offset: -2px;
 }
 
 .menu-item svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   flex-shrink: 0;
 }
 
 .menu-item.active {
-  background-color: rgba(94, 206, 144, 0.2);
-  color: var(--accent-color);
-  border-left: 3px solid var(--accent-color);
+  background-color: rgba(16, 185, 129, 0.12);
+  color: #10B981;
+}
+
+.menu-item.active::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 22px;
+  border-radius: 0 3px 3px 0;
+  background: #10B981;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
 }
 
 .menu-group {
@@ -372,14 +492,13 @@ onUnmounted(() => {
 }
 
 .menu-item.parent {
-  cursor: pointer;
   justify-content: space-between;
 }
 
 .arrow-icon {
   margin-left: auto;
-  transition: transform 0.3s ease;
-  opacity: 0.7;
+  transition: transform 0.24s ease;
+  opacity: 0.6;
 }
 
 .arrow-icon.rotated {
@@ -388,15 +507,28 @@ onUnmounted(() => {
 
 .sub-menu {
   overflow: hidden;
-  background-color: rgba(0, 57, 46, 0.5);
+  padding: 2px 0 4px;
 }
 
 .menu-item.sub {
-  padding-left: 36px;
+  padding-left: 34px;
   padding-right: 12px;
-  font-size: 13px;
-  height: 40px;
-  white-space: nowrap;
+  font-size: 12.5px;
+  height: 36px;
+  color: #94A3B8;
+}
+
+.menu-item.sub:hover {
+  color: #F1F5F9;
+}
+
+.menu-item.sub.active {
+  color: #6EE7B7;
+  background-color: rgba(16, 185, 129, 0.1);
+}
+
+.menu-item.sub.active::before {
+  height: 16px;
 }
 
 .menu-item.sub .menu-text {
@@ -410,27 +542,36 @@ onUnmounted(() => {
   height: 4px;
   border-radius: 50%;
   background-color: currentColor;
-  opacity: 0.5;
-  margin-right: 8px;
+  opacity: 0.45;
+  margin-right: 6px;
+  flex-shrink: 0;
 }
 
 .menu-item.sub.active .sub-dot {
   opacity: 1;
-  box-shadow: 0 0 8px var(--accent-color);
+  background-color: #10B981;
 }
 
-/* ---------- 图标轨道（收起且未预览）：只留图标 ---------- */
+/* ---------- 图标轨道（收起且未预览） ---------- */
 .sidebar.rail:not(.peek) .menu-item {
+  width: 40px;
+  height: 40px;
+  margin: 2px auto;
   justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
+  padding: 0;
   gap: 0;
+}
+
+.sidebar.rail:not(.peek) .menu-item.active::before {
+  left: -8px;
+  height: 20px;
 }
 
 .sidebar.rail:not(.peek) .menu-text,
 .sidebar.rail:not(.peek) .arrow-icon,
 .sidebar.rail:not(.peek) .logo-text,
-.sidebar.rail:not(.peek) .collapse-icon {
+.sidebar.rail:not(.peek) .collapse-icon,
+.sidebar.rail:not(.peek) .mini-switch {
   display: none;
 }
 
@@ -447,16 +588,72 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.sidebar.rail:not(.peek) .menu-item.active {
-  border-left: none;
-  box-shadow: inset 3px 0 0 var(--accent-color);
-}
-
+/* ---------- 底部区域：飘雪彩蛋开关 + 设置 ---------- */
 .sidebar-footer {
   margin-top: auto;
-  border-top: 1px solid rgba(219, 246, 222, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
   padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   flex-shrink: 0;
+}
+
+.footer-toggle.is-enabled {
+  color: #6EE7B7;
+}
+
+.snow-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.mini-switch {
+  margin-left: auto;
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.mini-switch.on {
+  background: #10B981;
+}
+
+.mini-switch-knob {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #F1F5F9;
+  transform: translateX(0);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.mini-switch.on .mini-switch-knob {
+  transform: translateX(14px);
+}
+
+/* ---------- 暗色 Tooltip ---------- */
+.rail-tooltip {
+  position: fixed;
+  left: calc(var(--sidebar-rail) + 10px);
+  transform: translateY(-50%);
+  z-index: 1010;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(15, 28, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #F1F5F9;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
 }
 
 /* ---------- 主体内容 ---------- */
@@ -467,11 +664,11 @@ onUnmounted(() => {
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  transition: margin-left 0.3s ease;
+  transition: margin-left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   margin-left: 0;
 }
 
-.sidebar.rail~.main-content {
+.sidebar.rail ~ .main-content {
   margin-left: calc(var(--sidebar-rail) - var(--sidebar-width));
 }
 
@@ -484,7 +681,7 @@ onUnmounted(() => {
 /* ---------- 过渡动画 ---------- */
 .menu-slide-enter-active,
 .menu-slide-leave-active {
-  transition: all 0.3s ease-out;
+  transition: max-height 0.26s ease-out, opacity 0.22s ease-out;
   max-height: 480px;
 }
 

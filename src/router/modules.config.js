@@ -224,7 +224,7 @@ const portalRoutes = [
         path: 'location',
         name: 'CesiumLocation',
         component: () => import('../views/Cesium/CesiumMap.vue'),
-        meta: { group: 'map-workspace', title: 'Cesium 三维定位', icon: 'location', menuOrder: 4, preloadCesium: true,
+        meta: { group: 'map-workspace', title: 'Cesium 三维', icon: 'location', menuOrder: 4, preloadCesium: true,
           card: { tags: ['GPS信息', 'H5定位', '相机参数', '照片预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/cesium.svg', bgIconStyle: { width: '86px', height: '86px' } } }
       },
       {
@@ -262,7 +262,7 @@ const portalRoutes = [
         path: 'location',
         name: 'TianDiTuLocation',
         component: () => import('../views/TianDiTu/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: '天地图二维定位', icon: 'location', menuOrder: 1,
+        meta: { group: 'map-workspace', title: '天地图二维', icon: 'location', menuOrder: 1,
           card: { tags: ['天地图', '坐标定位', 'SHP/JSON', '地图测量'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/tianditu.svg', bgIconStyle: { width: '88px', height: '88px' } } }
       },
       // 已收口到 /lab3d/cesium-river（Tab 壳）
@@ -302,7 +302,7 @@ const portalRoutes = [
         path: 'location',
         name: 'BaiduLocation',
         component: () => import('../views/Baidu/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: '百度二维定位', icon: 'location', menuOrder: 3,
+        meta: { group: 'map-workspace', title: '百度二维', icon: 'location', menuOrder: 3,
           card: { tags: ['百度地图', 'BD09 定位', 'SHP/JSON', '照片预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/baidu-map.svg', bgIconStyle: { width: '86px', height: '86px' } } }
       },
       // 已收口到 /tools/baidu-crs（单页 + 模式胶囊）
@@ -402,7 +402,7 @@ const portalRoutes = [
         path: 'location',
         name: 'LeafletLocation',
         component: () => import('../views/Leaflet/LocationMap.vue'),
-        meta: { group: 'map-workspace', title: 'Leaflet 二维定位', icon: 'leaflet', menuOrder: 2,
+        meta: { group: 'map-workspace', title: 'Leaflet 二维', icon: 'leaflet', menuOrder: 2,
           card: { tags: ['Leaflet', '图层控制', 'SHP/JSON', '坐标定位'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/leaflet-leaf.svg', bgIconStyle: { width: '80px', height: '86px' } } }
       },
       // 已拆分为独立页面
