@@ -193,6 +193,83 @@
         </div>
       </div>
     </template>
+
+    <template #panel-settings>
+      <div class="hud-panel zoom-settings-hud">
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">滚轮缩放灵敏度</span>
+            <button type="button" class="settings-reset-link" @click="resetCesiumWheelPrefs">恢复默认</button>
+          </div>
+
+          <div class="hud-segmented sm" role="radiogroup" aria-label="滚轮缩放预设">
+            <button
+              v-for="preset in CESIUM_WHEEL_PRESETS"
+              :key="preset.key"
+              type="button"
+              class="hud-seg-btn"
+              role="radio"
+              :aria-checked="isWheelPresetActive(preset)"
+              :class="{ active: isWheelPresetActive(preset) }"
+              @click="applyCesiumWheelPreset(preset)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+
+          <div class="settings-slider-group">
+            <div class="settings-slider-head">
+              <label for="cesiumZoomFactorInput">滚轮步进系数</label>
+              <span class="settings-slider-val">{{ cesiumWheelPrefs.zoomFactor.toFixed(1) }}</span>
+            </div>
+            <div class="settings-slider-row">
+              <input
+                id="cesiumZoomFactorInput"
+                v-model.number="cesiumWheelPrefs.zoomFactor"
+                type="range"
+                class="hud-slider"
+                min="0.4"
+                max="6.0"
+                step="0.1"
+              />
+            </div>
+            <div class="settings-slider-hint">越小越精细（Cesium 原生默认 5.0）</div>
+          </div>
+
+          <div class="settings-slider-group">
+            <div class="settings-slider-head">
+              <label for="cesiumInertiaZoomInput">缩放惯性衰减</label>
+              <span class="settings-slider-val">{{ cesiumWheelPrefs.inertiaZoom.toFixed(2) }}</span>
+            </div>
+            <div class="settings-slider-row">
+              <input
+                id="cesiumInertiaZoomInput"
+                v-model.number="cesiumWheelPrefs.inertiaZoom"
+                type="range"
+                class="hud-slider"
+                min="0"
+                max="0.95"
+                step="0.05"
+              />
+            </div>
+            <div class="settings-slider-hint">0 为无惯性即停（原生默认 0.80）</div>
+          </div>
+        </div>
+
+        <div class="hud-section">
+          <div class="hud-section-head">
+            <span class="hud-section-title">辅助控件</span>
+          </div>
+          <label class="layer-row" :class="{ 'is-active': cesiumWheelPrefs.showZoomBar }">
+            <span class="layer-row-label">左下角拖拽缩放条</span>
+            <span class="hud-switch sm">
+              <input type="checkbox" v-model="cesiumWheelPrefs.showZoomBar" />
+              <span class="hud-switch-track"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </template>
     
     <template #dock-actions>
       <UploadBtn variant="dock" :map="viewerInstance" />
@@ -239,6 +316,12 @@ import IconChevronDown from '../../components/icons/IconChevronDown.vue'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
 import CesiumZoomControl from '@/components/CesiumZoomControl.vue'
+import {
+  cesiumWheelPrefs,
+  CESIUM_WHEEL_PRESETS,
+  applyCesiumWheelPreset,
+  resetCesiumWheelPrefs
+} from '@/composables/useCesiumWheelPrefs.js'
 import ClickInfoPanel from '@/components/ClickInfoPanel.vue'
 import LocatePanel from '@/components/LocatePanel.vue'
 import LocationTablePanel from '@/components/LocationTablePanel.vue'
@@ -375,8 +458,13 @@ const dockTools = computed(() => [
     short: '范围',
     disabled: !dmalResultVisible.value,
     badge: dmalResults.value.length || null
-  }
+  },
+  { key: 'settings', label: '交互设置', short: '设置', width: 268, compact: true }
 ])
+
+const isWheelPresetActive = (preset) =>
+  Math.abs(cesiumWheelPrefs.zoomFactor - preset.zoomFactor) < 0.01 &&
+  Math.abs(cesiumWheelPrefs.inertiaZoom - preset.inertiaZoom) < 0.01
 
 const showYaRiver = ref(false)
 const showScPeak = ref(false)
@@ -1423,5 +1511,76 @@ onUnmounted(() => {
   font-size: 10.5px;
   color: var(--hud-text-muted);
   line-height: 1.2;
+}
+
+/* ---------- 交互设置面板 ---------- */
+.zoom-settings-hud {
+  gap: 10px;
+}
+
+.settings-reset-link {
+  border: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hud-accent);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s var(--hud-ease), color 0.14s var(--hud-ease);
+}
+
+.settings-reset-link:hover {
+  background: var(--hud-accent-soft);
+  color: #86efac;
+}
+
+.settings-reset-link:focus-visible {
+  outline: 2px solid var(--hud-accent);
+  outline-offset: 1px;
+}
+
+.settings-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--hud-surface-recessed);
+  border: 1px solid var(--hud-border);
+}
+
+.settings-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--hud-text);
+}
+
+.settings-slider-head label {
+  cursor: pointer;
+}
+
+.settings-slider-val {
+  font-family: var(--hud-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-accent);
+}
+
+.settings-slider-row {
+  display: flex;
+  align-items: center;
+  height: 18px;
+}
+
+.settings-slider-hint {
+  font-size: 10.5px;
+  color: var(--hud-text-subtle);
+  line-height: 1.25;
 }
 </style>

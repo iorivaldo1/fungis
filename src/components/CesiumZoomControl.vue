@@ -1,5 +1,6 @@
 <template>
   <div
+    v-if="effectiveShowUi"
     class="cesium-zoom-control"
     :class="{ 'is-dragging': isDragging, 'is-fine': isFineMode, 'is-disabled': !isReady }"
     role="group"
@@ -103,6 +104,7 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import * as Cesium from 'cesium'
+import { cesiumWheelPrefs } from '@/composables/useCesiumWheelPrefs.js'
 
 const EARTH_EQUATOR_MPP = 156543.03392
 
@@ -111,6 +113,11 @@ const props = defineProps({
   viewer: {
     type: Object,
     default: null
+  },
+  // 是否显示左下角缩放条 UI（未显式传入时跟随共享设置 cesiumWheelPrefs.showZoomBar）
+  showUi: {
+    type: Boolean,
+    default: undefined
   },
   minZoom: {
     type: Number,
@@ -137,13 +144,23 @@ const props = defineProps({
   },
   canvasZoomFactor: {
     type: Number,
-    default: 2.0
+    default: undefined
   },
   canvasInertiaZoom: {
     type: Number,
-    default: 0.65
+    default: undefined
   }
 })
+
+const effectiveShowUi = computed(() =>
+  props.showUi !== undefined ? props.showUi : cesiumWheelPrefs.showZoomBar
+)
+const effectiveZoomFactor = computed(() =>
+  props.canvasZoomFactor !== undefined ? props.canvasZoomFactor : cesiumWheelPrefs.zoomFactor
+)
+const effectiveInertiaZoom = computed(() =>
+  props.canvasInertiaZoom !== undefined ? props.canvasInertiaZoom : cesiumWheelPrefs.inertiaZoom
+)
 
 const trackRef = ref(null)
 const isReady = ref(false)
@@ -611,35 +628,43 @@ function attachViewer(v) {
   const { camera, scene } = v
   const controller = scene.screenSpaceCameraController
 
-  // 提高 camera.changed 触发灵敏度（Cesium 默认 0.5 即变化 50% 才触发，微调时读数不刷新）
-  const prevPercentageChanged = camera.percentageChanged
-  camera.percentageChanged = Math.min(prevPercentageChanged ?? 0.5, 0.01)
-
   // 柔化画布默认滚轮缩放步进（默认 zoomFactor=5.0 + inertiaZoom=0.8 单格跳变过大）
   let prevZoomFactor = null
   let prevInertiaZoom = null
   if (props.tuneCanvasWheel && controller) {
     prevZoomFactor = controller.zoomFactor
     prevInertiaZoom = controller.inertiaZoom
-    controller.zoomFactor = props.canvasZoomFactor
-    controller.inertiaZoom = props.canvasInertiaZoom
+    controller.zoomFactor = effectiveZoomFactor.value
+    controller.inertiaZoom = effectiveInertiaZoom.value
   }
 
-  const onCameraUpdate = () => syncFromCamera()
-  camera.changed.addEventListener(onCameraUpdate)
-  camera.moveEnd.addEventListener(onCameraUpdate)
+  let prevPercentageChanged = null
+  let onCameraUpdate = null
+  if (effectiveShowUi.value) {
+    // 提高 camera.changed 触发灵敏度（Cesium 默认 0.5 即变化 50% 才触发，微调时读数不刷新）
+    prevPercentageChanged = camera.percentageChanged
+    camera.percentageChanged = Math.min(prevPercentageChanged ?? 0.5, 0.01)
 
-  syncFromCamera()
-  initSyncRaf = window.requestAnimationFrame(() => {
-    initSyncRaf = null
+    onCameraUpdate = () => syncFromCamera()
+    camera.changed.addEventListener(onCameraUpdate)
+    camera.moveEnd.addEventListener(onCameraUpdate)
+
     syncFromCamera()
-  })
+    initSyncRaf = window.requestAnimationFrame(() => {
+      initSyncRaf = null
+      syncFromCamera()
+    })
+  }
 
   detachViewerListeners = () => {
     if (isViewerAlive(v)) {
-      v.camera.changed.removeEventListener(onCameraUpdate)
-      v.camera.moveEnd.removeEventListener(onCameraUpdate)
-      v.camera.percentageChanged = prevPercentageChanged
+      if (onCameraUpdate) {
+        v.camera.changed.removeEventListener(onCameraUpdate)
+        v.camera.moveEnd.removeEventListener(onCameraUpdate)
+      }
+      if (prevPercentageChanged !== null) {
+        v.camera.percentageChanged = prevPercentageChanged
+      }
       if (props.tuneCanvasWheel && v.scene.screenSpaceCameraController) {
         if (prevZoomFactor !== null) v.scene.screenSpaceCameraController.zoomFactor = prevZoomFactor
         if (prevInertiaZoom !== null) v.scene.screenSpaceCameraController.inertiaZoom = prevInertiaZoom
@@ -649,9 +674,22 @@ function attachViewer(v) {
 }
 
 watch(
-  () => props.viewer,
-  (v) => attachViewer(v),
+  () => [props.viewer, effectiveShowUi.value],
+  ([v]) => attachViewer(v),
   { immediate: true }
+)
+
+// 滑块实时调节滚轮参数时原地更新 Cesium 控制器，无需解绑/重绑监听
+watch(
+  [effectiveZoomFactor, effectiveInertiaZoom],
+  ([zf, iz]) => {
+    const v = props.viewer
+    if (!props.tuneCanvasWheel || !isViewerAlive(v)) return
+    const controller = v.scene.screenSpaceCameraController
+    if (!controller) return
+    controller.zoomFactor = zf
+    controller.inertiaZoom = iz
+  }
 )
 
 onBeforeUnmount(() => {
