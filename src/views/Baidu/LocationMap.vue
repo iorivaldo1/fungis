@@ -3,12 +3,8 @@
     <!-- 面板插槽：右侧工具坞互斥展开，同一时刻只显示一个 -->
     <template #panel-click>
       <!-- 点击信息面板 -->
-      <ClickInfoPanel 
-        :point="clickPoint" 
-        v-model:checked="isClickChecked" 
-        @change="handleClickCheckedChange" 
-        crs="bd09" 
-      />
+      <ClickInfoPanel :point="clickPoint" v-model:checked="isClickChecked" @change="handleClickCheckedChange"
+        crs="bd09" />
     </template>
 
     <template #panel-locate>
@@ -18,42 +14,24 @@
 
     <template #panel-shp>
       <!-- SHP 文件面板 -->
-      <ShpPanel 
-        default-crs="bd09"
-        @add-layer="handleShpAddLayer" 
-        @toggle-layer="handleShpToggleLayer" 
-        @delete-layer="handleShpDeleteLayer" 
-        @focus-layer="handleShpFocusLayer" 
-        @focus-feature="handleShpFocusFeature"
-        @toggle-label-field="handleShpToggleLabelField"
-        @change-layer-style="rebuildShpLayer"
-        @clear-all="handleShpClearAll" 
-      />
+      <ShpPanel default-crs="bd09" @add-layer="handleShpAddLayer" @toggle-layer="handleShpToggleLayer"
+        @delete-layer="handleShpDeleteLayer" @focus-layer="handleShpFocusLayer" @focus-feature="handleShpFocusFeature"
+        @toggle-label-field="handleShpToggleLabelField" @change-layer-style="rebuildShpLayer"
+        @clear-all="handleShpClearAll" />
     </template>
 
     <template #panel-json>
       <!-- JSON 文件面板 -->
-      <JsonPanel 
-        default-crs="bd09"
-        @add-layer="handleJsonAddLayer" 
-        @toggle-layer="handleJsonToggleLayer" 
-        @delete-layer="handleJsonDeleteLayer" 
-        @focus-layer="handleJsonFocusLayer" 
-        @focus-feature="handleJsonFocusFeature"
-        @toggle-label-field="handleJsonToggleLabelField"
-        @clear-all="handleJsonClearAll" 
-      />
+      <JsonPanel default-crs="bd09" @add-layer="handleJsonAddLayer" @toggle-layer="handleJsonToggleLayer"
+        @delete-layer="handleJsonDeleteLayer" @focus-layer="handleJsonFocusLayer"
+        @focus-feature="handleJsonFocusFeature" @toggle-label-field="handleJsonToggleLabelField"
+        @clear-all="handleJsonClearAll" />
     </template>
 
     <template #panel-points>
       <!-- 定位结果表格面板 -->
-      <LocationTablePanel 
-        :points="locationList" 
-        @toggle-visible="handleToggleVisible"
-        @delete-item="handleDeleteItem"
-        @focus-item="handleFocusItem"
-        @clear-all="handleClear"
-      />
+      <LocationTablePanel :points="locationList" @toggle-visible="handleToggleVisible" @delete-item="handleDeleteItem"
+        @focus-item="handleFocusItem" @clear-all="handleClear" />
     </template>
 
     <template #dock-actions>
@@ -81,7 +59,7 @@ import JsonPanel from '@/components/JsonPanel.vue'
 import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 import { renderGeoJsonToBaidu, flashFeatureBaidu, renderGeoJsonLabelsBaidu } from '@/utils/shpMapRenderer.js'
 
-const BAIDU_AK = 'MUBHlQKKLvig0Ia3QEAOzio46qq6foiT'
+const BAIDU_AK = 'AxVe9colXOQnWbzwFlqe11GBPGKFBBx6'
 
 const mapInstance = shallowRef(null)
 const clickPoint = ref(null)
@@ -497,4 +475,3 @@ onUnmounted(() => {
   width: 100%;
 }
 </style>
-

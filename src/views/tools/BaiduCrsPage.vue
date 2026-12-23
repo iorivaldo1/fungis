@@ -16,19 +16,11 @@
           </div>
           <div class="input-row">
             <label>经度(WGS84):</label>
-            <input
-              v-model.number="coord.state.lng"
-              type="text"
-              placeholder="如 103.00776047764998"
-              style="width: 160px"
-            />
+            <input v-model.number="coord.state.lng" type="text" placeholder="如 103.00776047764998"
+              style="width: 160px" />
             <label>纬度:</label>
-            <input
-              v-model.number="coord.state.lat"
-              type="text"
-              placeholder="如 29.98998525259998"
-              style="width: 160px"
-            />
+            <input v-model.number="coord.state.lat" type="text" placeholder="如 29.98998525259998"
+              style="width: 160px" />
             <button @click="coord.addPoint">确定</button>
           </div>
           <div v-if="coord.state.resultHtml" class="result-row" v-html="coord.state.resultHtml"></div>
@@ -53,15 +45,8 @@
             <input v-model="layer.visible" type="checkbox" @change="slice.toggleLayer(idx)" />
             {{ layer.name }}
           </label>
-          <input
-            v-model.number="layer.opacity"
-            class="opacity-slider"
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            @input="slice.updateLayerOpacity(idx)"
-          />
+          <input v-model.number="layer.opacity" class="opacity-slider" type="range" min="0" max="1" step="0.05"
+            @input="slice.updateLayerOpacity(idx)" />
           <span class="opacity-val">{{ (layer.opacity * 100).toFixed(0) }}%</span>
         </div>
       </div>
@@ -69,13 +54,8 @@
 
     <!-- 模式胶囊：放底部中间——上游左侧是说明/信息面板，右侧是图层面板，百度 logo 在左下 -->
     <div class="mode-switcher">
-      <button
-        v-for="item in MODES"
-        :key="item.key"
-        :class="{ active: mode === item.key }"
-        :title="item.description"
-        @click="switchMode(item.key)"
-      >
+      <button v-for="item in MODES" :key="item.key" :class="{ active: mode === item.key }" :title="item.description"
+        @click="switchMode(item.key)">
         {{ item.label }}
       </button>
     </div>
@@ -102,7 +82,7 @@ import { createSliceMode, SLICE_DEFAULT_VIEW } from './baiduCrs/sliceMode'
  * 地图脚本异步且只有一份，所以 adapter 要等 loadBaiduMapScript 之后才创建。
  */
 
-const BAIDU_AK = 'MUBHlQKKLvig0Ia3QEAOzio46qq6foiT'
+const BAIDU_AK = 'AxVe9colXOQnWbzwFlqe11GBPGKFBBx6'
 
 const MODES = [
   {
