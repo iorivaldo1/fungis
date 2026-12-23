@@ -451,12 +451,16 @@
         </div>
       </transition>
     </aside>
+
+    <!-- 左下角可拖拽精细缩放条 -->
+    <CesiumZoomControl :viewer="viewerInstance" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, reactive, onMounted, onUnmounted } from 'vue'
 import IconChevronDown from '../../components/icons/IconChevronDown.vue'
+import CesiumZoomControl from '@/components/CesiumZoomControl.vue'
 import * as Cesium from 'cesium'
 import { getTiandituToken } from '@/utils/tiandituToken.js'
 import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js'
@@ -482,6 +486,7 @@ const yanchangLoading = ref(false)
 const yanchangParams = reactive({ ...DEFAULT_YANCHANG_RIVER_PARAMS })
 
 let viewer = null
+const viewerInstance = shallowRef(null)
 let primitives = {}
 let handler = null
 let riverEffectController = null
@@ -619,6 +624,8 @@ const initCesium = () => {
 
   // 监听相机变化
   viewer.camera.changed.addEventListener(updateCameraInfo)
+  viewer.camera.moveEnd.addEventListener(updateCameraInfo)
+  viewerInstance.value = viewer
   // 初始化时立即更新一次
   updateCameraInfo()
 
@@ -1301,6 +1308,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  viewerInstance.value = null
   disposeRealisticRiver()
   disposeYanchangRiver()
   if (handler) {

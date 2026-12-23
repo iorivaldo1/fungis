@@ -55,14 +55,18 @@
                 <span>📌</span>
             </div>
         </div>
+
+        <!-- 左下角可拖拽精细缩放条 -->
+        <CesiumZoomControl :viewer="viewerInstance" />
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import IconChevronDown from '../../components/icons/IconChevronDown.vue';
+import CesiumZoomControl from '@/components/CesiumZoomControl.vue';
 import { registerImageryViewModels } from './cesiumRiver/shared.js';
 import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js';
 import * as wmtsSource from './cesiumRiver/wmtsSource.js';
@@ -87,6 +91,7 @@ const props = defineProps({
 const emit = defineEmits(['update:sourceKey'])
 
 const cesiumContainer = ref(null);
+const viewerInstance = shallowRef(null);
 const showPageInfo = ref(false);
 let viewer = null;
 let clickHandler = null;
@@ -186,6 +191,8 @@ onMounted(() => {
 
     // 监听相机变化
     viewer.camera.changed.addEventListener(updateCameraInfo);
+    viewer.camera.moveEnd.addEventListener(updateCameraInfo);
+    viewerInstance.value = viewer;
     // 初始化时立即更新一次
     updateCameraInfo();
 
@@ -215,6 +222,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+    viewerInstance.value = null;
     sourceGen += 1
     if (sourceHandle) {
         try { sourceHandle.dispose() } catch (e) { console.error('[CesiumRiverPage] 数据源清理失败:', e) }

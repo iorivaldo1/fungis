@@ -220,6 +220,9 @@
           </div>
         </div>
       </div>
+
+      <!-- 左下角可拖拽精细缩放条 -->
+      <CesiumZoomControl :viewer="viewerInstance" />
     </div>
   </MapWorkspaceShell>
 </template>
@@ -235,6 +238,7 @@ import 'cesium/Build/Cesium/Widgets/widgets.css'
 import IconChevronDown from '../../components/icons/IconChevronDown.vue'
 import UploadBtn from '@/components/UploadBtn.vue'
 import LocationBtn from '@/components/LocationBtn.vue'
+import CesiumZoomControl from '@/components/CesiumZoomControl.vue'
 import ClickInfoPanel from '@/components/ClickInfoPanel.vue'
 import LocatePanel from '@/components/LocatePanel.vue'
 import LocationTablePanel from '@/components/LocationTablePanel.vue'
@@ -989,6 +993,7 @@ const initCesium = () => {
 
   // 监听相机变化
   viewer.camera.changed.addEventListener(updateCameraInfo)
+  viewer.camera.moveEnd.addEventListener(updateCameraInfo)
 
   // 初始化时立即更新一次
   updateCameraInfo()
@@ -1101,6 +1106,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  viewerInstance.value = null
   if (handler) {
     handler.destroy()
   }
