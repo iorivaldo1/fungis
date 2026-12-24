@@ -47,6 +47,50 @@ export function createResilientWorldTerrain(Cesium, options = {}) {
 export function patchCesiumTerrainClampCache(Cesium, viewer) {
   if (!Cesium || !viewer || viewer.isDestroyed?.()) return
 
+  const applyPatchToSurface = () => {
+    const surface = viewer.scene?.globe?._surface
+    if (!surface) return false
+    const surfaceProto = Object.getPrototypeOf(surface)
+    if (!surfaceProto || surfaceProto.__fungisLodSyncPatched) return true
+
+    if (typeof surfaceProto.endFrame === 'function') {
+      const origEndFrame = surfaceProto.endFrame
+      surfaceProto.endFrame = function (frameState) {
+        if (
+          frameState?.passes?.render &&
+          frameState.mode !== Cesium.SceneMode.MORPHING &&
+          Array.isArray(this._tileToUpdateHeights) &&
+          this._tileToUpdateHeights.length > 0
+        ) {
+          for (let i = 0; i < this._tileToUpdateHeights.length; i++) {
+            const tile = this._tileToUpdateHeights[i]
+            if (
+              !tile ||
+              tile._lastSelectionResult !== 2 ||
+              !tile.data?.mesh ||
+              !tile.customData ||
+              tile.customData.size === 0
+            ) {
+              continue
+            }
+            const terrainData = tile.data.terrainData
+            if (terrainData && typeof terrainData.wasCreatedByUpsampling === 'function' && terrainData.wasCreatedByUpsampling()) {
+              continue
+            }
+            for (const data of tile.customData) {
+              if (data && typeof data.level === 'number' && data.level > tile.level) {
+                data.level = tile.level - 1
+              }
+            }
+          }
+        }
+        return origEndFrame.call(this, frameState)
+      }
+      surfaceProto.__fungisLodSyncPatched = true
+    }
+    return true
+  }
+
   const applyPatchToTile = (tile) => {
     if (!tile) return false
     const proto = Object.getPrototypeOf(tile)
@@ -90,6 +134,7 @@ export function patchCesiumTerrainClampCache(Cesium, viewer) {
   }
 
   const tryApply = () => {
+    applyPatchToSurface()
     const roots = viewer.scene?.globe?._surface?._levelZeroTiles
     if (Array.isArray(roots) && roots.length > 0) {
       return applyPatchToTile(roots[0])

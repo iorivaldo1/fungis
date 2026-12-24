@@ -1,4 +1,5 @@
 import { wgs84ToGcj02, gcj02ToBd09 } from '@/utils/baiduUtils.js'
+import { patchCesiumTerrainClampCache } from '@/utils/cesiumTerrain.js'
 import * as Cesium from 'cesium'
 import proj4 from 'proj4'
 import L from 'leaflet'
@@ -716,6 +717,9 @@ export function flashFeatureCesium(viewer, feature, highlightColor = '#ff0055', 
 
   // 清除上一次选中的高亮
   clearCesiumHighlight(viewer)
+  patchCesiumTerrainClampCache(Cesium, viewer)
+  const heightRef =
+    Cesium.HeightReference.CLAMP_TO_TERRAIN ?? Cesium.HeightReference.CLAMP_TO_GROUND
 
   // 计算要素的经纬度范围跨度（估算水平/垂直米数）
   const spanLngMeters = Math.abs(maxLng - minLng) * 111000 * Math.cos((lat * Math.PI) / 180)
@@ -758,7 +762,7 @@ export function flashFeatureCesium(viewer, feature, highlightColor = '#ff0055', 
     const haloStartTime = Date.now()
     const haloEntity = viewer.entities.add({
       id: `selected_highlight_halo_${Date.now()}`,
-      position: Cesium.Cartesian3.fromDegrees(lng, lat),
+      position: Cesium.Cartesian3.fromDegrees(lng, lat, 0),
       point: {
         pixelSize: new Cesium.CallbackProperty(() => {
           const progress = ((Date.now() - haloStartTime) % 1800) / 1800
@@ -770,21 +774,19 @@ export function flashFeatureCesium(viewer, feature, highlightColor = '#ff0055', 
           return colorObj.withAlpha(Math.max(0, 1.0 - progress * 0.9))
         }, false),
         outlineWidth: 3,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY
+        heightReference: heightRef
       }
     })
 
     const coreEntity = viewer.entities.add({
       id: `selected_highlight_core_${Date.now()}`,
-      position: Cesium.Cartesian3.fromDegrees(lng, lat),
+      position: Cesium.Cartesian3.fromDegrees(lng, lat, 0),
       point: {
         color: colorObj,
         pixelSize: 18,
         outlineColor: Cesium.Color.WHITE,
         outlineWidth: 3,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY
+        heightReference: heightRef
       },
       label: labelText ? {
         text: String(labelText),
@@ -795,8 +797,7 @@ export function flashFeatureCesium(viewer, feature, highlightColor = '#ff0055', 
         outlineWidth: 3,
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         pixelOffset: new Cesium.Cartesian2(0, -24),
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY
+        heightReference: heightRef
       } : undefined
     })
 
@@ -824,7 +825,7 @@ export function flashFeatureCesium(viewer, feature, highlightColor = '#ff0055', 
           entity.billboard = undefined
         }
         if (entity.point) {
-          entity.point.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND
+          entity.point.heightReference = heightRef
         }
       }
       viewer.dataSources.add(ds)

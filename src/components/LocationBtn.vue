@@ -47,6 +47,7 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import L from 'leaflet'
 import IconLocation from '@/components/icons/IconLocation.vue'
 import { wgs84ToGcj02, gcj02ToBd09 } from '@/utils/baiduUtils.js'
+import { patchCesiumTerrainClampCache } from '@/utils/cesiumTerrain.js'
 
 // 按需获取 Cesium，避免 Leaflet/百度/天地图页面被迫拉取 11MB+ 的 cesium.js
 let cesiumApi = typeof window !== 'undefined' ? window.Cesium || null : null
@@ -423,41 +424,68 @@ const applyLocationToMap = async ({ longitude, latitude, isIp, city }) => {
   if (!m) return
 
   if (currentMapType === 'cesium') {
+    const reqId = locateRequestId
     const Cesium = await loadCesiumApi()
-    if (!isActive.value || !Cesium) return
+    if (!isActive.value || !Cesium || reqId !== locateRequestId || m.isDestroyed?.()) return
+
+    patchCesiumTerrainClampCache(Cesium, m)
+
     try {
       m.entities.removeById('currentLocation')
     } catch (_) {}
 
+    const heightRef =
+      Cesium.HeightReference.CLAMP_TO_TERRAIN ?? Cesium.HeightReference.CLAMP_TO_GROUND
+
     m.entities.add({
       id: 'currentLocation',
-      position: Cesium.Cartesian3.fromDegrees(longitude, latitude),
+      position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 0),
       point: {
         color: isIp ? Cesium.Color.ORANGE : Cesium.Color.BLUE,
         pixelSize: 10,
         outlineColor: Cesium.Color.WHITE,
         outlineWidth: 3,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY
+        heightReference: heightRef,
+        scaleByDistance: new Cesium.NearFarScalar(500, 1.15, 120000, 0.55)
       },
       label: {
         text: isIp ? `IP定位: ${city}` : '当前位置',
         font: '14px sans-serif',
         fillColor: Cesium.Color.WHITE,
         style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        outlineWidth: 2,
+        outlineColor: Cesium.Color.fromCssColorString('#0f172a'),
+        outlineWidth: 3,
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         pixelOffset: new Cesium.Cartesian2(0, -15),
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY
+        heightReference: heightRef,
+        scaleByDistance: new Cesium.NearFarScalar(500, 1.0, 120000, 0.65)
       }
     })
 
+    const carto = Cesium.Cartographic.fromDegrees(longitude, latitude)
+    let groundHeight = m.scene?.globe?.getHeight(carto)
+    if (!Number.isFinite(groundHeight) && m.terrainProvider && typeof Cesium.sampleTerrainMostDetailed === 'function') {
+      try {
+        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 1200))
+        const updated = await Promise.race([
+          Cesium.sampleTerrainMostDetailed(m.terrainProvider, [carto]).catch(() => null),
+          timeoutPromise
+        ])
+        const sampledHeight = updated?.[0]?.height
+        if (Number.isFinite(sampledHeight)) {
+          groundHeight = sampledHeight
+        }
+      } catch (_) {}
+    }
+
+    if (!isActive.value || reqId !== locateRequestId || m.isDestroyed?.()) return
+
+    const baseHeight = Number.isFinite(groundHeight) ? Math.max(0, groundHeight) : 0
     const offsetDistance = isIp ? 10000 : 800
     const offsetLat = latitude - offsetDistance / 111320
 
     m.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(longitude, offsetLat, isIp ? 20000 : 1500),
+      destination: Cesium.Cartesian3.fromDegrees(longitude, offsetLat, baseHeight + (isIp ? 20000 : 1500)),
       duration: 1.5,
       orientation: {
         heading: Cesium.Math.toRadians(0),

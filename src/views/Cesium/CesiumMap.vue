@@ -381,10 +381,12 @@ let idCounter = 1
 
 const isCollapsed = ref(true)
 
-const updateClickMarker = (cartesian) => {
+const updateClickMarker = () => {
   if (!viewer) return
   if (isClickChecked.value && clickPoint.value) {
-    const pos = cartesian || Cesium.Cartesian3.fromDegrees(clickPoint.value.lng, clickPoint.value.lat)
+    const pos = Cesium.Cartesian3.fromDegrees(clickPoint.value.lng, clickPoint.value.lat, 0)
+    const heightRef =
+      Cesium.HeightReference.CLAMP_TO_TERRAIN ?? Cesium.HeightReference.CLAMP_TO_GROUND
     if (!clickRedDotEntity) {
       clickRedDotEntity = viewer.entities.add({
         id: 'click_red_dot',
@@ -394,7 +396,8 @@ const updateClickMarker = (cartesian) => {
           pixelSize: 10,
           outlineColor: Cesium.Color.WHITE,
           outlineWidth: 2,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+          heightReference: heightRef,
+          scaleByDistance: new Cesium.NearFarScalar(500, 1.15, 120000, 0.55)
         }
       })
     } else {
@@ -437,6 +440,7 @@ const dmalResultVisible = ref(false)
 const isDmalResultCollapsed = ref(false)
 const dmalResults = ref([])
 let lastInputCartesian = null
+let lastInputCoord = null
 const isDmalLoading = ref(false)
 
 // 右侧工具坞入口：结果类面板无数据时置灰，避免抽屉空开
@@ -520,17 +524,23 @@ const handleLocate = ({ longitude, latitude, rawX, rawY }) => {
 
   const addPointEntity = (height) => {
     const pointId = `input_point_${Date.now()}_${currentId}`
-    lastInputCartesian = Cesium.Cartesian3.fromDegrees(longitude, latitude, height)
+    const safeHeight = Number.isFinite(height) ? height : 0
+    lastInputCartesian = Cesium.Cartesian3.fromDegrees(longitude, latitude, safeHeight)
+    lastInputCoord = { lng: longitude, lat: latitude, fallbackHeight: safeHeight }
+
+    const heightRef =
+      Cesium.HeightReference.CLAMP_TO_TERRAIN ?? Cesium.HeightReference.CLAMP_TO_GROUND
 
     const entity = viewer.entities.add({
       id: pointId,
-      position: lastInputCartesian,
+      position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 0),
       point: {
         color: Cesium.Color.fromCssColorString('#2563eb'),
         pixelSize: 10,
         outlineColor: Cesium.Color.WHITE,
         outlineWidth: 2,
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        heightReference: heightRef,
+        scaleByDistance: new Cesium.NearFarScalar(500, 1.15, 120000, 0.55)
       },
       label: {
         text: `ID: ${currentId} (${rawX.toFixed(2)}, ${rawY.toFixed(2)})`,
@@ -541,7 +551,7 @@ const handleLocate = ({ longitude, latitude, rawX, rawY }) => {
         outlineWidth: 3,
         verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
         pixelOffset: new Cesium.Cartesian2(0, -20),
-        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+        heightReference: heightRef,
       }
     })
 
@@ -554,13 +564,13 @@ const handleLocate = ({ longitude, latitude, rawX, rawY }) => {
       latitude,
       rawX,
       rawY,
-      height,
+      height: safeHeight,
       visible: true
     }
     locationList.value.push(item)
 
     viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, height + 5000),
+      destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, Math.max(0, safeHeight) + 5000),
       duration: 1.5,
       complete: () => {
         dmalToolVisible.value = true
@@ -628,6 +638,7 @@ const handleClear = () => {
   })
   dmalResults.value = []
   lastInputCartesian = null
+  lastInputCoord = null
 }
 
 // SHP 图层渲染与交互处理
@@ -1275,8 +1286,16 @@ const initCesium = () => {
   addToomapLayer()
 
   viewer.scene.preRender.addEventListener(() => {
-    if (dmalToolVisible.value && lastInputCartesian) {
-      const canvasPos = Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene, lastInputCartesian)
+    if (dmalToolVisible.value && lastInputCoord) {
+      const liveH = viewer.scene.globe?.getHeight(
+        Cesium.Cartographic.fromDegrees(lastInputCoord.lng, lastInputCoord.lat)
+      )
+      const pos = Cesium.Cartesian3.fromDegrees(
+        lastInputCoord.lng,
+        lastInputCoord.lat,
+        Number.isFinite(liveH) ? liveH : (lastInputCoord.fallbackHeight ?? 0)
+      )
+      const canvasPos = Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene, pos)
       if (canvasPos) {
         dmalToolPos.x = canvasPos.x + 20
         dmalToolPos.y = canvasPos.y - 20
@@ -1289,13 +1308,17 @@ const initCesium = () => {
   handler.setInputAction((click) => {
     // 更新点击位置的经纬度
     if (isClickChecked.value) {
-      const cartesian = viewer.scene.pickPosition(click.position) || viewer.camera.pickEllipsoid(click.position, viewer.scene.globe.ellipsoid)
+      const ray = viewer.camera.getPickRay(click.position)
+      const cartesian =
+        (ray && viewer.scene.globe?.pick(ray, viewer.scene)) ||
+        viewer.scene.pickPosition(click.position) ||
+        viewer.camera.pickEllipsoid(click.position, viewer.scene.globe.ellipsoid)
       if (cartesian) {
         const cartographic = Cesium.Cartographic.fromCartesian(cartesian)
         const longitude = Cesium.Math.toDegrees(cartographic.longitude)
         const latitude = Cesium.Math.toDegrees(cartographic.latitude)
         clickPoint.value = { lng: longitude, lat: latitude }
-        updateClickMarker(cartesian)
+        updateClickMarker()
       }
     }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
