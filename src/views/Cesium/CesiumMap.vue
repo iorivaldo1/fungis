@@ -117,7 +117,8 @@
                   <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
                 </div>
 
-                <div v-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
+                <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
+                <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
               </div>
             </div>
           </div>
@@ -329,8 +330,9 @@ import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
 import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
 import { copyText } from '@/utils/clipboard'
-import { createResilientWorldTerrain } from '@/utils/cesiumTerrain.js'
+import { createResilientWorldTerrain, patchCesiumTerrainClampCache } from '@/utils/cesiumTerrain.js'
 import { renderGeoJsonToCesium, flashFeatureCesium, clearCesiumHighlight, renderGeoJsonLabelsCesium, clearGeoJsonLabelsCesium } from '@/utils/shpMapRenderer.js'
+import scXzqPoints from '@/assets/scXzqPoints.json'
 
 
 const router = useRouter()
@@ -470,20 +472,33 @@ const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const showScXzq = ref(false)
 const scXzqMode = ref('auto')
+const scXzqAutoLevel = ref('county')
 const scXzqOpacity = ref(1)
 
 const SC_XZQ_MODES = [
-  { value: 'auto', label: '自动', layers: ['basemap:sc_xzq_layergroup'] },
-  { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon', 'basemap:sc_xzq_province_point'] },
-  { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon', 'basemap:sc_xzq_city_point'] },
-  { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon', 'basemap:sc_xzq_county_point'] },
-  { value: 'village', label: '乡', layers: ['basemap:sc_xzq_village_point'] }
+  { value: 'auto', label: '自动' },
+  { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon'], vectorLabels: true },
+  { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon'], vectorLabels: true },
+  { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon'], vectorLabels: true },
+  { value: 'village', label: '乡', layers: ['basemap:sc_xzq_village_point'], vectorLabels: false }
 ]
+
+const SC_XZQ_LEVEL_LABELS = {
+  province: '省',
+  city: '市',
+  county: '县',
+  village: '乡'
+}
+
+const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
+
+const SC_THREE_PREFECTURES = new Set(['513200', '513300', '513400'])
 
 let viewer = null
 let yaRiverLayer = null
 let scPeakLayer = null
 const scXzqLayersByMode = {}
+const scXzqLabelSourcesByMode = {}
 let handler = null
 let clickRedDotEntity = null
 
@@ -969,11 +984,120 @@ const createScXzqImageryLayer = (layerName) => {
     tileMatrixSetID: "EPSG:900913",
     tileMatrixLabels: SC_XZQ_TILE_MATRIX_LABELS,
     rectangle: new Cesium.Rectangle(west, south, east, north),
-    maximumLevel: 18
+    maximumLevel: 17
   })
   const layer = viewer.imageryLayers.addImageryProvider(wmtsProvider)
   layer.alpha = scXzqOpacity.value
   return layer
+}
+
+const createScXzqLabelDataSource = (mode) => {
+  const points = scXzqPoints[mode] || []
+  const ds = new Cesium.CustomDataSource(`sc_xzq_labels_${mode}`)
+  const alpha = Math.min(1, Math.max(0.35, scXzqOpacity.value))
+
+  points.forEach(pt => {
+    const pos = Cesium.Cartesian3.fromDegrees(pt.lng, pt.lat)
+    const text = `${pt.name}\n${pt.gb}`
+
+    if (mode === 'province') {
+      ds.entities.add({
+        position: pos,
+        label: {
+          text,
+          font: 'bold 18px "Microsoft YaHei", sans-serif',
+          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
+          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
+          outlineWidth: 4,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+          verticalOrigin: Cesium.VerticalOrigin.CENTER,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      })
+    } else if (mode === 'city') {
+      const isChengdu = pt.gb === '510100'
+      const isThreePref = SC_THREE_PREFECTURES.has(pt.gb)
+      const entityOpt = {
+        position: pos,
+        label: {
+          text,
+          font: 'bold 13px "Microsoft YaHei", sans-serif',
+          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
+          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
+          outlineWidth: 4,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+          verticalOrigin: isThreePref ? Cesium.VerticalOrigin.CENTER : Cesium.VerticalOrigin.BOTTOM,
+          pixelOffset: isThreePref ? Cesium.Cartesian2.ZERO : new Cesium.Cartesian2(0, isChengdu ? -12 : -9),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      }
+      if (!isThreePref) {
+        entityOpt.point = {
+          pixelSize: isChengdu ? 8 : 6,
+          color: Cesium.Color.RED.withAlpha(alpha),
+          outlineColor: (isChengdu ? Cesium.Color.RED : Cesium.Color.WHITE).withAlpha(alpha),
+          outlineWidth: isChengdu ? 2 : 1,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      }
+      ds.entities.add(entityOpt)
+    } else if (mode === 'county') {
+      ds.entities.add({
+        position: pos,
+        point: {
+          pixelSize: 6,
+          color: Cesium.Color.RED.withAlpha(alpha),
+          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
+          outlineWidth: 1,
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        },
+        label: {
+          text,
+          font: 'bold 12px "Microsoft YaHei", sans-serif',
+          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
+          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          pixelOffset: new Cesium.Cartesian2(0, -8),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      })
+    }
+  })
+
+  viewer.dataSources.add(ds)
+  return ds
+}
+
+const applyScXzqLabelAlpha = (ds, opacity) => {
+  if (!ds) return
+  const alpha = Math.min(1, Math.max(0.35, opacity))
+  ds.entities.values.forEach(entity => {
+    if (entity.label) {
+      entity.label.fillColor = Cesium.Color.BLACK.withAlpha(alpha)
+      entity.label.outlineColor = Cesium.Color.WHITE.withAlpha(alpha)
+    }
+    if (entity.point) {
+      entity.point.color = Cesium.Color.RED.withAlpha(alpha)
+      if (entity.point.outlineColor) {
+        const cur = entity.point.outlineColor.getValue(Cesium.JulianDate.now())
+        if (cur) entity.point.outlineColor = cur.withAlpha(alpha)
+      }
+    }
+  })
+}
+
+const resolveActiveScXzqKey = () => {
+  return scXzqMode.value === 'auto' ? scXzqAutoLevel.value : scXzqMode.value
 }
 
 const syncScXzqLayers = () => {
@@ -981,37 +1105,57 @@ const syncScXzqLayers = () => {
   Object.values(scXzqLayersByMode).forEach(list => {
     list.forEach(layer => { layer.show = false })
   })
+  Object.values(scXzqLabelSourcesByMode).forEach(ds => {
+    ds.show = false
+  })
   if (!showScXzq.value) return
 
-  const mode = scXzqMode.value
-  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
-  if (!cfg) return
+  const key = resolveActiveScXzqKey()
+  const cfg = SC_XZQ_MODES.find(item => item.value === key)
+  if (!cfg || !cfg.layers) return
 
-  if (!scXzqLayersByMode[mode]) {
-    scXzqLayersByMode[mode] = cfg.layers.map(name => createScXzqImageryLayer(name))
+  if (!scXzqLayersByMode[key]) {
+    scXzqLayersByMode[key] = cfg.layers.map(name => createScXzqImageryLayer(name))
   }
-  scXzqLayersByMode[mode].forEach(layer => {
+  scXzqLayersByMode[key].forEach(layer => {
     layer.alpha = scXzqOpacity.value
     layer.show = true
   })
+
+  if (cfg.vectorLabels) {
+    if (!scXzqLabelSourcesByMode[key]) {
+      scXzqLabelSourcesByMode[key] = createScXzqLabelDataSource(key)
+    }
+    applyScXzqLabelAlpha(scXzqLabelSourcesByMode[key], scXzqOpacity.value)
+    scXzqLabelSourcesByMode[key].show = true
+  }
 }
 
 const toggleScXzq = () => {
+  if (showScXzq.value && scXzqMode.value === 'auto') {
+    updateScXzqAutoLevelByCamera()
+  }
   syncScXzqLayers()
 }
 
 const selectScXzqMode = (mode) => {
   if (scXzqMode.value === mode) return
   scXzqMode.value = mode
+  if (mode === 'auto') {
+    updateScXzqAutoLevelByCamera()
+  }
   if (showScXzq.value) {
     syncScXzqLayers()
   }
 }
 
 const applyScXzqOpacity = () => {
-  const active = scXzqLayersByMode[scXzqMode.value]
-  if (!active) return
-  active.forEach(layer => { layer.alpha = scXzqOpacity.value })
+  const key = resolveActiveScXzqKey()
+  const active = scXzqLayersByMode[key]
+  if (active) {
+    active.forEach(layer => { layer.alpha = scXzqOpacity.value })
+  }
+  applyScXzqLabelAlpha(scXzqLabelSourcesByMode[key], scXzqOpacity.value)
 }
 
 
@@ -1027,6 +1171,34 @@ const INITIAL_ZOOM = 10
 const zoomToCameraHeight = (zoom, lat, viewportHeight) => {
   const metersPerPixel = (156543.03392 * Math.cos(Cesium.Math.toRadians(lat))) / Math.pow(2, zoom)
   return (metersPerPixel * viewportHeight) / (2 * Math.tan(Cesium.Math.toRadians(60) / 2))
+}
+
+const cameraHeightToZoom = (height, lat, viewportHeight) => {
+  const safeHeight = Math.max(height, 1)
+  const metersPerPixel = (safeHeight * 2 * Math.tan(Cesium.Math.toRadians(60) / 2)) / (viewportHeight || 900)
+  return Math.log2((156543.03392 * Math.cos(Cesium.Math.toRadians(lat))) / metersPerPixel)
+}
+
+const getScXzqLevelForZoom = (z) => {
+  if (z < 7) return 'province'
+  if (z < 9) return 'city'
+  if (z < 12) return 'county'
+  return 'village'
+}
+
+const updateScXzqAutoLevelByCamera = () => {
+  if (!viewer) return
+  const carto = Cesium.Cartographic.fromCartesian(viewer.camera.position)
+  const latDeg = Cesium.Math.toDegrees(carto.latitude)
+  const vpH = viewer.scene.canvas.clientHeight || 900
+  const eqZoom = cameraHeightToZoom(carto.height, latDeg, vpH)
+  const nextLevel = getScXzqLevelForZoom(eqZoom)
+  if (nextLevel !== scXzqAutoLevel.value) {
+    scXzqAutoLevel.value = nextLevel
+    if (showScXzq.value && scXzqMode.value === 'auto') {
+      syncScXzqLayers()
+    }
+  }
 }
 
 const initCesium = () => {
@@ -1049,6 +1221,14 @@ const initCesium = () => {
 
   // 开启地形深度测试，使实体紧贴地表且视角变动时不产生视差相对漂移
   viewer.scene.globe.depthTestAgainstTerrain = true
+
+  // 禁用 Cesium 默认双击实体进入 trackedEntity（围绕实体旋转、无法平移地图）的行为
+  viewer.cesiumWidget.screenSpaceEventHandler.removeInputAction(
+    Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
+  )
+
+  // 修复 Cesium 1.138 QuadtreeTile 贴地高度缓存复用 scratchPosition 导致的漂浮 Bug
+  patchCesiumTerrainClampCache(Cesium, viewer)
 
   viewerInstance.value = viewer
 
@@ -1077,7 +1257,11 @@ const initCesium = () => {
     const height = positionCartographic.height.toFixed(2)
 
     cameraInfo.value = { heading, pitch, longitude, latitude, height }
+    updateScXzqAutoLevelByCamera()
   }
+
+  // 提高相机变化触发灵敏度，保证自动切换行政区级别更及时
+  viewer.camera.percentageChanged = 0.05
 
   // 监听相机变化
   viewer.camera.changed.addEventListener(updateCameraInfo)

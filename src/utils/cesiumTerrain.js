@@ -34,3 +34,82 @@ export function createResilientWorldTerrain(Cesium, options = {}) {
   })
   return terrain
 }
+
+/**
+ * 运行时修复 Cesium 1.138.0 QuadtreePrimitive.updateHeights 贴地高度缓存 Bug：
+ * 1. QuadtreePrimitive 将共享临时对象 scratchPosition 未 clone 直接存入 tile._positionCache，
+ *    导致多点落入同瓦片时命中缓存拿到其他高海拔点的被覆写坐标（低处红点飞到高空）。
+ * 2. createSpatialHashKey 按瓦片粗糙网格做哈希，山地陡坡内相邻几十米的点会错误复用同一高程。
+ *
+ * 通过防御性覆写 QuadtreeTile.prototype 的位置缓存方法，使每个贴地点独立精确拾取地形网格，
+ * 行为与无该缓存的旧版 Cesium 一致；同时在开发（ESM）与生产（Build/Cesium/Cesium.js）生效。
+ */
+export function patchCesiumTerrainClampCache(Cesium, viewer) {
+  if (!Cesium || !viewer || viewer.isDestroyed?.()) return
+
+  const applyPatchToTile = (tile) => {
+    if (!tile) return false
+    const proto = Object.getPrototypeOf(tile)
+    if (!proto) return false
+
+    if (!proto.__fungisClampCachePatched) {
+      if (typeof proto.getPositionCacheEntry === 'function') {
+        proto.getPositionCacheEntry = function () {
+          return undefined
+        }
+      }
+      if (typeof proto.setPositionCacheEntry === 'function') {
+        const origSet = proto.setPositionCacheEntry
+        proto.setPositionCacheEntry = function (cartographic, maxError, value) {
+          const cloned =
+            value && typeof Cesium.Cartesian3?.clone === 'function'
+              ? Cesium.Cartesian3.clone(value)
+              : value
+          return origSet.call(this, cartographic, maxError, cloned)
+        }
+      }
+      proto.__fungisClampCachePatched = true
+    }
+
+    // 清理可能已经写入的脏缓存
+    const clearSubtree = (node) => {
+      if (!node) return
+      if (typeof node.clearPositionCache === 'function') {
+        node.clearPositionCache()
+      }
+      if (node._southwestChild) clearSubtree(node._southwestChild)
+      if (node._southeastChild) clearSubtree(node._southeastChild)
+      if (node._northwestChild) clearSubtree(node._northwestChild)
+      if (node._northeastChild) clearSubtree(node._northeastChild)
+    }
+    const roots = viewer.scene?.globe?._surface?._levelZeroTiles
+    if (Array.isArray(roots)) {
+      roots.forEach(clearSubtree)
+    }
+    return true
+  }
+
+  const tryApply = () => {
+    const roots = viewer.scene?.globe?._surface?._levelZeroTiles
+    if (Array.isArray(roots) && roots.length > 0) {
+      return applyPatchToTile(roots[0])
+    }
+    return false
+  }
+
+  if (tryApply()) return
+
+  if (viewer.scene?.preRender && !viewer.__fungisClampPatchPending) {
+    viewer.__fungisClampPatchPending = true
+    const removeListener = viewer.scene.preRender.addEventListener(() => {
+      if (viewer.isDestroyed?.()) {
+        removeListener()
+        return
+      }
+      if (tryApply()) {
+        viewer.__fungisClampPatchPending = false
+        removeListener()
+      }
+    })
+  }
+}

@@ -100,15 +100,61 @@
       </div>
     </Teleport>
 
-    <!-- 工具坞嵌入按钮（直接触发文件选择，不展开抽屉） -->
+    <!-- 照片操作气泡菜单（加载 / 清空） -->
+    <Teleport to="body">
+      <div
+        v-if="actionMenuOpen"
+        ref="actionMenuRef"
+        class="photo-action-menu"
+        :class="`is-${actionMenuSide}`"
+        :style="actionMenuStyle"
+        role="menu"
+        aria-label="照片定位操作"
+        @mousedown.stop
+        @pointerdown.stop
+      >
+        <button
+          type="button"
+          class="photo-action-btn is-load"
+          role="menuitem"
+          @click="handleMenuLoad"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span>加载</span>
+        </button>
+
+        <button
+          type="button"
+          class="photo-action-btn is-clear"
+          role="menuitem"
+          :disabled="photoCount === 0"
+          :title="photoCount === 0 ? '暂无已加载的照片' : `清空全部 ${photoCount} 张照片`"
+          @click="handleMenuClear"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          </svg>
+          <span>{{ photoCount > 0 ? `清空(${photoCount})` : '清空' }}</span>
+        </button>
+      </div>
+    </Teleport>
+
+    <!-- 工具坞嵌入按钮（点击弹出 加载 / 清空 操作菜单） -->
     <button
       v-if="variant === 'dock'"
+      ref="triggerBtnRef"
       type="button"
       class="dock-btn"
-      :class="{ active: previewActive }"
+      :class="{ active: previewActive || actionMenuOpen }"
       :title="title"
-      :aria-pressed="previewActive"
-      @click="triggerFileInput"
+      :aria-expanded="actionMenuOpen"
+      aria-haspopup="menu"
+      @click.stop="toggleActionMenu"
     >
       <span class="dock-active-bar" aria-hidden="true"></span>
       <span class="dock-icon" aria-hidden="true">
@@ -126,9 +172,13 @@
     <button
       v-else
       id="uploadBtn"
+      ref="triggerBtnRef"
       class="upload-btn"
+      :class="{ active: actionMenuOpen }"
       :style="buttonStyle"
-      @click="triggerFileInput"
+      :aria-expanded="actionMenuOpen"
+      aria-haspopup="menu"
+      @click.stop="toggleActionMenu"
       :title="title"
       type="button"
     >
@@ -143,6 +193,7 @@ import exifr from 'exifr'
 import L from 'leaflet'
 import IconPhoto from '@/components/icons/IconPhoto.vue'
 import { wgs84ToGcj02, gcj02ToBd09 } from '@/utils/baiduUtils.js'
+import { patchCesiumTerrainClampCache } from '@/utils/cesiumTerrain.js'
 
 // 按需获取 Cesium，避免 Leaflet/百度/天地图页面在动态导入时被迫拉取 11MB+ 的 cesium.js
 let cesiumApi = typeof window !== 'undefined' ? window.Cesium || null : null
@@ -757,10 +808,94 @@ const startResize = (direction, event) => {
   window.addEventListener('pointercancel', onUp)
 }
 
+const triggerBtnRef = ref(null)
+const actionMenuRef = ref(null)
+const actionMenuOpen = ref(false)
+const actionMenuSide = ref('left')
+const actionMenuPos = reactive({ top: 0, left: 0, right: 0 })
+
+const actionMenuStyle = computed(() => {
+  if (actionMenuSide.value === 'left') {
+    return {
+      top: `${actionMenuPos.top}px`,
+      right: `${actionMenuPos.right}px`
+    }
+  }
+  return {
+    top: `${actionMenuPos.top}px`,
+    left: `${actionMenuPos.left}px`
+  }
+})
+
+const updateActionMenuPosition = () => {
+  const btn = triggerBtnRef.value
+  if (!btn) return
+  const rect = btn.getBoundingClientRect()
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const menuHalfH = 22
+  const centerY = Math.min(vh - menuHalfH - 12, Math.max(menuHalfH + 12, rect.top + rect.height / 2))
+
+  if (rect.left + rect.width / 2 > vw / 2) {
+    actionMenuSide.value = 'left'
+    actionMenuPos.top = Math.round(centerY)
+    actionMenuPos.right = Math.round(vw - rect.left + 10)
+  } else {
+    actionMenuSide.value = 'right'
+    actionMenuPos.top = Math.round(centerY)
+    actionMenuPos.left = Math.round(rect.right + 10)
+  }
+}
+
+const closeActionMenu = () => {
+  actionMenuOpen.value = false
+}
+
+const toggleActionMenu = () => {
+  if (actionMenuOpen.value) {
+    closeActionMenu()
+    return
+  }
+  updateActionMenuPosition()
+  actionMenuOpen.value = true
+}
+
 const triggerFileInput = () => {
   if (fileInputRef.value) {
     fileInputRef.value.value = ''
     fileInputRef.value.click()
+  }
+}
+
+const handleMenuLoad = () => {
+  closeActionMenu()
+  triggerFileInput()
+}
+
+const handleMenuClear = () => {
+  closeActionMenu()
+  closePreview()
+  clearMapPhotos()
+  photosData = {}
+  photoCount.value = 0
+  if (fileInputRef.value) {
+    fileInputRef.value.value = ''
+  }
+  emit('photos-loaded', [])
+}
+
+const handleOutsidePointerDown = (e) => {
+  if (!actionMenuOpen.value) return
+  const target = e.target
+  if (actionMenuRef.value?.contains(target) || triggerBtnRef.value?.contains(target)) {
+    return
+  }
+  closeActionMenu()
+}
+
+const handleMenuKeydown = (e) => {
+  if (e.key === 'Escape' && actionMenuOpen.value) {
+    closeActionMenu()
   }
 }
 
@@ -805,6 +940,30 @@ const showPreview = (photo, bdLng = null, bdLat = null, fallbackClientPos = null
   const m = resolveMap()
   const currentMapType = detectMapType(m)
   startAnchorTracking(m, currentMapType, normalizedPhoto, fallbackClientPos)
+
+  // 点击查看照片时才按需采样一次精确海拔，避免批量上传时并发采样抢占地形瓦片带宽
+  if (currentMapType === 'cesium' && !photo._elevationSampled) {
+    const Cesium = getCesiumApi()
+    const terrainProvider = m?.terrainProvider || m?.scene?.terrainProvider
+    if (Cesium && terrainProvider && typeof terrainProvider.availability !== 'undefined') {
+      photo._elevationSampled = true
+      const carto = Cesium.Cartographic.fromDegrees(photo.longitude, photo.latitude)
+      Cesium.sampleTerrainMostDetailed(terrainProvider, [carto])
+        .then((updated) => {
+          const h = updated[0]?.height
+          if (Number.isFinite(h)) {
+            photo.elevation = h
+            if (photosData[photo.id]) photosData[photo.id].elevation = h
+            if (activePhoto.value?.id === photo.id) {
+              activePhoto.value = { ...activePhoto.value, elevation: h }
+            }
+          }
+        })
+        .catch(() => {
+          photo._elevationSampled = false
+        })
+    }
+  }
 
   emit('preview-change', { active: true, photo: normalizedPhoto })
 }
@@ -851,6 +1010,14 @@ const initCesiumClickHandler = (viewer) => {
   const Cesium = getCesiumApi()
   if (!Cesium || !viewer || !viewer.canvas) return
 
+  // 禁用 Cesium 默认双击红点锁定 trackedEntity（避免双击后地图无法平移、只能绕点旋转）
+  viewer.cesiumWidget?.screenSpaceEventHandler?.removeInputAction(
+    Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK
+  )
+  if (viewer.trackedEntity) {
+    viewer.trackedEntity = undefined
+  }
+
   cesiumHandler = new Cesium.ScreenSpaceEventHandler(viewer.canvas)
   cesiumHandler.setInputAction((click) => {
     const pickedObject = viewer.scene.pick(click.position)
@@ -890,7 +1057,8 @@ const handleFileChange = async (event) => {
   const isBaiduCrs = props.crs === 'bd09' || currentMapType === 'baidu'
 
   if (currentMapType === 'cesium' && m) {
-    await loadCesiumApi()
+    const Cesium = await loadCesiumApi()
+    patchCesiumTerrainClampCache(Cesium, m)
     initCesiumClickHandler(m)
   }
 
@@ -959,35 +1127,25 @@ const handleFileChange = async (event) => {
             cesiumEntityIds.push(photoId)
             const carto = Cesium.Cartographic.fromDegrees(jd, wd)
             const globeHeight = m.scene?.globe?.getHeight(carto) ?? 0
+            photo.elevation = Number.isFinite(globeHeight) ? globeHeight : 0
 
-            const addPhotoPoint = (h) => {
-              photo.elevation = Number.isFinite(h) ? h : 0
-              m.entities.add({
-                id: photoId,
-                position: Cesium.Cartesian3.fromDegrees(jd, wd, photo.elevation),
-                point: {
-                  color: Cesium.Color.FIREBRICK,
-                  pixelSize: 9,
-                  outlineColor: Cesium.Color.WHITE,
-                  outlineWidth: 2,
-                  heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
-                }
-              })
-            }
-
-            const terrainProvider = m.terrainProvider || m.scene?.terrainProvider
-            if (terrainProvider && typeof terrainProvider.availability !== 'undefined') {
-              Cesium.sampleTerrainMostDetailed(terrainProvider, [carto])
-                .then((updated) => {
-                  const h = updated[0]?.height ?? globeHeight
-                  addPhotoPoint(h)
-                })
-                .catch(() => {
-                  addPhotoPoint(globeHeight)
-                })
-            } else {
-              addPhotoPoint(globeHeight)
-            }
+            // CLAMP_TO_GROUND / CLAMP_TO_TERRAIN 时 position 高度必须为 0：
+            // 不再在上传阶段逐张触发 sampleTerrainMostDetailed（批量上传会抢占地形瓦片加载带宽），
+            // 改在点击照片预览时按需懒采样海拔；同时配 scaleByDistance 远小近大以增强落地感。
+            const heightRef =
+              Cesium.HeightReference.CLAMP_TO_TERRAIN ?? Cesium.HeightReference.CLAMP_TO_GROUND
+            m.entities.add({
+              id: photoId,
+              position: Cesium.Cartesian3.fromDegrees(jd, wd, 0),
+              point: {
+                color: Cesium.Color.FIREBRICK,
+                pixelSize: 9,
+                outlineColor: Cesium.Color.WHITE,
+                outlineWidth: 2,
+                heightReference: heightRef,
+                scaleByDistance: new Cesium.NearFarScalar(500, 1.15, 120000, 0.55)
+              }
+            })
           } else if (currentMapType === 'leaflet') {
             if (!leafletLayerGroup) {
               leafletLayerGroup = L.featureGroup().addTo(m)
@@ -1147,6 +1305,9 @@ const focusOnPhotos = (m, currentMapType, photos) => {
 }
 
 const handleWindowResize = () => {
+  if (actionMenuOpen.value) {
+    updateActionMenuPosition()
+  }
   if (!previewActive.value || !activePhoto.value) return
   const m = resolveMap()
   const currentMapType = detectMapType(m)
@@ -1155,10 +1316,14 @@ const handleWindowResize = () => {
 
 onMounted(() => {
   window.addEventListener('resize', handleWindowResize)
+  window.addEventListener('pointerdown', handleOutsidePointerDown)
+  window.addEventListener('keydown', handleMenuKeydown)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleWindowResize)
+  window.removeEventListener('pointerdown', handleOutsidePointerDown)
+  window.removeEventListener('keydown', handleMenuKeydown)
   stopActiveDrag()
   stopActiveResize()
   stopAnchorTracking()
@@ -1463,8 +1628,108 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .photo-popover {
+  .photo-popover,
+  .photo-action-menu {
     animation: none;
   }
+}
+
+/* 照片操作弹出菜单（加载 / 清空） */
+.photo-action-menu {
+  position: fixed;
+  z-index: 1250;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.96) 0%, rgba(6, 22, 26, 0.98) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(94, 206, 144, 0.24);
+  box-shadow: 0 14px 32px rgba(0, 10, 9, 0.62), inset 0 1px 0 rgba(164, 236, 198, 0.08);
+  transform: translateY(-50%);
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+  animation: action-menu-enter 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.photo-action-menu::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  background: rgba(7, 25, 25, 0.97);
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.photo-action-menu.is-left::after {
+  right: -5px;
+  border-top: 1px solid rgba(94, 206, 144, 0.24);
+  border-right: 1px solid rgba(94, 206, 144, 0.24);
+}
+
+.photo-action-menu.is-right::after {
+  left: -5px;
+  border-bottom: 1px solid rgba(94, 206, 144, 0.24);
+  border-left: 1px solid rgba(94, 206, 144, 0.24);
+}
+
+@keyframes action-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}
+
+.photo-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e4f3ed;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.photo-action-btn.is-load {
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.92) 0%, rgba(0, 102, 76, 0.78) 100%);
+  border-color: rgba(94, 206, 144, 0.34);
+  color: #5ece90;
+}
+
+.photo-action-btn.is-load:hover {
+  background: linear-gradient(160deg, rgba(0, 96, 72, 0.96) 0%, rgba(16, 130, 96, 0.88) 100%);
+  border-color: rgba(167, 243, 208, 0.55);
+  color: #a7f3d0;
+}
+
+.photo-action-btn.is-clear {
+  border-color: rgba(255, 255, 255, 0.10);
+  color: #d1e3dc;
+}
+
+.photo-action-btn.is-clear:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.photo-action-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 </style>

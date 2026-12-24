@@ -116,7 +116,8 @@
                 <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
               </div>
 
-              <div v-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
+              <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
+              <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
             </div>
           </div>
         </div>
@@ -208,6 +209,7 @@ import LocationTablePanel from '@/components/LocationTablePanel.vue'
 import ShpPanel from '@/components/ShpPanel.vue'
 import JsonPanel from '@/components/JsonPanel.vue'
 import MapWorkspaceShell from '@/layouts/MapWorkspaceShell.vue'
+import scXzqPoints from '@/assets/scXzqPoints.json'
 
 import {
   renderGeoJsonToLeaflet,
@@ -255,15 +257,27 @@ const showYaRiver = ref(false)
 const showScPeak = ref(false)
 const showScXzq = ref(false)
 const scXzqMode = ref('auto')
+const scXzqAutoLevel = ref('county')
 const scXzqOpacity = ref(1)
 
 const SC_XZQ_MODES = [
-  { value: 'auto', label: '自动', layers: [{ name: 'basemap:sc_xzq_layergroup', zIndex: 9 }] },
-  { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_province_point', zIndex: 9 }] },
-  { value: 'city', label: '市', layers: [{ name: 'basemap:sc_xzq_city_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_city_point', zIndex: 9 }] },
-  { value: 'county', label: '县', layers: [{ name: 'basemap:sc_xzq_county_polygon', zIndex: 8 }, { name: 'basemap:sc_xzq_county_point', zIndex: 9 }] },
-  { value: 'village', label: '乡', layers: [{ name: 'basemap:sc_xzq_village_point', zIndex: 9 }] }
+  { value: 'auto', label: '自动' },
+  { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_polygon', zIndex: 8 }], vectorLabels: true },
+  { value: 'city', label: '市', layers: [{ name: 'basemap:sc_xzq_city_polygon', zIndex: 8 }], vectorLabels: true },
+  { value: 'county', label: '县', layers: [{ name: 'basemap:sc_xzq_county_polygon', zIndex: 8 }], vectorLabels: true },
+  { value: 'village', label: '乡', layers: [{ name: 'basemap:sc_xzq_village_point', zIndex: 9 }], vectorLabels: false }
 ]
+
+const SC_XZQ_LEVEL_LABELS = {
+  province: '省',
+  city: '市',
+  county: '县',
+  village: '乡'
+}
+
+const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
+
+const SC_THREE_PREFECTURES = new Set(['513200', '513300', '513400'])
 
 const activeBaseLayer = ref('dom')
 const showZj = ref(true)
@@ -279,6 +293,7 @@ let toomapZjLayer = null
 let yaRiverLayer = null
 let scPeakLayer = null
 const scXzqLayersByMode = {}
+const scXzqLabelGroupsByMode = {}
 
 // 初始视角：成都市（Leaflet 坐标为 [lat, lng]）
 const CHENGDU_CENTER = [30.6595, 104.0657]
@@ -386,7 +401,65 @@ const toggleScPeak = () => {
   }
 }
 
-// 同步四川行政区图层（支持自动比例尺模式与手动分级切换）
+const createScXzqLabelGroup = (mode) => {
+  const points = scXzqPoints[mode] || []
+  const group = L.layerGroup()
+
+  points.forEach(pt => {
+    const isChengdu = mode === 'city' && pt.gb === '510100'
+    const isThreePref = mode === 'city' && SC_THREE_PREFECTURES.has(pt.gb)
+    const dotHtml = mode === 'province' || isThreePref
+      ? ''
+      : `<span class="xzq-vec-dot${isChengdu ? ' is-chengdu' : ''}"></span>`
+    const cls = `xzq-vec-marker xzq-vec-${mode}${isThreePref ? ' is-center' : ''}`
+    const marker = L.marker([pt.lat, pt.lng], {
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 200,
+      icon: L.divIcon({
+        className: cls,
+        html: `<div class="xzq-vec-inner"><div class="xzq-vec-text">${pt.name}<br>${pt.gb}</div>${dotHtml}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      })
+    })
+    group.addLayer(marker)
+  })
+  return group
+}
+
+const applyScXzqLabelOpacity = (group, opacity) => {
+  if (!group) return
+  const alpha = Math.min(1, Math.max(0.35, opacity))
+  group.eachLayer(layer => {
+    if (typeof layer.setOpacity === 'function') layer.setOpacity(alpha)
+  })
+}
+
+const getScXzqLevelForZoom = (z) => {
+  // EPSG:4326 网格较 EPSG:900913 差 1 级
+  if (z < 6) return 'province'
+  if (z < 8) return 'city'
+  if (z < 11) return 'county'
+  return 'village'
+}
+
+const resolveActiveScXzqKey = () => {
+  return scXzqMode.value === 'auto' ? scXzqAutoLevel.value : scXzqMode.value
+}
+
+const updateScXzqAutoLevelByZoom = () => {
+  if (!map) return
+  const nextLevel = getScXzqLevelForZoom(map.getZoom())
+  if (nextLevel !== scXzqAutoLevel.value) {
+    scXzqAutoLevel.value = nextLevel
+    if (showScXzq.value && scXzqMode.value === 'auto') {
+      syncScXzqLayers()
+    }
+  }
+}
+
+// 同步四川行政区图层（前端控制自动/手动分级切换 + 原生矢量注记）
 const syncScXzqLayers = () => {
   if (!map) return
   Object.values(scXzqLayersByMode).forEach(list => {
@@ -394,39 +467,61 @@ const syncScXzqLayers = () => {
       if (map.hasLayer(layer)) map.removeLayer(layer)
     })
   })
+  Object.values(scXzqLabelGroupsByMode).forEach(group => {
+    if (map.hasLayer(group)) map.removeLayer(group)
+  })
   if (!showScXzq.value) return
 
-  const mode = scXzqMode.value
-  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
-  if (!cfg) return
+  const key = resolveActiveScXzqKey()
+  const cfg = SC_XZQ_MODES.find(item => item.value === key)
+  if (!cfg || !cfg.layers) return
 
-  if (!scXzqLayersByMode[mode]) {
-    scXzqLayersByMode[mode] = cfg.layers.map(item =>
+  if (!scXzqLayersByMode[key]) {
+    scXzqLayersByMode[key] = cfg.layers.map(item =>
       createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex)
     )
   }
-  scXzqLayersByMode[mode].forEach(layer => {
+  scXzqLayersByMode[key].forEach(layer => {
     layer.setOpacity(scXzqOpacity.value)
     if (!map.hasLayer(layer)) map.addLayer(layer)
   })
+
+  if (cfg.vectorLabels) {
+    if (!scXzqLabelGroupsByMode[key]) {
+      scXzqLabelGroupsByMode[key] = createScXzqLabelGroup(key)
+    }
+    if (!map.hasLayer(scXzqLabelGroupsByMode[key])) {
+      map.addLayer(scXzqLabelGroupsByMode[key])
+    }
+    applyScXzqLabelOpacity(scXzqLabelGroupsByMode[key], scXzqOpacity.value)
+  }
 }
 
 const toggleScXzq = () => {
+  if (showScXzq.value && scXzqMode.value === 'auto') {
+    updateScXzqAutoLevelByZoom()
+  }
   syncScXzqLayers()
 }
 
 const selectScXzqMode = (mode) => {
   if (scXzqMode.value === mode) return
   scXzqMode.value = mode
+  if (mode === 'auto') {
+    updateScXzqAutoLevelByZoom()
+  }
   if (showScXzq.value) {
     syncScXzqLayers()
   }
 }
 
 const applyScXzqOpacity = () => {
-  const active = scXzqLayersByMode[scXzqMode.value]
-  if (!active) return
-  active.forEach(layer => { layer.setOpacity(scXzqOpacity.value) })
+  const key = resolveActiveScXzqKey()
+  const active = scXzqLayersByMode[key]
+  if (active) {
+    active.forEach(layer => { layer.setOpacity(scXzqOpacity.value) })
+  }
+  applyScXzqLabelOpacity(scXzqLabelGroupsByMode[key], scXzqOpacity.value)
 }
 
 const updateClickMarker = (latlng) => {
@@ -532,7 +627,9 @@ onMounted(() => {
   map.setView(centerLatLng, 10)
 
   updateZoomDisplay()
+  updateScXzqAutoLevelByZoom()
   map.on('zoom zoomend move', updateZoomDisplay)
+  map.on('zoomend', updateScXzqAutoLevelByZoom)
 
   // 地图点击事件
   map.on('click', (e) => {
@@ -1065,5 +1162,70 @@ const handleJsonClearAll = () => {
   font-size: 10.5px;
   color: var(--hud-text-muted);
   line-height: 1.2;
+}
+
+:deep(.xzq-vec-marker) {
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+
+:deep(.xzq-vec-inner) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+}
+
+:deep(.xzq-vec-province .xzq-vec-inner),
+:deep(.xzq-vec-marker.is-center .xzq-vec-inner) {
+  transform: translate(-50%, -50%);
+}
+
+:deep(.xzq-vec-text) {
+  text-align: center;
+  line-height: 1.15;
+  font-family: "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+  color: #000000;
+  text-shadow:
+    -1.5px -1.5px 0 #ffffff,
+     1.5px -1.5px 0 #ffffff,
+    -1.5px  1.5px 0 #ffffff,
+     1.5px  1.5px 0 #ffffff,
+     0px   -2px   0 #ffffff,
+     0px    2px   0 #ffffff,
+    -2px    0px   0 #ffffff,
+     2px    0px   0 #ffffff;
+}
+
+:deep(.xzq-vec-province .xzq-vec-text) {
+  font-size: 18px;
+}
+
+:deep(.xzq-vec-city .xzq-vec-text) {
+  font-size: 13px;
+}
+
+:deep(.xzq-vec-county .xzq-vec-text) {
+  font-size: 12px;
+}
+
+:deep(.xzq-vec-dot) {
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #ff0000;
+  border: 1px solid #ffffff;
+}
+
+:deep(.xzq-vec-dot.is-chengdu) {
+  width: 8px;
+  height: 8px;
+  border: 2px solid #ff0000;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
 }
 </style>
