@@ -1,13 +1,162 @@
 <template>
-  <!-- 移动端专用地图页：全屏铺满，无侧边栏、无任何业务 UI -->
-  <div class="mobile-map-page" :class="{ 'is-3d-mode': is3D, 'is-night-3d': is3D && isNight3D }">
+  <!-- 移动端专用地图页：全屏铺满，无侧边栏、无任何业务 UI（已同步 ShaderCity 动态水系 Shader 能力） -->
+  <div ref="pageRef" class="mobile-map-page" :class="{ 'is-3d-mode': is3D, 'is-night-3d': is3D && isNight3D }">
     <div v-show="!is3D" ref="mapContainer" class="mobile-map"></div>
 
     <!-- 3D 地图容器（MapLibre GL）：与 Leaflet 容器互斥显示，实例常驻不销毁 -->
     <div v-show="is3D" ref="glContainer" class="mobile-map gl-map"></div>
 
+    <!-- 3D 左上角水体 Shader 参数触发胶囊（默认折叠，不遮挡画布） -->
+    <div v-if="is3D && !is3DLoading" class="water-panel-anchor">
+      <button
+        type="button"
+        class="water-panel-trigger"
+        :class="{ active: isWaterPanelOpen }"
+        :title="isWaterPanelOpen ? '收起水体参数面板' : '展开水体着色器参数面板'"
+        @click="isWaterPanelOpen = !isWaterPanelOpen"
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12c2.2-2.6 4.8-2.6 7 0s4.8 2.6 7 0 4-2.1 6-1" />
+          <path d="M2 17c2.2-2.6 4.8-2.6 7 0s4.8 2.6 7 0 4-2.1 6-1" />
+        </svg>
+        <span>水体参数</span>
+        <span class="water-status-dot" :class="riverTileStatus"></span>
+      </button>
+
+      <transition name="panel-drop">
+        <aside v-show="isWaterPanelOpen" class="water-panel" aria-label="水系 Shader 参数面板">
+          <div class="water-panel-header">
+            <div class="water-panel-title-group">
+              <span class="water-panel-title">清新动态水体</span>
+              <span class="water-stage-tag">z≥14 · 实测流场</span>
+            </div>
+            <button
+              type="button"
+              class="water-panel-close"
+              title="收起面板"
+              aria-label="收起面板"
+              @click="isWaterPanelOpen = false"
+            >✕</button>
+          </div>
+
+          <div class="water-panel-body">
+            <div class="water-service-row">
+              <span class="water-status-dot" :class="riverTileStatus"></span>
+              <span class="water-service-text">{{ riverTileStatusText }}</span>
+            </div>
+
+            <div class="water-switch-grid">
+              <label class="water-check-item">
+                <input v-model="shaderState.enabled" type="checkbox" @change="onWaterToggleChange" />
+                <span>动态水体</span>
+              </label>
+              <label class="water-check-item">
+                <input v-model="shaderState.paused" type="checkbox" @change="onPauseChange" />
+                <span>暂停动画</span>
+              </label>
+              <label class="water-check-item" title="将所有河道流向整体反转 180°">
+                <input v-model="shaderState.reverseFlow" type="checkbox" @change="onReverseFlowChange" />
+                <span>流向反转</span>
+              </label>
+              <label class="water-check-item" title="叠加显示矫正后的中心线与流向箭头">
+                <input v-model="shaderState.showFlowDebug" type="checkbox" @change="syncFlowDebugVisibility" />
+                <span>中心线流向</span>
+              </label>
+              <label class="water-check-item" title="显示或隐藏当前视口动态水体瓦片网格">
+                <input v-model="showTileBounds" type="checkbox" @change="onBoundsToggle" />
+                <span>瓦片网格</span>
+              </label>
+              <button type="button" class="water-mini-btn" @click="resetRiverParams">恢复默认</button>
+            </div>
+
+            <div class="water-preset-row">
+              <button
+                v-for="item in presetOptions"
+                :key="item.key"
+                type="button"
+                class="water-preset-btn"
+                :class="{ active: shaderState.preset === item.key }"
+                @click="selectWaterPreset(item.key)"
+              >
+                <span class="water-preset-dot" :style="{ background: item.color }"></span>
+                <span>{{ item.label }}</span>
+              </button>
+            </div>
+
+            <div class="water-sliders">
+              <div class="water-slider-group">
+                <div class="water-slider-head">
+                  <span>水流速度</span>
+                  <span class="water-slider-val">{{ shaderState.speed.toFixed(2) }}</span>
+                </div>
+                <input v-model.number="shaderState.speed" type="range" min="0.1" max="3.0" step="0.05" @input="triggerGlRepaint" />
+              </div>
+
+              <div class="water-slider-group">
+                <div class="water-slider-head">
+                  <span>波纹尺度</span>
+                  <span class="water-slider-val">{{ shaderState.scale.toFixed(2) }}</span>
+                </div>
+                <input v-model.number="shaderState.scale" type="range" min="0.4" max="2.5" step="0.05" @input="triggerGlRepaint" />
+              </div>
+
+              <div class="water-slider-group">
+                <div class="water-slider-head">
+                  <span>波光高光</span>
+                  <span class="water-slider-val">{{ shaderState.specular.toFixed(2) }}</span>
+                </div>
+                <input v-model.number="shaderState.specular" type="range" min="0.0" max="2.0" step="0.05" @input="triggerGlRepaint" />
+              </div>
+
+              <div class="water-slider-group">
+                <div class="water-slider-head">
+                  <span>流场强度</span>
+                  <span class="water-slider-val">{{ shaderState.flowStrength.toFixed(2) }}</span>
+                </div>
+                <input v-model.number="shaderState.flowStrength" type="range" min="0.2" max="2.0" step="0.05" @input="triggerGlRepaint" />
+              </div>
+            </div>
+
+            <div class="water-panel-footer">
+              <span class="water-meta-text">GU5N3Y · {{ meshStatsText }}</span>
+              <button type="button" class="water-fly-btn" @click="flyToJinjiang">定位锦江</button>
+            </div>
+          </div>
+        </aside>
+      </transition>
+    </div>
+
     <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
-    <div v-if="is3D" class="zoom-badge">{{ zoomText }}</div>
+    <div v-if="is3D" class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
+
+    <!-- 3D 水系动态 Shader 开关：位于道路流光开关正上方 -->
+    <button
+      v-if="is3D && !is3DLoading"
+      type="button"
+      class="layer-btn river-shader-btn"
+      :class="{ active: shaderState.enabled }"
+      :disabled="isSavingBuilding"
+      :title="shaderState.enabled ? '关闭水系动态着色器' : '开启水系动态着色器'"
+      :aria-label="shaderState.enabled ? '关闭水系动态着色器' : '开启水系动态着色器'"
+      :aria-pressed="shaderState.enabled"
+      @click="toggleRiverShader"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M2 8c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
+        <path d="M2 13c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
+        <path d="M2 18c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
+      </svg>
+    </button>
 
     <!-- 3D 道路流光开关：位于日夜切换按钮正上方 -->
     <button
@@ -16,6 +165,7 @@
       class="layer-btn road-flow-btn"
       :class="{ active: isRoadFlowEnabled }"
       :disabled="isSavingBuilding"
+      :title="isRoadFlowEnabled ? '关闭道路流光' : '开启道路流光'"
       :aria-label="isRoadFlowEnabled ? '关闭道路流光' : '开启道路流光'"
       :aria-pressed="isRoadFlowEnabled"
       @click="toggleRoadFlow"
@@ -244,12 +394,13 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
   loadMaplibre,
   build3dStyle,
+  buildTile3dUrl,
   describeTile3dSource,
   TILE_3D_MINZOOM,
   TILE_3D_MAXZOOM,
@@ -270,6 +421,29 @@ import {
   ROAD_FLOW_LAYER_ID,
   createRoadFlowShaderLayer
 } from '@/utils/map3d'
+import {
+  DEFAULT_CENTER as RIVER_DEFAULT_CENTER,
+  DEFAULT_ZOOM as RIVER_DEFAULT_ZOOM,
+  SOURCE_MAX_ZOOM as RIVER_SOURCE_MAX_ZOOM,
+  SHADER_MIN_ZOOM,
+  MAX_VIEWPORT_TILES,
+  ANCHOR_Z15_X,
+  ANCHOR_Z15_Y,
+  FLOW_TEX_SIZE,
+  MAX_CACHED_TILES,
+  STATIC_WATER_LAYER_ID,
+  DEFAULT_SHADER_PARAMS,
+  lngLatToTile,
+  tileToBoundingBox,
+  winUvToLngLat,
+  parseTileLocalWaterData,
+  createRiverDirCache,
+  buildCorrectedCenterlines,
+  buildSmoothedSegments,
+  bakeFlowAndBankTexture,
+  createRiverWaterLayer,
+  registerFlowArrowIcon
+} from '@/utils/riverWaterShaderEngine'
 
 // 天地图开发者令牌（与国家天地图服务共用）
 const TDT_TK = '73a87062ca36baaed0feebe7989f453a'
@@ -280,6 +454,17 @@ const INIT_ZOOM = 10
 const MIN_ZOOM = 3
 const MAX_ZOOM = 17
 
+const VECTOR_TILE_BUNDLE_SRC = '/Public/js/vector-tile.bundle.min.js'
+const RIVER_PROTOCOL_NAME = 'toomap-river'
+const RIVER_TILE_URL_PATTERN = `${RIVER_PROTOCOL_NAME}://tile/{z}/{x}/{y}.pbf`
+
+const presetOptions = [
+  { key: 'freshBlue', label: '清新浅蓝', color: '#8ec5f0' },
+  { key: 'jadeCyan', label: '翡翠碧波', color: '#6cc9c4' },
+  { key: 'clearSky', label: '晴空湛蓝', color: '#6eaef0' }
+]
+
+const pageRef = ref(null)
 const mapContainer = ref(null)
 // 3D 画布容器（MapLibre GL）
 const glContainer = ref(null)
@@ -304,6 +489,18 @@ const sceneTheme = ref(BUILDING_THEMES.DAY)
 const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
 // 3D 主要道路 Shader 流光默认开启，支持右侧悬浮按钮一键启停
 const isRoadFlowEnabled = ref(true)
+
+// 水系动态 Shader 参数（默认开启，参数面板默认折叠）
+const shaderState = reactive({
+  ...DEFAULT_SHADER_PARAMS,
+  active: false,
+  theme: BUILDING_THEMES.DAY
+})
+const isWaterPanelOpen = ref(false)
+const showTileBounds = ref(false)
+const riverTileStatus = ref('warn') // 'loaded' | 'warn' | 'error'
+const riverTileStatusText = ref('探测切片服务...')
+const meshStatsText = ref('等待进入 3D')
 
 // 3D 建筑点选与层数编辑状态
 const selectedBuilding = ref(null)
@@ -337,12 +534,14 @@ const toggle3DTheme = () => {
   if (!is3D.value || isSavingBuilding.value) return
   const nextTheme = isNight3D.value ? BUILDING_THEMES.DAY : BUILDING_THEMES.NIGHT
   sceneTheme.value = nextTheme
+  shaderState.theme = nextTheme
   if (glMap) {
     apply3dSceneTheme(glMap, nextTheme, {
       buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
       floorsProp: BUILDING_FLOORS_PROP,
       heightProp: BUILDING_HEIGHT_PROP
     })
+    glMap.triggerRepaint()
   }
   if (roadFlowLayer) {
     roadFlowLayer.setTheme(nextTheme)
@@ -523,12 +722,680 @@ let map = null
 let glMap = null
 // 3D 主要道路 Shader 流光自定义图层实例
 let roadFlowLayer = null
+// 水系动态 Shader 自定义图层与方向缓存
+let riverWaterLayer = null
+let dirCache = null
 let locateMarker = null
 // 3D 定位点（MapLibre Marker）：与 2D 共用 .locate-dot 结构，动画样式完全复用
 let locateMarker3d = null
 // loadMaplibre() 的模块级引用：updateLocateMarker3d 需要在 enter3D 之外构造 Marker
 let maplibreglLib = null
 let errorTimer = null
+let resizeObserver = null
+let isDisposed = false
+
+// 水系流场视口状态与 LRU 缓存
+let currentCenterlines = []
+let currentWindow = null
+let rebuildTimer = null
+let lastSceneSignature = ''
+let serviceProbePromise = null
+let tileServiceOnline = false
+let wasInShaderZoom = false
+
+const rawBufferCache = new Map()
+const parsedTileCache = new Map()
+const parsingPromises = new Map()
+
+// =====================================================================
+// 水系切片协议、LRU 缓存与动态流场烘焙（同步自 ShaderCity）
+// =====================================================================
+function lruGet(cache, key) {
+  if (!cache.has(key)) return undefined
+  const val = cache.get(key)
+  cache.delete(key)
+  cache.set(key, val)
+  return val
+}
+
+function lruSet(cache, key, val) {
+  if (cache.has(key)) cache.delete(key)
+  cache.set(key, val)
+  while (cache.size > MAX_CACHED_TILES) {
+    const oldestKey = cache.keys().next().value
+    cache.delete(oldestKey)
+  }
+}
+
+function setRiverTileStatus(state, text) {
+  riverTileStatus.value = state
+  riverTileStatusText.value = text
+}
+
+function getPrimaryTileUrl(z, x, y) {
+  const url = buildTile3dUrl(z, x, y)
+  const qIdx = url.indexOf('?')
+  const path = qIdx >= 0 ? url.slice(0, qIdx) : url
+  const query = qIdx >= 0 ? url.slice(qIdx) : ''
+  return path.endsWith('.pbf') ? url : `${path}.pbf${query}`
+}
+
+function isValidPbfResponse(res, buffer) {
+  if (!res || res.status !== 200 || !buffer || buffer.byteLength === 0) {
+    return false
+  }
+  const ct = (res.headers.get('content-type') || '').toLowerCase()
+  if (ct.includes('text/html') || ct.includes('application/json')) {
+    return false
+  }
+  const firstByte = new Uint8Array(buffer, 0, 1)[0]
+  if (firstByte === 0x3c) {
+    const head = new TextDecoder('utf-8', { fatal: false })
+      .decode(buffer.slice(0, Math.min(32, buffer.byteLength)))
+      .trimStart()
+      .toLowerCase()
+    if (head.startsWith('<!doctype') || head.startsWith('<html')) {
+      return false
+    }
+  }
+  return true
+}
+
+function loadVectorTileBundle() {
+  if (window.VectorTileLib && window.VectorTileLib.VectorTile && window.VectorTileLib.Pbf) {
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${VECTOR_TILE_BUNDLE_SRC}"]`)
+    if (existing) {
+      if (window.VectorTileLib) {
+        resolve()
+        return
+      }
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(new Error('VectorTileLib 加载失败')), { once: true })
+      return
+    }
+    const script = document.createElement('script')
+    script.src = VECTOR_TILE_BUNDLE_SRC
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      reject(new Error('VectorTileLib 加载失败'))
+    }
+    document.head.appendChild(script)
+  })
+}
+
+function probeTileServiceOnce() {
+  if (!serviceProbePromise) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 1500)
+    serviceProbePromise = fetch(getPrimaryTileUrl(15, 25858, 13452), {
+      method: 'GET',
+      signal: controller.signal
+    })
+      .then(async (res) => {
+        clearTimeout(timer)
+        if (res.status !== 200) {
+          tileServiceOnline = false
+          return false
+        }
+        const buf = await res.arrayBuffer()
+        tileServiceOnline = isValidPbfResponse(res, buf)
+        if (tileServiceOnline) {
+          lruSet(rawBufferCache, '15/25858/13452', Promise.resolve(buf))
+        }
+        return tileServiceOnline
+      })
+      .catch(() => {
+        clearTimeout(timer)
+        tileServiceOnline = false
+        return false
+      })
+  }
+  return serviceProbePromise
+}
+
+function fetchTileArrayBuffer(z, x, y) {
+  const key = `${z}/${x}/${y}`
+  const cached = lruGet(rawBufferCache, key)
+  if (cached) return cached
+
+  const promise = (async () => {
+    const online = await probeTileServiceOnce()
+    if (!online) {
+      return new ArrayBuffer(0)
+    }
+    try {
+      const res = await fetch(getPrimaryTileUrl(z, x, y))
+      if (res.status === 204) {
+        return new ArrayBuffer(0)
+      }
+      if (res.status === 200) {
+        const buf = await res.arrayBuffer()
+        if (isValidPbfResponse(res, buf)) {
+          return buf
+        }
+      }
+    } catch (e) {}
+    return new ArrayBuffer(0)
+  })()
+
+  lruSet(rawBufferCache, key, promise)
+  return promise
+}
+
+function getVisibleTileWindow() {
+  if (!glMap) return null
+  const zoom = glMap.getZoom()
+  if (zoom < SHADER_MIN_ZOOM) return null
+
+  const z = Math.min(RIVER_SOURCE_MAX_ZOOM, Math.max(SHADER_MIN_ZOOM, Math.floor(zoom)))
+  const bounds = glMap.getBounds()
+  const nw = lngLatToTile(bounds.getWest(), bounds.getNorth(), z)
+  const se = lngLatToTile(bounds.getEast(), bounds.getSouth(), z)
+
+  let minX = Math.min(nw.x, se.x)
+  let maxX = Math.max(nw.x, se.x)
+  let minY = Math.min(nw.y, se.y)
+  let maxY = Math.max(nw.y, se.y)
+
+  const n = Math.pow(2, z)
+  if ((maxX - minX + 1) * (maxY - minY + 1) > MAX_VIEWPORT_TILES) {
+    const c = glMap.getCenter()
+    const ct = lngLatToTile(c.lng, c.lat, z)
+    minX = Math.max(0, ct.x - 3)
+    maxX = Math.min(n - 1, ct.x + 4)
+    minY = Math.max(0, ct.y - 3)
+    maxY = Math.min(n - 1, ct.y + 4)
+  }
+
+  const cols = maxX - minX + 1
+  const rows = maxY - minY + 1
+  const waveScale = Math.pow(2, 15 - z)
+
+  return {
+    z,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    cols,
+    rows,
+    originX: minX / n,
+    originY: minY / n,
+    tileScale: 1.0 / n,
+    waveScale,
+    waveOffsetX: minX * waveScale - ANCHOR_Z15_X,
+    waveOffsetY: minY * waveScale - ANCHOR_Z15_Y
+  }
+}
+
+function isTileInActiveWindow(z, x, y) {
+  if (!currentWindow) return false
+  return (
+    z === currentWindow.z &&
+    x >= currentWindow.minX &&
+    x <= currentWindow.maxX &&
+    y >= currentWindow.minY &&
+    y <= currentWindow.maxY
+  )
+}
+
+function ensureTileParsed(z, x, y) {
+  const key = `${z}/${x}/${y}`
+  const existing = lruGet(parsedTileCache, key)
+  if (existing) {
+    return Promise.resolve(existing)
+  }
+  if (parsingPromises.has(key)) {
+    return parsingPromises.get(key)
+  }
+
+  const p = fetchTileArrayBuffer(z, x, y)
+    .then((buf) => {
+      if (isDisposed) return null
+      let parsed
+      try {
+        parsed = parseTileLocalWaterData(buf)
+      } catch (err) {
+        console.error('[MobileMap] 水系解析失败:', key, err)
+        parsed = {
+          vertices: new Float32Array(0),
+          polygonCount: 0,
+          triangleCount: 0,
+          rawLines: [],
+          waterAnchors: [],
+          flowLines: []
+        }
+      }
+      lruSet(parsedTileCache, key, parsed)
+      parsingPromises.delete(key)
+      if (isTileInActiveWindow(z, x, y)) {
+        scheduleViewportRebuild()
+      }
+      return parsed
+    })
+    .catch(() => {
+      parsingPromises.delete(key)
+    })
+
+  parsingPromises.set(key, p)
+  return p
+}
+
+function scheduleViewportRebuild() {
+  if (isDisposed) return
+  if (rebuildTimer) clearTimeout(rebuildTimer)
+  rebuildTimer = setTimeout(() => {
+    rebuildTimer = null
+    rebuildViewportRiverScene()
+  }, 120)
+}
+
+function updateViewportGridOverlay(win) {
+  if (!glMap || !glMap.isStyleLoaded()) return
+  const src = glMap.getSource('viewport-tile-grid-source')
+  if (!src) return
+
+  if (!win) {
+    src.setData({ type: 'FeatureCollection', features: [] })
+    return
+  }
+
+  const features = []
+  for (let y = win.minY; y <= win.maxY; y++) {
+    for (let x = win.minX; x <= win.maxX; x++) {
+      const [minLon, minLat, maxLon, maxLat] = tileToBoundingBox(win.z, x, y)
+      features.push({
+        type: 'Feature',
+        properties: { tile: `${win.z}/${x}/${y}` },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[
+            [minLon, minLat],
+            [maxLon, minLat],
+            [maxLon, maxLat],
+            [minLon, maxLat],
+            [minLon, minLat]
+          ]]
+        }
+      })
+    }
+  }
+  src.setData({ type: 'FeatureCollection', features })
+}
+
+function updateFlowDebugOverlay(chains, win) {
+  if (!glMap || !glMap.isStyleLoaded()) return
+  const lineSrc = glMap.getSource('debug-centerlines-source')
+  const arrowSrc = glMap.getSource('debug-arrows-source')
+  if (!lineSrc || !arrowSrc) return
+
+  if (!win || !chains || chains.length === 0) {
+    lineSrc.setData({ type: 'FeatureCollection', features: [] })
+    arrowSrc.setData({ type: 'FeatureCollection', features: [] })
+    return
+  }
+
+  const sign = shaderState.reverseFlow ? -1 : 1
+  const lineFeatures = []
+  const arrowFeatures = []
+  const step = 0.14 / win.waveScale
+  const startOffset = 0.05 / win.waveScale
+
+  for (const chain of chains) {
+    const pts = chain.pts
+    if (!pts || pts.length < 2) continue
+
+    lineFeatures.push({
+      type: 'Feature',
+      properties: { name: chain.name },
+      geometry: {
+        type: 'LineString',
+        coordinates: pts.map((p) => winUvToLngLat(p[0], p[1], win))
+      }
+    })
+
+    let nextDist = startOffset
+    let accum = 0
+    for (let k = 1; k < pts.length; k++) {
+      const ax = pts[k - 1][0]
+      const ay = pts[k - 1][1]
+      const dx = pts[k][0] - ax
+      const dy = pts[k][1] - ay
+      const segLen = Math.hypot(dx, dy)
+      if (segLen < 1e-6) continue
+
+      while (accum + segLen >= nextDist) {
+        const frac = (nextDist - accum) / segLen
+        const u = ax + dx * frac
+        const v = ay + dy * frac
+        const fx = dx * sign
+        const fy = dy * sign
+        const bearing = (Math.atan2(fx, -fy) * 180) / Math.PI
+        arrowFeatures.push({
+          type: 'Feature',
+          properties: { name: chain.name, bearing },
+          geometry: {
+            type: 'Point',
+            coordinates: winUvToLngLat(u, v, win)
+          }
+        })
+        nextDist += step
+      }
+      accum += segLen
+    }
+  }
+
+  lineSrc.setData({ type: 'FeatureCollection', features: lineFeatures })
+  arrowSrc.setData({ type: 'FeatureCollection', features: arrowFeatures })
+}
+
+function rebuildViewportRiverScene() {
+  if (!glMap || isDisposed || !riverWaterLayer) return
+
+  const win = getVisibleTileWindow()
+  currentWindow = win
+  window.riverActiveWindow = win
+
+  if (!win) {
+    lastSceneSignature = 'LOW_ZOOM'
+    currentCenterlines = []
+    riverWaterLayer.setViewportScene(null, [], null)
+    updateFlowDebugOverlay([], null)
+    updateViewportGridOverlay(null)
+    meshStatsText.value = '静态模式 (z < 14)'
+    if (tileServiceOnline) {
+      setRiverTileStatus('loaded', 'Zoom < 14 · 原生静态水系')
+    } else {
+      setRiverTileStatus('warn', 'Zoom < 14 · 切片服务未连接')
+    }
+    return
+  }
+
+  const totalInWin = win.cols * win.rows
+  let loadedInWin = 0
+  let flowTileCount = 0
+  let totalPolys = 0
+  const entries = []
+  const allRawLines = []
+  const allFlowLines = []
+  const allWaterAnchors = []
+  const loadedParts = []
+
+  for (let y = win.minY; y <= win.maxY; y++) {
+    for (let x = win.minX; x <= win.maxX; x++) {
+      const key = `${win.z}/${x}/${y}`
+      const parsed = lruGet(parsedTileCache, key)
+      if (!parsed) {
+        ensureTileParsed(win.z, x, y)
+        continue
+      }
+
+      loadedInWin++
+      loadedParts.push(key)
+      totalPolys += parsed.polygonCount
+
+      const gx = x - win.minX
+      const gy = y - win.minY
+
+      if (parsed.vertices.length > 0) {
+        const shifted = new Float32Array(parsed.vertices.length)
+        for (let i = 0; i < parsed.vertices.length; i += 2) {
+          shifted[i] = gx + parsed.vertices[i]
+          shifted[i + 1] = gy + parsed.vertices[i + 1]
+        }
+        entries.push({ gx, gy, vertices: shifted })
+      }
+
+      if (parsed.rawLines && parsed.rawLines.length > 0) {
+        for (let i = 0; i < parsed.rawLines.length; i++) {
+          const ln = parsed.rawLines[i]
+          const shiftedPts = new Array(ln.pts.length)
+          for (let k = 0; k < ln.pts.length; k++) {
+            shiftedPts[k] = [gx + ln.pts[k][0], gy + ln.pts[k][1]]
+          }
+          allRawLines.push({ name: ln.name, pts: shiftedPts })
+        }
+      }
+
+      if (parsed.flowLines && parsed.flowLines.length > 0) {
+        flowTileCount++
+        for (let i = 0; i < parsed.flowLines.length; i++) {
+          const ln = parsed.flowLines[i]
+          const shiftedPts = new Array(ln.pts.length)
+          for (let k = 0; k < ln.pts.length; k++) {
+            shiftedPts[k] = [gx + ln.pts[k][0], gy + ln.pts[k][1]]
+          }
+          allFlowLines.push({ name: ln.name, pts: shiftedPts })
+        }
+      }
+
+      if (parsed.waterAnchors && parsed.waterAnchors.length > 0) {
+        for (let i = 0; i < parsed.waterAnchors.length; i++) {
+          const a = parsed.waterAnchors[i]
+          allWaterAnchors.push({
+            u: gx + a.u,
+            v: gy + a.v,
+            kind: a.kind,
+            name: a.name
+          })
+        }
+      }
+    }
+  }
+
+  const sig = `${win.z}:${win.minX},${win.minY}-${win.maxX},${win.maxY}|${loadedParts.join(',')}`
+  if (sig === lastSceneSignature) {
+    return
+  }
+  lastSceneSignature = sig
+
+  currentCenterlines = buildCorrectedCenterlines(allRawLines, win, dirCache, allFlowLines)
+  const flowMatchedCount = currentCenterlines.filter((c) => c.dirSource === 'river_flow').length
+  const smoothedSegs = buildSmoothedSegments(currentCenterlines)
+  const baked = bakeFlowAndBankTexture(
+    entries,
+    smoothedSegs,
+    allWaterAnchors,
+    FLOW_TEX_SIZE,
+    win
+  )
+
+  riverWaterLayer.setViewportScene(win, entries, baked)
+  updateFlowDebugOverlay(currentCenterlines, win)
+  updateViewportGridOverlay(win)
+
+  window.riverCenterlines = currentCenterlines
+  window.riverFlowStats = baked.stats
+  window.riverFlowTileCount = flowTileCount
+
+  const flowTag = flowMatchedCount > 0 ? ` (${flowMatchedCount} 实测)` : ''
+  if (baked.stats.lakeComponents > 0) {
+    meshStatsText.value = `z${win.z} · ${currentCenterlines.length} 河链${flowTag} / ${baked.stats.lakeComponents} 湖泊`
+  } else {
+    meshStatsText.value = `z${win.z} · ${totalPolys} 面 / ${currentCenterlines.length} 河链${flowTag}`
+  }
+
+  if (tileServiceOnline) {
+    setRiverTileStatus('loaded', `视口 ${loadedInWin}/${totalInWin} 瓦片`)
+  } else {
+    setRiverTileStatus('warn', '切片服务未连接')
+  }
+}
+
+function mountRiverOverlayLayers() {
+  if (!glMap || !riverWaterLayer) return
+
+  // 将动态水体置于原生静态水系正上方、桥梁/道路/建筑之下
+  if (!glMap.getLayer(riverWaterLayer.id)) {
+    const layers = (glMap.getStyle() && glMap.getStyle().layers) || []
+    const staticWaterIdx = layers.findIndex((l) => l.id === STATIC_WATER_LAYER_ID)
+    const beforeId = (staticWaterIdx >= 0 && staticWaterIdx + 1 < layers.length)
+      ? layers[staticWaterIdx + 1].id
+      : undefined
+    glMap.addLayer(riverWaterLayer, beforeId)
+  }
+
+  // 动态视口瓦片网格叠加层
+  if (!glMap.getSource('viewport-tile-grid-source')) {
+    glMap.addSource('viewport-tile-grid-source', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
+    })
+  }
+  if (!glMap.getLayer('viewport-tile-grid')) {
+    glMap.addLayer({
+      id: 'viewport-tile-grid',
+      type: 'line',
+      source: 'viewport-tile-grid-source',
+      layout: {
+        visibility: showTileBounds.value ? 'visible' : 'none'
+      },
+      paint: {
+        'line-color': '#10b981',
+        'line-width': 1.25,
+        'line-dasharray': [3, 3],
+        'line-opacity': 0.65
+      }
+    })
+  }
+
+  // 中心线流向调试叠加层
+  registerFlowArrowIcon(glMap)
+  if (!glMap.getSource('debug-centerlines-source')) {
+    glMap.addSource('debug-centerlines-source', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
+    })
+  }
+  if (!glMap.getSource('debug-arrows-source')) {
+    glMap.addSource('debug-arrows-source', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
+    })
+  }
+
+  const debugVisibility = shaderState.showFlowDebug ? 'visible' : 'none'
+  if (!glMap.getLayer('debug-centerlines-layer')) {
+    glMap.addLayer({
+      id: 'debug-centerlines-layer',
+      type: 'line',
+      source: 'debug-centerlines-source',
+      layout: {
+        visibility: debugVisibility,
+        'line-cap': 'round',
+        'line-join': 'round'
+      },
+      paint: {
+        'line-color': '#0f766e',
+        'line-width': 2.2,
+        'line-opacity': 0.85
+      }
+    })
+  }
+  if (!glMap.getLayer('debug-arrows-layer')) {
+    glMap.addLayer({
+      id: 'debug-arrows-layer',
+      type: 'symbol',
+      source: 'debug-arrows-source',
+      layout: {
+        visibility: debugVisibility,
+        'icon-image': 'river-flow-arrow',
+        'icon-size': 0.65,
+        'icon-rotate': ['get', 'bearing'],
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true
+      }
+    })
+  }
+}
+
+function triggerGlRepaint() {
+  if (glMap) glMap.triggerRepaint()
+}
+
+function onWaterToggleChange() {
+  triggerGlRepaint()
+  showLocateError(shaderState.enabled ? '已开启水系动态着色器' : '已关闭水系动态着色器')
+}
+
+function toggleRiverShader() {
+  if (!is3D.value || isSavingBuilding.value) return
+  shaderState.enabled = !shaderState.enabled
+  triggerGlRepaint()
+  showLocateError(shaderState.enabled ? '已开启水系动态着色器' : '已关闭水系动态着色器')
+}
+
+function onPauseChange() {
+  if (!shaderState.paused) {
+    triggerGlRepaint()
+  }
+}
+
+function onReverseFlowChange() {
+  if (currentCenterlines.length > 0 && currentWindow) {
+    updateFlowDebugOverlay(currentCenterlines, currentWindow)
+  }
+  triggerGlRepaint()
+}
+
+function onBoundsToggle() {
+  if (glMap && glMap.getLayer('viewport-tile-grid')) {
+    glMap.setLayoutProperty(
+      'viewport-tile-grid',
+      'visibility',
+      showTileBounds.value ? 'visible' : 'none'
+    )
+  }
+}
+
+function syncFlowDebugVisibility() {
+  if (!glMap) return
+  const visibility = shaderState.showFlowDebug ? 'visible' : 'none'
+  ;['debug-centerlines-layer', 'debug-arrows-layer'].forEach((layerId) => {
+    if (glMap.getLayer(layerId)) {
+      glMap.setLayoutProperty(layerId, 'visibility', visibility)
+    }
+  })
+}
+
+function selectWaterPreset(key) {
+  shaderState.preset = key
+  triggerGlRepaint()
+}
+
+function resetRiverParams() {
+  const keepActive = shaderState.active
+  const keepTheme = shaderState.theme
+  Object.assign(shaderState, DEFAULT_SHADER_PARAMS, {
+    active: keepActive,
+    theme: keepTheme
+  })
+  showTileBounds.value = false
+  onBoundsToggle()
+  syncFlowDebugVisibility()
+  if (currentCenterlines.length > 0 && currentWindow) {
+    updateFlowDebugOverlay(currentCenterlines, currentWindow)
+  }
+  triggerGlRepaint()
+  showLocateError('已恢复默认水体参数')
+}
+
+function flyToJinjiang() {
+  if (!glMap) return
+  glMap.flyTo({
+    center: RIVER_DEFAULT_CENTER,
+    zoom: RIVER_DEFAULT_ZOOM,
+    pitch: 50,
+    bearing: -12,
+    duration: 900
+  })
+}
 
 // 底图图层实例：矢量底图+注记 / 影像底图+注记
 let vecLayer = null
@@ -705,9 +1572,18 @@ const toggleBaseLayer = () => {
   }
 }
 
-// 3D 缩放变化 → 同步右上角徽章
+// 3D 缩放变化 → 同步右上角徽章并联动水系 Shader 视口重建
 const handleZoomChange = () => {
-  if (glMap) zoomLevel.value = glMap.getZoom()
+  if (!glMap) return
+  zoomLevel.value = glMap.getZoom()
+  const inShaderZoom = zoomLevel.value >= SHADER_MIN_ZOOM
+  if (inShaderZoom !== wasInShaderZoom) {
+    wasInShaderZoom = inShaderZoom
+    scheduleViewportRebuild()
+    if (!inShaderZoom) {
+      glMap.triggerRepaint()
+    }
+  }
 }
 
 /**
@@ -724,16 +1600,50 @@ const enter3D = async () => {
 
   // 必须先让容器可见再建图，否则画布尺寸为 0
   is3D.value = true
+  shaderState.active = true
+  shaderState.theme = sceneTheme.value
   await nextTick()
 
   if (!glMap) {
-    const maplibregl = await loadMaplibre()
+    const [maplibregl] = await Promise.all([loadMaplibre(), loadVectorTileBundle()])
+    if (isDisposed || !glContainer.value) return
     maplibreglLib = maplibregl
-    const { style, hiddenIconLayers, majorRoadLayers } = build3dStyle({ theme: BUILDING_THEMES.DAY })
+
+    // 安全注册自定义协议：toomap-river://tile/{z}/{x}/{y}.pbf
+    try {
+      maplibregl.removeProtocol(RIVER_PROTOCOL_NAME)
+    } catch (e) {}
+    maplibregl.addProtocol(RIVER_PROTOCOL_NAME, async (params) => {
+      const match = params.url.match(/toomap-river:\/\/tile\/(\d+)\/(\d+)\/(\d+)\.pbf/)
+      if (!match) {
+        return { data: new ArrayBuffer(0) }
+      }
+      const z = parseInt(match[1], 10)
+      const x = parseInt(match[2], 10)
+      const y = parseInt(match[3], 10)
+
+      try {
+        const buf = await fetchTileArrayBuffer(z, x, y)
+        if (z >= SHADER_MIN_ZOOM && z <= RIVER_SOURCE_MAX_ZOOM) {
+          ensureTileParsed(z, x, y)
+        }
+        return { data: buf.slice(0) }
+      } catch (err) {
+        return { data: new ArrayBuffer(0) }
+      }
+    })
+
+    const { style, hiddenIconLayers, majorRoadLayers } = build3dStyle({
+      theme: BUILDING_THEMES.DAY,
+      tileUrl: RIVER_TILE_URL_PATTERN
+    })
     console.log('[3D] 瓦片源:', describeTile3dSource())
     if (hiddenIconLayers.length) {
       console.log('[3D] 已隐藏纯图标图层（本地无 sprite）:', hiddenIconLayers.join(', '))
     }
+
+    dirCache = createRiverDirCache()
+    riverWaterLayer = createRiverWaterLayer(shaderState)
 
     glMap = new maplibregl.Map({
       container: glContainer.value,
@@ -781,21 +1691,27 @@ const enter3D = async () => {
     glMap.on('styleimagemissing', () => {
       registerBuildingFacadeImages(glMap)
     })
-    glMap.on('load', () => {
+    glMap.on('load', async () => {
+      if (isDisposed || !glMap) return
       apply3dSceneTheme(glMap, sceneTheme.value, {
         buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
         floorsProp: BUILDING_FLOORS_PROP,
         heightProp: BUILDING_HEIGHT_PROP
       })
+      mountRiverOverlayLayers()
       mountRoadFlowLayer()
       if (roadFlowLayer) {
         roadFlowLayer.setTheme(sceneTheme.value)
         roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
         roadFlowLayer.setActive(is3D.value)
       }
+      await probeTileServiceOnce()
+      if (!isDisposed) {
+        rebuildViewportRiverScene()
+      }
     })
 
-    // WebGL 上下文异常兜底与恢复后重注立面图集与道路流光着色器
+    // WebGL 上下文异常兜底与恢复后重注立面图集、水系 Shader 与道路流光着色器
     const glCanvas = glMap.getCanvas()
     if (glCanvas) {
       glCanvas.addEventListener('webglcontextlost', (evt) => {
@@ -809,6 +1725,10 @@ const enter3D = async () => {
           floorsProp: BUILDING_FLOORS_PROP,
           heightProp: BUILDING_HEIGHT_PROP
         })
+        mountRiverOverlayLayers()
+        if (riverWaterLayer && typeof riverWaterLayer.reuploadScene === 'function') {
+          riverWaterLayer.reuploadScene()
+        }
         mountRoadFlowLayer()
         if (roadFlowLayer) {
           const restoredGl = glMap.painter && glMap.painter.context && glMap.painter.context.gl
@@ -819,11 +1739,14 @@ const enter3D = async () => {
 
     // 建筑体块（6V1RLN）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
     if (zoom < BUILDING_MIN_ZOOM) {
-      showLocateError('放大到 15 级查看 3D 建筑')
+      showLocateError('放大到 14 级体验水系 Shader，15 级查看 3D 建筑')
     }
 
     zoomLevel.value = glMap.getZoom()
+    wasInShaderZoom = zoomLevel.value >= SHADER_MIN_ZOOM
     glMap.on('zoom', handleZoomChange)
+    glMap.on('moveend', scheduleViewportRebuild)
+    glMap.on('zoomend', scheduleViewportRebuild)
 
     // 注册 3D 建筑主体 + 屋顶盖板统一点击拾取与手势反馈
     const handleBuildingEnter = () => {
@@ -876,14 +1799,22 @@ const enter3D = async () => {
         )
       }
     })
+
+    window.riverMap = glMap
+    window.riverShaderState = shaderState
+    window.riverActiveWindow = currentWindow
+    window.riverCenterlines = currentCenterlines
   } else {
     glMap.resize()
     glMap.jumpTo({ center: [center.lng, center.lat], zoom })
     zoomLevel.value = zoom
+    wasInShaderZoom = zoom >= SHADER_MIN_ZOOM
     if (roadFlowLayer) {
       roadFlowLayer.setActive(true)
       roadFlowLayer.refreshRoads()
     }
+    scheduleViewportRebuild()
+    glMap.triggerRepaint()
   }
 
   // 从 2D 带过来的定位点：3D 侧补一个同款闪烁红点，避免切换后标记凭空消失
@@ -896,6 +1827,8 @@ const enter3D = async () => {
 const exit3D = () => {
   closeBuildingEdit()
   isEditingBuilding.value = false
+  isWaterPanelOpen.value = false
+  shaderState.active = false
   if (roadFlowLayer) roadFlowLayer.setActive(false)
   if (glMap) glMap.getCanvas().style.cursor = ''
   const center = glMap ? glMap.getCenter() : null
@@ -929,6 +1862,7 @@ const toggle3D = async () => {
     await enter3D()
   } catch (err) {
     console.error('[3D] 初始化失败:', err)
+    shaderState.active = false
     if (roadFlowLayer) {
       roadFlowLayer.dispose()
       roadFlowLayer = null
@@ -969,29 +1903,69 @@ onMounted(() => {
   })
   requestAnimationFrame(handleResize)
 
+  if (pageRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      handleResize()
+    })
+    resizeObserver.observe(pageRef.value)
+  }
+
   window.addEventListener('resize', handleResize)
   window.addEventListener('orientationchange', handleResize)
 })
 
 onBeforeUnmount(() => {
+  isDisposed = true
+  shaderState.active = false
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('orientationchange', handleResize)
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = null
+  }
   if (errorTimer) {
     clearTimeout(errorTimer)
     errorTimer = null
+  }
+  if (rebuildTimer) {
+    clearTimeout(rebuildTimer)
+    rebuildTimer = null
   }
   if (roadFlowLayer) {
     roadFlowLayer.dispose()
     roadFlowLayer = null
   }
   if (glMap) {
-    glMap.remove()
+    try {
+      glMap.remove()
+    } catch (e) {}
     glMap = null
+  }
+  if (window.maplibregl && typeof window.maplibregl.removeProtocol === 'function') {
+    try {
+      window.maplibregl.removeProtocol(RIVER_PROTOCOL_NAME)
+    } catch (e) {}
   }
   if (map) {
     map.remove()
     map = null
   }
+  rawBufferCache.clear()
+  parsedTileCache.clear()
+  parsingPromises.clear()
+  if (dirCache) {
+    dirCache.clear()
+    dirCache = null
+  }
+  riverWaterLayer = null
+  currentCenterlines = []
+  currentWindow = null
+  delete window.riverMap
+  delete window.riverShaderState
+  delete window.riverActiveWindow
+  delete window.riverCenterlines
+  delete window.riverFlowStats
+  delete window.riverFlowTileCount
 })
 </script>
 
@@ -1014,6 +1988,349 @@ onBeforeUnmount(() => {
 /* 3D 画布：底色与 2D 页一致，避免切换瞬间闪白 */
 .gl-map {
   background-color: #e8eef3;
+}
+
+/* ---------- 左上角水体参数折叠触发器与面板（兼容移动端 safe-area） ---------- */
+.water-panel-anchor {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.water-panel-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 18px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.18s, background-color 0.18s, border-color 0.18s, box-shadow 0.18s;
+}
+
+.water-panel-trigger:hover {
+  color: #0284c7;
+  border-color: rgba(2, 132, 199, 0.35);
+}
+
+.water-panel-trigger.active {
+  color: #0284c7;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2), 0 0 0 2px rgba(2, 132, 199, 0.45);
+}
+
+.water-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.65);
+}
+
+.water-status-dot.loaded {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
+}
+
+.water-status-dot.error {
+  background: #ef4444;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+}
+
+.water-panel {
+  width: 288px;
+  max-width: calc(100vw - 96px);
+  max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.24);
+  color: #1e293b;
+  overflow: hidden;
+  user-select: none;
+}
+
+.water-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  background: linear-gradient(135deg, rgba(224, 242, 254, 0.72), rgba(240, 253, 250, 0.72));
+  flex-shrink: 0;
+}
+
+.water-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.water-panel-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0369a1;
+  white-space: nowrap;
+}
+
+.water-stage-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: #0284c7;
+  background: rgba(2, 132, 199, 0.12);
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.water-panel-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.06);
+  color: #64748b;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.16s, color 0.16s;
+}
+
+.water-panel-close:hover {
+  background: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+.water-panel-body {
+  padding: 11px 13px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.water-service-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #475569;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.water-service-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.water-switch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.water-check-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.water-check-item:hover {
+  border-color: rgba(2, 132, 199, 0.4);
+}
+
+.water-check-item input[type='checkbox'] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+
+.water-mini-btn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.water-mini-btn:hover {
+  border-color: #0284c7;
+  color: #0284c7;
+  background: #f0f9ff;
+}
+
+.water-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.water-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+
+.water-preset-btn:hover {
+  border-color: #0284c7;
+  color: #0284c7;
+}
+
+.water-preset-btn.active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.water-preset-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+}
+
+.water-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.water-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.water-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.water-slider-val {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.water-slider-group input[type='range'] {
+  width: 100%;
+  height: 4px;
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+
+.water-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.water-meta-text {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.water-fly-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(2, 132, 199, 0.35);
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.water-fly-btn:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.panel-drop-enter-active,
+.panel-drop-leave-active {
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.panel-drop-enter-from,
+.panel-drop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@media (max-width: 600px) {
+  .water-panel {
+    width: min(280px, calc(100vw - 88px));
+  }
 }
 
 /* 2D / 3D 切换按钮（右侧竖排中间，白底圆形，文字 3D / 2D） */
@@ -1137,6 +2454,22 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
+/* 3D 水系动态 Shader 开关按钮：位于道路流光按钮正上方，44×44px 触控热区 */
+.river-shader-btn {
+  bottom: calc(276px + env(safe-area-inset-bottom, 0px));
+  transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.1s;
+}
+
+.river-shader-btn.active {
+  color: #0284c7;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #0ea5e9;
+}
+
+.river-shader-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* 影像模式下也保持白底，仅图标切换为线条 */
 
 /* 定位按钮（右下角准星） */
@@ -1192,7 +2525,7 @@ onBeforeUnmount(() => {
 }
 
 .is-3d-mode .locate-tip {
-  bottom: calc(276px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(328px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 点击定位后的坐标显示（单行、底部悬浮，不拦截地图手势） */
@@ -1508,8 +2841,9 @@ onBeforeUnmount(() => {
 .is-night-3d .zoom-badge,
 .is-night-3d .mode-btn,
 .is-night-3d .layer-btn,
-.is-night-3d .locate-btn {
-  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.94) 100%);
+.is-night-3d .locate-btn,
+.is-night-3d .water-panel-trigger {
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.92) 0%, rgba(6, 22, 26, 0.95) 100%);
   color: #edf7f3;
   border: 1px solid rgba(94, 206, 144, 0.24);
   backdrop-filter: blur(12px);
@@ -1517,9 +2851,112 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 22px rgba(0, 10, 9, 0.56);
 }
 
+.is-night-3d .water-panel-trigger:hover,
+.is-night-3d .water-panel-trigger.active {
+  color: #6ee7b7;
+  border-color: rgba(94, 206, 144, 0.6);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 1px rgba(94, 206, 144, 0.42);
+}
+
+.is-night-3d .water-panel {
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.95) 0%, rgba(6, 22, 26, 0.97) 100%);
+  border-color: rgba(94, 206, 144, 0.24);
+  box-shadow: 0 16px 38px rgba(0, 10, 9, 0.68);
+  color: #edf7f3;
+}
+
+.is-night-3d .water-panel-header {
+  background: rgba(4, 18, 17, 0.72);
+  border-bottom-color: rgba(94, 206, 144, 0.16);
+}
+
+.is-night-3d .water-panel-title {
+  color: #edf7f3;
+}
+
+.is-night-3d .water-stage-tag {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(94, 206, 144, 0.3);
+}
+
+.is-night-3d .water-panel-close {
+  background: rgba(11, 35, 33, 0.78);
+  color: #bed5cd;
+}
+
+.is-night-3d .water-panel-close:hover {
+  background: rgba(94, 206, 144, 0.16);
+  color: #edf7f3;
+}
+
+.is-night-3d .water-service-row,
+.is-night-3d .water-check-item {
+  background: rgba(4, 18, 17, 0.65);
+  border-color: rgba(94, 206, 144, 0.18);
+  color: #bed5cd;
+}
+
+.is-night-3d .water-check-item input[type='checkbox'] {
+  accent-color: #34d399;
+}
+
+.is-night-3d .water-mini-btn,
+.is-night-3d .water-preset-btn {
+  background: rgba(11, 35, 33, 0.74);
+  border-color: rgba(94, 206, 144, 0.24);
+  color: #bed5cd;
+}
+
+.is-night-3d .water-mini-btn:hover,
+.is-night-3d .water-preset-btn:hover {
+  border-color: rgba(94, 206, 144, 0.5);
+  color: #edf7f3;
+}
+
+.is-night-3d .water-preset-btn.active {
+  background: linear-gradient(160deg, rgba(0, 77, 58, 0.9) 0%, rgba(0, 102, 76, 0.72) 100%);
+  border-color: rgba(94, 206, 144, 0.52);
+  color: #6ee7b7;
+}
+
+.is-night-3d .water-slider-head,
+.is-night-3d .water-meta-text {
+  color: #90afa5;
+}
+
+.is-night-3d .water-slider-val {
+  color: #5ece90;
+}
+
+.is-night-3d .water-slider-group input[type='range'] {
+  accent-color: #34d399;
+}
+
+.is-night-3d .water-panel-footer {
+  border-top-color: rgba(94, 206, 144, 0.16);
+}
+
+.is-night-3d .water-fly-btn {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(94, 206, 144, 0.42);
+  color: #6ee7b7;
+}
+
+.is-night-3d .water-fly-btn:hover {
+  background: #10b981;
+  color: #031712;
+}
+
 .is-night-3d .theme-btn.active {
   color: #fbbf24;
   border-color: rgba(251, 191, 36, 0.45);
+}
+
+.is-night-3d .river-shader-btn.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
 }
 
 .is-night-3d .road-flow-btn.active {
