@@ -209,6 +209,19 @@
         <circle cx="144" cy="92" r="4" fill="#6EE7B7" />
       </g>
 
+      <!-- 11.5 ShaderCity 动态水体城市 -->
+      <g v-else-if="variant === 'shader-city'">
+        <g fill="rgba(15,28,30,0.9)" stroke="rgba(16,185,129,0.28)" stroke-width="0.9">
+          <rect x="28" y="34" width="38" height="26" rx="2" />
+          <rect x="76" y="24" width="28" height="36" rx="2" />
+          <rect x="210" y="96" width="44" height="30" rx="2" />
+          <rect x="262" y="108" width="32" height="38" rx="2" />
+        </g>
+        <path d="M-10 132 C58 92, 118 118, 178 72 C232 30, 276 46, 330 22" fill="none" stroke="#38BDF8" stroke-opacity="0.34" stroke-width="18" stroke-linecap="round" />
+        <path d="M-10 132 C58 92, 118 118, 178 72 C232 30, 276 46, 330 22" fill="none" stroke="#6CC9C4" stroke-opacity="0.72" stroke-width="3" stroke-linecap="round" />
+        <path d="M-10 140 C60 100, 120 126, 180 80 C234 38, 278 54, 330 30" fill="none" stroke="#DEF2FF" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="6 5" stroke-linecap="round" />
+      </g>
+
       <!-- 12. 默认地形等高线几何兜底 -->
       <g v-else>
         <path d="M-10 140 C56 84, 118 118, 182 72 C240 30, 276 62, 330 34" fill="none" stroke="#10B981" stroke-opacity="0.42" stroke-width="1.4" />
@@ -224,6 +237,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import coverMaplibre from '@/assets/images/cover_maplibre_flagship_1797930626415.jpg'
+import coverShaderCity from '@/assets/images/cover_shader_city.jpg'
 import coverAstar from '@/assets/images/cover_astar_route_1797930626581.jpg'
 import coverCesium from '@/assets/images/cover_cesium_globe_1797930625209.jpg'
 import coverTerrain from '@/assets/images/cover_three_terrain_1797930626923.jpg'
@@ -248,6 +262,7 @@ const imgFailed = ref(false)
 
 const BUILTIN_COVERS = {
   '/maplibre-gl': coverMaplibre,
+  '/shader-city': coverShaderCity,
   '/algo/astar-route': coverAstar,
   '/algo/pgrouting': coverPgrouting,
   '/algo/river-route': coverRiverRoute,
@@ -267,6 +282,7 @@ const VARIANT_MAP = {
   '/leaflet/location': 'layers',
   '/baidu/location': 'crs-grid',
   '/maplibre-osm': 'osm-tiles',
+  '/shader-city': 'shader-city',
   '/mobile-entry': 'osm-tiles',
   '/algo/pgrouting': 'routing',
   '/algo/river-route': 'river',

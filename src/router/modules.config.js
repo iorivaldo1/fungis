@@ -432,11 +432,32 @@ const portalRoutes = [
       } }
   },
   {
+    path: '/shader-city',
+    name: 'ShaderCity',
+    component: () => import('../views/ShaderCity.vue'),
+    meta: {
+      group: 'map-workspace',
+      title: 'ShaderCity',
+      icon: 'river',
+      menuOrder: 6,
+      card: {
+        tags: ['2D/3D 城市', '水系 Shader', '道路流光', '3D 建筑'],
+        bg: CARD_UNIFIED_BG,
+        bgIcons: [
+          '/images/brands/maplibre-icon.svg',
+          '/images/brands/webgl.svg'
+        ],
+        featured: true,
+        badge: '✦ NEW'
+      }
+    }
+  },
+  {
     // OSM 底图工作台：四川省 OSM 切片（Planetiler/OpenMapTiles）+ 旗舰版全部业务功能
     path: '/maplibre-osm',
     name: 'MapLibreOSM',
     component: () => import('../views/MapLibreOSM.vue'),
-    meta: { group: 'map-workspace', title: 'OSM+Maplibre-gl.js', icon: 'route', menuOrder: 6,
+    meta: { group: 'map-workspace', title: 'OSM+Maplibre-gl.js', icon: 'route', menuOrder: 7,
       card: {
         tags: ['OSM 矢量切片', '4 套底图风格', '瓦片查询', 'PGRB 算路'],
         bg: CARD_UNIFIED_BG,
@@ -452,7 +473,7 @@ const portalRoutes = [
     path: '/mobile-entry',
     name: 'MobileEntry',
     component: () => import('../views/Mobile/MobileEntry.vue'),
-    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 7, featureFlag: 'showMobileEntry',
+    meta: { group: 'map-workspace', title: '移动端', icon: 'location', menuOrder: 8, featureFlag: 'showMobileEntry',
       card: { tags: ['2D/3D 切换', '矢量瓦片', '建筑高度编辑', '全屏预览'], bg: CARD_UNIFIED_BG, bgIcon: '/images/brands/maplibre-icon.svg', bgIconStyle: { width: '86px', height: '86px' }, badge: 'MOBILE' } }
   },
   {

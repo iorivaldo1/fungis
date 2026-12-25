@@ -172,7 +172,7 @@ import ModuleCoverArt from "../components/home/ModuleCoverArt.vue";
 import { isFeatureEnabled, getMobileEntryVisible } from "@/utils/mapConfig.js";
 import { snowEnabled } from "@/composables/usePortalPrefs.js";
 
-const FEATURED_PATH = '/maplibre-gl';
+const FEATURED_PATHS = ['/maplibre-gl', '/shader-city'];
 
 const router = useRouter();
 const snowfallRef = ref(null);
@@ -275,11 +275,13 @@ const visibleCards = computed(() => {
 
   if (activeTab.value === 'all') {
     return [...list].sort((a, b) => {
-      // 「全部」视图无搜索时将唯一旗舰卡片置顶为 Bento 2 列大卡，自然填平 19 个模块的末行缺口
+      // 「全部」视图无搜索时将旗舰卡片置顶为 Bento 2 列大卡，并列排在首行
       if (!q) {
-        const aHero = a.path === FEATURED_PATH ? 1 : 0;
-        const bHero = b.path === FEATURED_PATH ? 1 : 0;
-        if (aHero !== bHero) return bHero - aHero;
+        const aIdx = FEATURED_PATHS.indexOf(a.path);
+        const bIdx = FEATURED_PATHS.indexOf(b.path);
+        if (aIdx !== bIdx) {
+          return (aIdx === -1 ? Infinity : aIdx) - (bIdx === -1 ? Infinity : bIdx);
+        }
       }
       return groupOrder[a.group] - groupOrder[b.group] || a.order - b.order;
     });
@@ -289,7 +291,7 @@ const visibleCards = computed(() => {
 });
 
 const isBentoFeatured = (card) =>
-  activeTab.value === 'all' && !normalizedQuery.value && card.path === FEATURED_PATH;
+  activeTab.value === 'all' && !normalizedQuery.value && FEATURED_PATHS.includes(card.path);
 
 const ICON_LABEL_MAP = {
   'maplibre-icon': 'MapLibre GL',
@@ -599,6 +601,7 @@ onUnmounted(() => {
 .card-container {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: dense;
   gap: 20px;
   user-select: none;
 }
@@ -803,6 +806,7 @@ onUnmounted(() => {
 /* ---------- Bento 精选大卡（跨 2 列，保持与首行同高对齐） ---------- */
 .card.is-bento-featured {
   grid-column: span 2;
+  min-height: 320px;
   justify-content: flex-end;
   border-color: rgba(16, 185, 129, 0.28);
 }
@@ -916,6 +920,7 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   .card.is-bento-featured {
     grid-column: span 1;
+    min-height: auto;
     justify-content: flex-start;
   }
 
