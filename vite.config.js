@@ -263,110 +263,155 @@ function createSafeProxyEntry(target, extra = {}) {
 }
 
 /**
- * 开发态 WMTS 瓦片代理中间件：
+ * 开发态高并发瓦片代理中间件（WMTS + 动态 PostGIS 建筑 PBF + 静态矢量瓦片/字体）：
  * 地图缩放/平移时会瞬间并发几十个瓦片请求，并频繁在途取消；
- * 直接走 Vite 内置 http-proxy 会在上游瞬时 reset 或取消连接时打印大量 socket hang up 错误栈。
- * 这里改用原生 fetch + 并发队列(8) + 瞬断自动重试 1 次 + 静默处理客户端中断。
+ * 直接走 Vite 内置 http-proxy 会在上游瞬时 reset 或客户端取消连接时打印大量 socket hang up 错误栈。
+ * 这里统一改用原生 fetch + 分组并发队列（动态建筑 6 / 静态瓦片与 WMTS 10）+ 瞬断自动重试 + 静默处理客户端中断。
  */
-function geoserverTileProxyPlugin(geoserverTarget) {
-  const MAX_CONCURRENT = 8
-  let activeCount = 0
-  const waitQueue = []
-
-  const runWithLimit = (fn) =>
-    new Promise((resolve) => {
-      const start = () => {
-        activeCount++
-        Promise.resolve()
-          .then(fn)
-          .finally(() => {
-            activeCount--
-            const next = waitQueue.shift()
-            if (next) next()
-            resolve()
-          })
-      }
-      if (activeCount < MAX_CONCURRENT) {
-        start()
-      } else {
-        waitQueue.push(start)
-      }
-    })
-
-  return {
-    name: 'geoserver-wmts-proxy',
-    apply: 'serve',
-    configureServer(server) {
-      if (!geoserverTarget) return
-      server.middlewares.use((req, res, next) => {
-        const rawUrl = req.url || ''
-        const cleanPath = rawUrl.split('?')[0]
-        if (req.method !== 'GET' || cleanPath !== '/geoserver/gwc/service/wmts') {
-          return next()
+function resilientTileProxyPlugin({
+  geoserverTarget,
+  apiTarget,
+  tileTarget,
+  allowFontProxyFallback = false
+}) {
+  const createLimiter = (maxConcurrent) => {
+    let activeCount = 0
+    const waitQueue = []
+    return (fn) =>
+      new Promise((resolve) => {
+        const start = () => {
+          activeCount++
+          Promise.resolve()
+            .then(fn)
+            .finally(() => {
+              activeCount--
+              const next = waitQueue.shift()
+              if (next) next()
+              resolve()
+            })
         }
-
-        const targetUrl = `${geoserverTarget}${rawUrl}`
-        const forwardHeaders = {}
-        for (const h of ['accept', 'authorization', 'cookie', 'if-none-match', 'if-modified-since']) {
-          if (req.headers[h]) forwardHeaders[h] = req.headers[h]
+        if (activeCount < maxConcurrent) {
+          start()
+        } else {
+          waitQueue.push(start)
         }
-        forwardHeaders['x-vite-proxy-hop'] = '1'
+      })
+  }
 
-        let clientClosed = false
-        let currentController = null
-        res.on('close', () => {
-          if (!res.writableEnded) {
-            clientClosed = true
-            if (currentController) currentController.abort()
-          }
-        })
+  // 动态 PostGIS 建筑瓦片与静态瓦片/WMTS 分离并发池，避免重查询阻塞底图
+  const dynamicTileLimit = createLimiter(6)
+  const staticTileLimit = createLimiter(10)
 
-        const fetchTile = async () => {
+  const resolveTileRoute = (cleanPath) => {
+    if (geoserverTarget && cleanPath === '/geoserver/gwc/service/wmts') {
+      return { target: geoserverTarget, runWithLimit: staticTileLimit, timeoutMs: 15000 }
+    }
+    if (apiTarget && cleanPath.startsWith('/get_geo_pg/') && cleanPath.endsWith('.pbf')) {
+      return { target: apiTarget, runWithLimit: dynamicTileLimit, timeoutMs: 20000 }
+    }
+    if (
+      tileTarget &&
+      (cleanPath.startsWith('/tiles_toomap/') ||
+        cleanPath.startsWith('/tiles_base/') ||
+        cleanPath.startsWith('/tiles_sichuan/') ||
+        cleanPath.startsWith('/tiles_osm_sichuan/') ||
+        (allowFontProxyFallback && cleanPath.startsWith('/toomap_fonts/')))
+    ) {
+      return { target: tileTarget, runWithLimit: staticTileLimit, timeoutMs: 15000 }
+    }
+    return null
+  }
+
+  const registerMiddleware = (middlewares) => {
+    middlewares.use((req, res, next) => {
+      if (req.method !== 'GET') return next()
+      const rawUrl = req.url || ''
+      const cleanPath = rawUrl.split('?')[0]
+      const route = resolveTileRoute(cleanPath)
+      if (!route) return next()
+
+      const targetUrl = `${route.target}${rawUrl}`
+      const forwardHeaders = {}
+      for (const h of ['accept', 'authorization', 'cookie', 'if-none-match', 'if-modified-since']) {
+        if (req.headers[h]) forwardHeaders[h] = req.headers[h]
+      }
+      forwardHeaders['x-vite-proxy-hop'] = '1'
+
+      let clientClosed = false
+      let currentController = null
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          clientClosed = true
+          if (currentController) currentController.abort()
+        }
+      })
+
+      const fetchTile = async () => {
+        if (clientClosed || res.writableEnded || res.destroyed) return
+        for (let attempt = 0; attempt < 2; attempt++) {
           if (clientClosed || res.writableEnded || res.destroyed) return
-          for (let attempt = 0; attempt < 2; attempt++) {
+          const controller = new AbortController()
+          currentController = controller
+          const timer = setTimeout(() => controller.abort(), route.timeoutMs)
+          try {
+            const upstream = await fetch(targetUrl, {
+              method: 'GET',
+              headers: forwardHeaders,
+              signal: controller.signal
+            })
+            clearTimeout(timer)
             if (clientClosed || res.writableEnded || res.destroyed) return
-            const controller = new AbortController()
-            currentController = controller
-            const timer = setTimeout(() => controller.abort(), 15000)
-            try {
-              const upstream = await fetch(targetUrl, {
-                method: 'GET',
-                headers: forwardHeaders,
-                signal: controller.signal
-              })
-              clearTimeout(timer)
-              if (clientClosed || res.writableEnded || res.destroyed) return
 
-              const buf = Buffer.from(await upstream.arrayBuffer())
-              if (clientClosed || res.writableEnded || res.destroyed) return
-
+            if (upstream.status === 204 || upstream.status === 304) {
               res.statusCode = upstream.status
-              for (const h of ['content-type', 'cache-control', 'etag', 'last-modified']) {
+              for (const h of ['cache-control', 'etag', 'last-modified']) {
                 const val = upstream.headers.get(h)
                 if (val) res.setHeader(h, val)
               }
-              res.setHeader('content-length', buf.byteLength)
-              res.end(buf)
+              res.end()
               return
-            } catch {
-              clearTimeout(timer)
-              if (clientClosed || res.writableEnded || res.destroyed) return
-              if (attempt === 0) {
-                await new Promise((r) => setTimeout(r, 120))
-                continue
-              }
-              if (!res.headersSent && !res.writableEnded) {
-                res.statusCode = 204
-                res.end()
-              }
-            } finally {
-              currentController = null
             }
+
+            const buf = Buffer.from(await upstream.arrayBuffer())
+            if (clientClosed || res.writableEnded || res.destroyed) return
+
+            res.statusCode = upstream.status
+            // Node fetch 已自动解压 gzip/br，不转发 content-encoding，按解压后字节长度输出
+            for (const h of ['content-type', 'cache-control', 'etag', 'last-modified']) {
+              const val = upstream.headers.get(h)
+              if (val) res.setHeader(h, val)
+            }
+            res.setHeader('content-length', buf.byteLength)
+            res.end(buf)
+            return
+          } catch {
+            clearTimeout(timer)
+            if (clientClosed || res.writableEnded || res.destroyed) return
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 150))
+              continue
+            }
+            if (!res.headersSent && !res.writableEnded) {
+              res.statusCode = 204
+              res.end()
+            }
+          } finally {
+            currentController = null
           }
         }
+      }
 
-        runWithLimit(fetchTile)
-      })
+      route.runWithLimit(fetchTile)
+    })
+  }
+
+  return {
+    name: 'resilient-tile-proxy',
+    configureServer(server) {
+      registerMiddleware(server.middlewares)
+    },
+    configurePreviewServer(server) {
+      registerMiddleware(server.middlewares)
     }
   }
 }
@@ -476,7 +521,12 @@ export default defineConfig(({ mode }) => {
         hasGeoserverProxy: Boolean(geoserverProxyTarget),
         hasTileProxy: Boolean(tileProxyTarget)
       }),
-      geoserverTileProxyPlugin(geoserverProxyTarget),
+      resilientTileProxyPlugin({
+        geoserverTarget: geoserverProxyTarget,
+        apiTarget: apiProxyTarget,
+        tileTarget: tileProxyTarget,
+        allowFontProxyFallback
+      }),
       preventPbfSpaFallbackPlugin()
     ],
     resolve: {

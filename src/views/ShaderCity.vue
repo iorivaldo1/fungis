@@ -129,129 +129,122 @@
     <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
     <div v-if="is3D" class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
 
-    <!-- 3D 建筑三态渲染切换（原始统一高度 10m -> 真实高度白模 -> 楼层立面 Shader）：位于水系 Shader 开关正上方 -->
-    <button
-      v-if="is3D && !is3DLoading"
-      type="button"
-      class="layer-btn building-shader-btn"
-      :class="buildingModeMeta.modeClass"
-      :disabled="isSavingBuilding"
-      :title="'建筑渲染：' + buildingModeMeta.label + '（点击' + buildingModeMeta.nextHint + '）'"
-      :aria-label="'建筑渲染：' + buildingModeMeta.label + '，点击' + buildingModeMeta.nextHint"
-      :aria-pressed="buildingMode !== BUILDING_RENDER_MODES.UNIFORM"
-      @click="cycleBuildingRenderMode"
+    <!-- 底部居中 3D 着色器元素坞站（道路 / 水系 / 建筑）及弹出效果标签面板 -->
+    <div
+      v-if="is3D && !is3DLoading && !(isEditingBuilding && selectedBuilding)"
+      ref="shaderDockRef"
+      class="shader-dock-wrap"
     >
-      <!-- 原始统一高度（10m）：等高平顶素模 -->
-      <svg
-        v-if="buildingMode === BUILDING_RENDER_MODES.UNIFORM"
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 10h18" stroke-dasharray="2 2" />
-        <rect x="4" y="10" width="7" height="10" rx="1" />
-        <rect x="13" y="10" width="7" height="10" rx="1" />
-      </svg>
-      <!-- 真实高度白模：高低错落纯素体块 -->
-      <svg
-        v-else-if="buildingMode === BUILDING_RENDER_MODES.HEIGHT"
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="4" y="4" width="9" height="17" rx="1" />
-        <path d="M13 11h6a1 1 0 0 1 1 1v9h-7" />
-      </svg>
-      <!-- 楼层立面 Shader：带窗格分层纹理 -->
-      <svg
-        v-else
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="4" y="3" width="10" height="18" rx="1" />
-        <path d="M14 9h5a1 1 0 0 1 1 1v11H14" />
-        <path d="M7.5 7h3M7.5 11h3M7.5 15h3M17 13h1M17 17h1" />
-      </svg>
-    </button>
+      <!-- 弹出式 Shader 效果标签抽屉 -->
+      <transition name="shader-popover-rise">
+        <section
+          v-if="activeDockCategory"
+          class="shader-popover"
+          :aria-label="activeDockCategory.title + '着色器效果选择'"
+        >
+          <header class="shader-popover-head">
+            <div class="shader-popover-heading">
+              <span class="shader-popover-title">{{ activeDockCategory.title }}</span>
+              <span class="shader-popover-sep" aria-hidden="true">·</span>
+              <span class="shader-popover-hint">{{ activeDockCategory.hint }}</span>
+            </div>
+            <div class="shader-popover-actions">
+              <button
+                v-if="activeDockCategory.key === 'water'"
+                type="button"
+                class="shader-popover-link"
+                @click="openWaterDetailPanel"
+              >精细调参</button>
+              <button
+                type="button"
+                class="shader-popover-close"
+                title="收起效果面板"
+                aria-label="收起效果面板"
+                @click="closeShaderDock"
+              >✕</button>
+            </div>
+          </header>
 
-    <!-- 3D 水系动态 Shader 开关：位于道路流光开关正上方 -->
-    <button
-      v-if="is3D && !is3DLoading"
-      type="button"
-      class="layer-btn river-shader-btn"
-      :class="{ active: shaderState.enabled }"
-      :disabled="isSavingBuilding"
-      :title="shaderState.enabled ? '关闭水系动态着色器' : '开启水系动态着色器'"
-      :aria-label="shaderState.enabled ? '关闭水系动态着色器' : '开启水系动态着色器'"
-      :aria-pressed="shaderState.enabled"
-      @click="toggleRiverShader"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M2 8c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
-        <path d="M2 13c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
-        <path d="M2 18c2.2-2.4 4.8-2.4 7 0s4.8 2.4 7 0 4-1.9 6-1" />
-      </svg>
-    </button>
+          <div class="shader-tag-grid">
+            <button
+              v-for="tag in activeDockCategory.tags"
+              :key="tag.id"
+              type="button"
+              class="shader-tag-card"
+              :class="{ active: isShaderTagActive(activeDockCategory.key, tag.id) }"
+              :disabled="isSavingBuilding"
+              :aria-pressed="isShaderTagActive(activeDockCategory.key, tag.id)"
+              @click="applyShaderTag(activeDockCategory.key, tag.id)"
+            >
+              <span class="shader-tag-thumb" :class="tag.fallbackClass">
+                <img
+                  v-if="!brokenImgKeys[tag.imgKey]"
+                  :src="tag.img"
+                  :alt="tag.label"
+                  class="shader-tag-img"
+                  :class="tag.imgClass"
+                  referrerPolicy="no-referrer"
+                  @error="markShaderImgBroken(tag.imgKey)"
+                />
+                <span class="shader-tag-scrim" aria-hidden="true"></span>
+                <span
+                  v-if="isShaderTagActive(activeDockCategory.key, tag.id)"
+                  class="shader-tag-check"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.2 8.4 6.5 11.6 12.8 4.8" />
+                  </svg>
+                </span>
+              </span>
+              <span class="shader-tag-meta">
+                <span class="shader-tag-name">{{ tag.label }}</span>
+                <span class="shader-tag-desc">{{ tag.desc }}</span>
+              </span>
+            </button>
+          </div>
+        </section>
+      </transition>
 
-    <!-- 3D 道路流光开关：位于日夜切换按钮正上方 -->
-    <button
-      v-if="is3D && !is3DLoading"
-      type="button"
-      class="layer-btn road-flow-btn"
-      :class="{ active: isRoadFlowEnabled }"
-      :disabled="isSavingBuilding"
-      :title="isRoadFlowEnabled ? '关闭道路流光' : '开启道路流光'"
-      :aria-label="isRoadFlowEnabled ? '关闭道路流光' : '开启道路流光'"
-      :aria-pressed="isRoadFlowEnabled"
-      @click="toggleRoadFlow"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="20"
-        height="20"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M4 19c2.5-6 5-9.5 8-14" />
-        <path d="M12 19c2.5-6 5-9.5 8-14" />
-        <path d="M8.5 18.5 10 15" />
-        <path d="M11.6 11.5 13 8.5" />
-        <circle cx="15.2" cy="5.2" r="1.4" fill="currentColor" stroke="none" />
-      </svg>
-    </button>
+      <!-- 底部居中三元素入口：道路 / 水系 / 建筑 -->
+      <nav class="shader-dock-bar" aria-label="城市三维着色器元素">
+        <button
+          v-for="cat in shaderDockCategories"
+          :key="cat.key"
+          type="button"
+          class="shader-dock-item"
+          :class="{
+            open: activeShaderDock === cat.key,
+            'has-shader': cat.isShaderActive
+          }"
+          :disabled="isSavingBuilding"
+          :aria-expanded="activeShaderDock === cat.key"
+          :title="cat.title + ' · 当前：' + cat.activeLabel + '（点击展开着色器效果）'"
+          @click="toggleShaderDockCategory(cat.key)"
+        >
+          <span class="shader-dock-thumb" :class="cat.fallbackClass">
+            <img
+              v-if="!brokenImgKeys[cat.imgKey]"
+              :src="cat.defaultImg"
+              :alt="cat.title"
+              class="shader-dock-img"
+              referrerPolicy="no-referrer"
+              @error="markShaderImgBroken(cat.imgKey)"
+            />
+            <span class="shader-dock-scrim" aria-hidden="true"></span>
+            <span class="shader-dock-chevron" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 10 8 6l4 4" />
+              </svg>
+            </span>
+            <span class="shader-dock-overlay">
+              <span class="shader-dock-title">{{ cat.title }}</span>
+              <span class="shader-dock-state">{{ cat.activeLabel }}</span>
+            </span>
+          </span>
+        </button>
+      </nav>
+    </div>
 
     <!-- 3D 日间 / 蓝调夜景切换：位于建筑编辑按钮正上方 -->
     <button
@@ -485,7 +478,6 @@ import {
   BUILDING_THEMES,
   BUILDING_RENDER_MODES,
   UNIFORM_BUILDING_HEIGHT,
-  getNextBuildingRenderMode,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
   applyBuildingRenderMode,
@@ -493,6 +485,13 @@ import {
   ROAD_FLOW_LAYER_ID,
   createRoadFlowShaderLayer
 } from '@/utils/map3d'
+import { ROAD_FLOW_STYLES } from '@/utils/roadFlowShaderLayer'
+import roadDefaultImg from '@/assets/images/shader_road_default_1798203191691.jpg'
+import roadFlowImg from '@/assets/images/shader_road_flow_1798203192460.jpg'
+import waterDefaultImg from '@/assets/images/shader_water_default_1798203192114.jpg'
+import waterRippleImg from '@/assets/images/shader_water_ripple_1798203191831.jpg'
+import buildingModelImg from '@/assets/images/shader_building_model_1798203193929.jpg'
+import buildingFacadeImg from '@/assets/images/shader_building_facade_1798203194541.jpg'
 import {
   DEFAULT_CENTER as RIVER_DEFAULT_CENTER,
   DEFAULT_ZOOM as RIVER_DEFAULT_ZOOM,
@@ -551,32 +550,42 @@ const isSatellite = ref(false)
 // 3D 场景视觉主题：day（现代写实日间）| night（蓝调夜景）
 const sceneTheme = ref(BUILDING_THEMES.DAY)
 const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
-// 3D 主要道路 Shader 流光默认开启
+// 3D 主要道路 Shader 流光默认开启及当前风格
 const isRoadFlowEnabled = ref(true)
+const roadFlowStyle = ref(ROAD_FLOW_STYLES.CLASSIC)
 // 3D 建筑三态渲染模式：uniform（原始统一高度 10m，默认）| height（真实高度白模）| shader（楼层立面 Shader）
 const buildingMode = ref(BUILDING_RENDER_MODES.UNIFORM)
 const isBuildingShaderEnabled = computed(() => buildingMode.value === BUILDING_RENDER_MODES.SHADER)
 const buildingModeMeta = computed(() => {
   if (buildingMode.value === BUILDING_RENDER_MODES.SHADER) {
     return {
-      label: '楼层立面 Shader',
+      label: '楼层立面',
       nextHint: '切换至原始统一高度（10m）',
       modeClass: 'mode-shader active'
     }
   }
   if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
     return {
-      label: '原始统一高度（10m）',
+      label: '原始体块',
       nextHint: '切换至真实高度白模',
       modeClass: 'mode-uniform'
     }
   }
   return {
-    label: '真实高度白模',
+    label: '真实白模',
     nextHint: '切换至楼层立面 Shader',
     modeClass: 'mode-height'
   }
 })
+
+// 底部三元素着色器坞站状态（road | water | building | null）
+const shaderDockRef = ref(null)
+const activeShaderDock = ref(null)
+const brokenImgKeys = reactive({})
+
+const markShaderImgBroken = (key) => {
+  if (key) brokenImgKeys[key] = true
+}
 
 // 水系动态 Shader 参数（默认开启，参数面板默认折叠）
 const shaderState = reactive({
@@ -589,6 +598,161 @@ const showTileBounds = ref(false)
 const riverTileStatus = ref('warn') // 'loaded' | 'warn' | 'error'
 const riverTileStatusText = ref('探测切片服务...')
 const meshStatsText = ref('等待进入 3D')
+
+const roadActiveLabel = computed(() => {
+  if (!isRoadFlowEnabled.value) return '原始道路'
+  if (roadFlowStyle.value === ROAD_FLOW_STYLES.CRIMSON) return '晚高峰焰流'
+  if (roadFlowStyle.value === ROAD_FLOW_STYLES.EMERALD) return '翡翠光脉'
+  return '金青流光'
+})
+
+const waterActiveLabel = computed(() => {
+  if (!shaderState.enabled) return '静态水系'
+  const found = presetOptions.find((item) => item.key === shaderState.preset)
+  return found ? found.label : '清新浅蓝'
+})
+
+const shaderDockCategories = computed(() => [
+  {
+    key: 'road',
+    title: '道路',
+    hint: '选择城市主干路网实时流光着色器',
+    defaultImg: roadDefaultImg,
+    imgKey: 'dock-road',
+    fallbackClass: 'fallback-road',
+    activeLabel: roadActiveLabel.value,
+    isShaderActive: isRoadFlowEnabled.value,
+    tags: [
+      {
+        id: 'off',
+        label: '原始道路',
+        desc: '关闭流光 · 矢量路网',
+        img: roadDefaultImg,
+        imgKey: 'tag-road-off',
+        imgClass: '',
+        fallbackClass: 'fallback-road'
+      },
+      {
+        id: ROAD_FLOW_STYLES.CLASSIC,
+        label: '金青流光',
+        desc: '双向多车道 · 精雕边轨',
+        img: roadFlowImg,
+        imgKey: 'tag-road-classic',
+        imgClass: '',
+        fallbackClass: 'fallback-road-flow'
+      },
+      {
+        id: ROAD_FLOW_STYLES.CRIMSON,
+        label: '晚高峰焰流',
+        desc: '耀金车头 · 赤红尾灯热浪',
+        img: roadFlowImg,
+        imgKey: 'tag-road-crimson',
+        imgClass: 'tone-road-crimson',
+        fallbackClass: 'fallback-road-crimson'
+      },
+      {
+        id: ROAD_FLOW_STYLES.EMERALD,
+        label: '翡翠光脉',
+        desc: '光纤脉冲 · 雷达波扫描',
+        img: roadFlowImg,
+        imgKey: 'tag-road-emerald',
+        imgClass: 'tone-road-emerald',
+        fallbackClass: 'fallback-road-emerald'
+      }
+    ]
+  },
+  {
+    key: 'water',
+    title: '水系',
+    hint: '放大至 14 级以上激活流体波纹着色器',
+    defaultImg: waterDefaultImg,
+    imgKey: 'dock-water',
+    fallbackClass: 'fallback-water',
+    activeLabel: waterActiveLabel.value,
+    isShaderActive: shaderState.enabled,
+    tags: [
+      {
+        id: 'off',
+        label: '静态水系',
+        desc: '原生平面水体底图',
+        img: waterDefaultImg,
+        imgKey: 'tag-water-off',
+        imgClass: '',
+        fallbackClass: 'fallback-water'
+      },
+      {
+        id: 'freshBlue',
+        label: '清新浅蓝',
+        desc: '清透流波 · 自然日色',
+        img: waterRippleImg,
+        imgKey: 'tag-water-fresh',
+        imgClass: 'tone-water-fresh',
+        fallbackClass: 'fallback-water-fresh'
+      },
+      {
+        id: 'jadeCyan',
+        label: '翡翠碧波',
+        desc: '玉青水色 · 柔光涟漪',
+        img: waterRippleImg,
+        imgKey: 'tag-water-jade',
+        imgClass: 'tone-water-jade',
+        fallbackClass: 'fallback-water-jade'
+      },
+      {
+        id: 'clearSky',
+        label: '晴空湛蓝',
+        desc: '湛蓝波脊 · 晶莹高光',
+        img: waterRippleImg,
+        imgKey: 'tag-water-sky',
+        imgClass: 'tone-water-sky',
+        fallbackClass: 'fallback-water-sky'
+      }
+    ]
+  },
+  {
+    key: 'building',
+    title: '建筑',
+    hint: '放大至 15 级以上切换三维建筑着色方案',
+    defaultImg: buildingModelImg,
+    imgKey: 'dock-building',
+    fallbackClass: 'fallback-building',
+    activeLabel: buildingModeMeta.value.label,
+    isShaderActive: buildingMode.value !== BUILDING_RENDER_MODES.UNIFORM,
+    tags: [
+      {
+        id: BUILDING_RENDER_MODES.UNIFORM,
+        label: '原始体块',
+        desc: '统一 10m 建筑素模',
+        img: buildingModelImg,
+        imgKey: 'tag-building-uniform',
+        imgClass: 'tone-building-uniform',
+        fallbackClass: 'fallback-building'
+      },
+      {
+        id: BUILDING_RENDER_MODES.HEIGHT,
+        label: '真实白模',
+        desc: '实测层高 · 立体体块',
+        img: buildingModelImg,
+        imgKey: 'tag-building-height',
+        imgClass: 'tone-building-height',
+        fallbackClass: 'fallback-building-height'
+      },
+      {
+        id: BUILDING_RENDER_MODES.SHADER,
+        label: '楼层立面',
+        desc: '五档层数 · 窗格幕墙',
+        img: buildingFacadeImg,
+        imgKey: 'tag-building-shader',
+        imgClass: '',
+        fallbackClass: 'fallback-building-facade'
+      }
+    ]
+  }
+])
+
+const activeDockCategory = computed(() =>
+  shaderDockCategories.value.find((item) => item.key === activeShaderDock.value) || null
+)
 
 // 3D 建筑点选与层数编辑状态
 const selectedBuilding = ref(null)
@@ -1240,13 +1404,6 @@ function onWaterToggleChange() {
   showLocateError(shaderState.enabled ? '已开启水系动态着色器' : '已关闭水系动态着色器')
 }
 
-function toggleRiverShader() {
-  if (!is3D.value || isSavingBuilding.value) return
-  shaderState.enabled = !shaderState.enabled
-  triggerGlRepaint()
-  showLocateError(shaderState.enabled ? '已开启水系动态着色器' : '已关闭水系动态着色器')
-}
-
 function onPauseChange() {
   if (!shaderState.paused) {
     triggerGlRepaint()
@@ -1351,10 +1508,13 @@ const toggle3DTheme = () => {
   showLocateError(nextTheme === BUILDING_THEMES.NIGHT ? '已切换至蓝调夜景' : '已切换至写实日间')
 }
 
-const cycleBuildingRenderMode = () => {
+const setBuildingRenderMode = (nextMode) => {
   if (!is3D.value || isSavingBuilding.value) return
-  buildingMode.value = getNextBuildingRenderMode(buildingMode.value)
+  buildingMode.value = nextMode
   if (glMap) {
+    if (nextMode === BUILDING_RENDER_MODES.SHADER) {
+      registerBuildingFacadeImages(glMap)
+    }
     applyBuildingRenderMode(glMap, buildingMode.value, sceneTheme.value, {
       buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
       floorsProp: BUILDING_FLOORS_PROP,
@@ -1364,16 +1524,87 @@ const cycleBuildingRenderMode = () => {
     })
     glMap.triggerRepaint()
   }
-  showLocateError(`建筑模式：${buildingModeMeta.value.label}`)
+  showLocateError(`建筑渲染：${buildingModeMeta.value.label}`)
 }
 
-const toggleRoadFlow = () => {
+const toggleShaderDockCategory = (key) => {
   if (!is3D.value || isSavingBuilding.value) return
-  isRoadFlowEnabled.value = !isRoadFlowEnabled.value
-  if (roadFlowLayer) {
-    roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
+  activeShaderDock.value = activeShaderDock.value === key ? null : key
+}
+
+const closeShaderDock = () => {
+  activeShaderDock.value = null
+}
+
+const openWaterDetailPanel = () => {
+  isWaterPanelOpen.value = true
+  activeShaderDock.value = null
+}
+
+const isShaderTagActive = (categoryKey, tagId) => {
+  if (categoryKey === 'road') {
+    if (tagId === 'off') return !isRoadFlowEnabled.value
+    return isRoadFlowEnabled.value && roadFlowStyle.value === tagId
   }
-  showLocateError(isRoadFlowEnabled.value ? '已开启道路流光' : '已关闭道路流光')
+  if (categoryKey === 'water') {
+    if (tagId === 'off') return !shaderState.enabled
+    return shaderState.enabled && shaderState.preset === tagId
+  }
+  if (categoryKey === 'building') {
+    return buildingMode.value === tagId
+  }
+  return false
+}
+
+const applyShaderTag = (categoryKey, tagId) => {
+  if (!is3D.value || isSavingBuilding.value) return
+
+  if (categoryKey === 'road') {
+    if (tagId === 'off') {
+      isRoadFlowEnabled.value = false
+      if (roadFlowLayer) roadFlowLayer.setEnabled(false)
+      showLocateError('道路渲染：原始道路')
+    } else {
+      roadFlowStyle.value = tagId
+      isRoadFlowEnabled.value = true
+      if (roadFlowLayer) {
+        roadFlowLayer.setStyle(tagId)
+        roadFlowLayer.setEnabled(true)
+      }
+      showLocateError(`道路着色器：${roadActiveLabel.value}`)
+    }
+    return
+  }
+
+  if (categoryKey === 'water') {
+    if (tagId === 'off') {
+      shaderState.enabled = false
+      triggerGlRepaint()
+      showLocateError('水系渲染：静态水系')
+    } else {
+      shaderState.preset = tagId
+      shaderState.enabled = true
+      triggerGlRepaint()
+      showLocateError(`水系着色器：${waterActiveLabel.value}`)
+    }
+    return
+  }
+
+  if (categoryKey === 'building') {
+    setBuildingRenderMode(tagId)
+  }
+}
+
+const handleDocumentPointerDown = (evt) => {
+  if (!activeShaderDock.value) return
+  if (shaderDockRef.value && shaderDockRef.value.contains(evt.target)) return
+  activeShaderDock.value = null
+}
+
+const handleDocumentKeyDown = (evt) => {
+  if (evt.key === 'Escape' && activeShaderDock.value) {
+    activeShaderDock.value = null
+  }
 }
 
 const handleBuildingClick = (e) => {
@@ -1772,6 +2003,7 @@ const enter3D = async () => {
           expresswayLayerIds: majorRoadLayers.expresswayLayerIds,
           arterialLayerIds: majorRoadLayers.arterialLayerIds,
           initialTheme: sceneTheme.value,
+          initialStyle: roadFlowStyle.value,
           initialEnabled: isRoadFlowEnabled.value,
           initialActive: is3D.value
         })
@@ -1805,6 +2037,7 @@ const enter3D = async () => {
       mountRoadFlowLayer()
       if (roadFlowLayer) {
         roadFlowLayer.setTheme(sceneTheme.value)
+        roadFlowLayer.setStyle(roadFlowStyle.value)
         roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
         roadFlowLayer.setActive(is3D.value)
       }
@@ -1923,6 +2156,7 @@ const exit3D = () => {
   closeBuildingEdit()
   isEditingBuilding.value = false
   isWaterPanelOpen.value = false
+  activeShaderDock.value = null
   shaderState.active = false
   if (roadFlowLayer) roadFlowLayer.setActive(false)
   if (glMap) glMap.getCanvas().style.cursor = ''
@@ -2001,12 +2235,16 @@ onMounted(() => {
   }
 
   window.addEventListener('resize', handleResize)
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  window.addEventListener('keydown', handleDocumentKeyDown)
 })
 
 onBeforeUnmount(() => {
   isDisposed = true
   shaderState.active = false
   window.removeEventListener('resize', handleResize)
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  window.removeEventListener('keydown', handleDocumentKeyDown)
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -2470,43 +2708,6 @@ onBeforeUnmount(() => {
   bottom: 172px;
 }
 
-.road-flow-btn {
-  bottom: 224px;
-}
-
-.road-flow-btn.active {
-  color: #d97706;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #f59e0b;
-}
-
-.river-shader-btn {
-  bottom: 276px;
-}
-
-.river-shader-btn.active {
-  color: #0284c7;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #0ea5e9;
-}
-
-.building-shader-btn {
-  bottom: 328px;
-}
-
-.building-shader-btn.mode-uniform {
-  color: #64748b;
-}
-
-.building-shader-btn.mode-height {
-  color: #0284c7;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), 0 0 0 2px #38bdf8;
-}
-
-.building-shader-btn.mode-shader,
-.building-shader-btn.active {
-  color: #7c3aed;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #8b5cf6;
-}
-
 .locate-btn {
   bottom: 16px;
 }
@@ -2519,6 +2720,462 @@ onBeforeUnmount(() => {
 @keyframes locate-pulse {
   0%, 100% { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 0 rgba(59, 130, 246, 0.5); }
   50% { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 10px rgba(59, 130, 246, 0); }
+}
+
+/* ---------- 底部居中 3D 着色器三元素坞站与弹出效果标签 ---------- */
+.shader-dock-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 1005;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 148px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.shader-dock-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.22);
+  pointer-events: auto;
+}
+
+.shader-dock-item {
+  position: relative;
+  display: block;
+  width: 118px;
+  height: 70px;
+  padding: 0;
+  border: 1.5px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: #0f172a;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.shader-dock-item:hover:not([disabled]) {
+  transform: translateY(-2px);
+  border-color: rgba(15, 23, 42, 0.26);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+}
+
+.shader-dock-item:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.shader-dock-item.has-shader {
+  border-color: rgba(2, 132, 199, 0.62);
+}
+
+.shader-dock-item.open {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.22), 0 10px 20px rgba(15, 23, 42, 0.22);
+  transform: translateY(-2px);
+}
+
+.shader-dock-item[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.shader-dock-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.shader-dock-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shader-dock-item:hover .shader-dock-img,
+.shader-dock-item.open .shader-dock-img {
+  transform: scale(1.06);
+}
+
+.shader-dock-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(7, 13, 24, 0.88) 0%,
+    rgba(7, 13, 24, 0.42) 52%,
+    rgba(7, 13, 24, 0.08) 100%
+  );
+  pointer-events: none;
+}
+
+.shader-dock-chevron {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(7, 13, 24, 0.46);
+  color: rgba(248, 250, 252, 0.9);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease;
+}
+
+.shader-dock-item.open .shader-dock-chevron {
+  transform: rotate(180deg);
+  background: rgba(2, 132, 199, 0.88);
+  color: #ffffff;
+}
+
+.shader-dock-overlay {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  pointer-events: none;
+}
+
+.shader-dock-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.shader-dock-state {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(226, 232, 240, 0.88);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 弹出效果标签抽屉 */
+.shader-popover {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 18px 40px -8px rgba(15, 23, 42, 0.26);
+  max-width: 100%;
+}
+
+.shader-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 2px;
+}
+
+.shader-popover-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.shader-popover-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.shader-popover-sep {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.shader-popover-hint {
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shader-popover-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.shader-popover-link {
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0284c7;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.shader-popover-link:hover {
+  background: rgba(2, 132, 199, 0.1);
+  color: #0369a1;
+}
+
+.shader-popover-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475569;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.shader-popover-close:hover {
+  background: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+.shader-tag-grid {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.shader-tag-card {
+  display: flex;
+  flex-direction: column;
+  width: 132px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid rgba(15, 23, 42, 0.09);
+  background: #f8fafc;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.shader-tag-card:hover:not([disabled]) {
+  transform: translateY(-2px);
+  border-color: rgba(2, 132, 199, 0.45);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+}
+
+.shader-tag-card:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.shader-tag-card.active {
+  border-color: #0284c7;
+  background: #f0f9ff;
+  box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.25), 0 8px 18px rgba(2, 132, 199, 0.16);
+}
+
+.shader-tag-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 82px;
+  overflow: hidden;
+  background: #1e293b;
+}
+
+.shader-tag-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shader-tag-card:hover .shader-tag-img {
+  transform: scale(1.06);
+}
+
+.shader-tag-img.tone-road-crimson {
+  filter: hue-rotate(-36deg) saturate(1.36) contrast(1.08);
+}
+
+.shader-tag-img.tone-road-emerald {
+  filter: hue-rotate(116deg) saturate(1.18) brightness(1.04);
+}
+
+.shader-tag-img.tone-water-fresh {
+  filter: saturate(0.96) brightness(1.05);
+}
+
+.shader-tag-img.tone-water-jade {
+  filter: hue-rotate(-20deg) saturate(1.24);
+}
+
+.shader-tag-img.tone-water-sky {
+  filter: hue-rotate(16deg) saturate(1.26) contrast(1.05);
+}
+
+.shader-tag-img.tone-building-uniform {
+  object-position: 18% 82%;
+  transform: scale(1.24);
+  filter: saturate(0.75) brightness(1.03);
+}
+
+.shader-tag-card:hover .shader-tag-img.tone-building-uniform {
+  transform: scale(1.3);
+}
+
+.shader-tag-img.tone-building-height {
+  object-position: 62% 34%;
+  filter: contrast(1.06);
+}
+
+.shader-tag-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(15, 23, 42, 0.22) 0%, transparent 45%);
+  pointer-events: none;
+}
+
+.shader-tag-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.45);
+}
+
+.shader-tag-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px 8px;
+}
+
+.shader-tag-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.shader-tag-desc {
+  font-size: 10.5px;
+  color: #64748b;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shader-tag-card.active .shader-tag-name {
+  color: #0369a1;
+}
+
+/* 图片加载兜底渐变（Zero-Broken-Image） */
+.fallback-road {
+  background: linear-gradient(135deg, #475569 0%, #1e293b 100%);
+}
+.fallback-road-flow {
+  background: linear-gradient(135deg, #0f172a 0%, #b45309 55%, #0284c7 100%);
+}
+.fallback-road-crimson {
+  background: linear-gradient(135deg, #1f1018 0%, #be123c 60%, #d97706 100%);
+}
+.fallback-road-emerald {
+  background: linear-gradient(135deg, #042f2e 0%, #059669 60%, #0891b2 100%);
+}
+.fallback-water {
+  background: linear-gradient(135deg, #bae6fd 0%, #7dd3fc 100%);
+}
+.fallback-water-fresh {
+  background: linear-gradient(135deg, #38bdf8 0%, #7dd3fc 100%);
+}
+.fallback-water-jade {
+  background: linear-gradient(135deg, #14b8a6 0%, #5eead4 100%);
+}
+.fallback-water-sky {
+  background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);
+}
+.fallback-building {
+  background: linear-gradient(135deg, #cbd5e1 0%, #94a3b8 100%);
+}
+.fallback-building-height {
+  background: linear-gradient(135deg, #e2e8f0 0%, #64748b 100%);
+}
+.fallback-building-facade {
+  background: linear-gradient(135deg, #334155 0%, #64748b 50%, #b45309 100%);
+}
+
+.shader-popover-rise-enter-active,
+.shader-popover-rise-leave-active {
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shader-popover-rise-enter-from,
+.shader-popover-rise-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shader-dock-item,
+  .shader-dock-img,
+  .shader-tag-card,
+  .shader-tag-img,
+  .shader-popover-rise-enter-active,
+  .shader-popover-rise-leave-active {
+    transition: none;
+  }
 }
 
 /* 3D 缩放级别徽章（右上角） */
@@ -2542,7 +3199,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-/* 轻提示（避开最上方的水系 Shader 开关） */
+/* 轻提示（位于右侧按钮栈上方） */
 .locate-tip {
   position: absolute;
   right: 16px;
@@ -2560,7 +3217,7 @@ onBeforeUnmount(() => {
 }
 
 .is-3d-mode .locate-tip {
-  bottom: 380px;
+  bottom: 228px;
 }
 
 /* 点击定位后的坐标显示 */
@@ -2989,33 +3646,94 @@ onBeforeUnmount(() => {
   border-color: rgba(251, 191, 36, 0.45);
 }
 
-.is-night-3d .river-shader-btn.active {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.65);
-  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
+.is-night-3d .shader-dock-bar,
+.is-night-3d .shader-popover {
+  background: linear-gradient(155deg, rgba(8, 28, 26, 0.94) 0%, rgba(5, 20, 24, 0.97) 100%);
+  border-color: rgba(94, 206, 144, 0.24);
+  box-shadow: 0 16px 38px rgba(0, 10, 9, 0.68);
 }
 
-.is-night-3d .building-shader-btn.mode-uniform {
-  color: #94a3b8;
+.is-night-3d .shader-dock-item {
+  border-color: rgba(94, 206, 144, 0.22);
 }
 
-.is-night-3d .building-shader-btn.mode-height {
-  color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.65);
-  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
+.is-night-3d .shader-dock-item.has-shader {
+  border-color: rgba(94, 206, 144, 0.62);
 }
 
-.is-night-3d .building-shader-btn.mode-shader,
-.is-night-3d .building-shader-btn.active {
-  color: #a78bfa;
-  border-color: rgba(167, 139, 250, 0.65);
-  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(167, 139, 250, 0.42);
+.is-night-3d .shader-dock-item.open {
+  border-color: #5ece90;
+  box-shadow: 0 0 0 2px rgba(94, 206, 144, 0.28), 0 10px 24px rgba(0, 10, 9, 0.6);
 }
 
-.is-night-3d .road-flow-btn.active {
-  color: #5ece90;
-  border-color: rgba(94, 206, 144, 0.65);
-  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(94, 206, 144, 0.42);
+.is-night-3d .shader-dock-item.open .shader-dock-chevron {
+  background: #34d399;
+  color: #031712;
+}
+
+.is-night-3d .shader-popover-title {
+  color: #edf7f3;
+}
+
+.is-night-3d .shader-popover-sep {
+  color: #4f7368;
+}
+
+.is-night-3d .shader-popover-hint {
+  color: #90afa5;
+}
+
+.is-night-3d .shader-popover-link {
+  color: #6ee7b7;
+}
+
+.is-night-3d .shader-popover-link:hover {
+  background: rgba(94, 206, 144, 0.14);
+  color: #a7f3d0;
+}
+
+.is-night-3d .shader-popover-close {
+  background: rgba(11, 35, 33, 0.78);
+  color: #bed5cd;
+}
+
+.is-night-3d .shader-popover-close:hover {
+  background: rgba(94, 206, 144, 0.18);
+  color: #edf7f3;
+}
+
+.is-night-3d .shader-tag-card {
+  background: rgba(5, 22, 21, 0.88);
+  border-color: rgba(94, 206, 144, 0.2);
+}
+
+.is-night-3d .shader-tag-card:hover:not([disabled]) {
+  border-color: rgba(94, 206, 144, 0.52);
+  box-shadow: 0 8px 20px rgba(0, 10, 9, 0.5);
+}
+
+.is-night-3d .shader-tag-card.active {
+  border-color: #5ece90;
+  background: rgba(12, 48, 40, 0.92);
+  box-shadow: 0 0 0 1px rgba(94, 206, 144, 0.32), 0 10px 22px rgba(0, 10, 9, 0.56);
+}
+
+.is-night-3d .shader-tag-check {
+  background: #34d399;
+  color: #031712;
+  box-shadow: 0 2px 6px rgba(52, 211, 153, 0.45);
+}
+
+.is-night-3d .shader-tag-name {
+  color: #edf7f3;
+}
+
+.is-night-3d .shader-tag-card.active .shader-tag-name {
+  color: #6ee7b7;
+}
+
+.is-night-3d .shader-tag-desc {
+  color: #90afa5;
 }
 
 .is-night-3d .edit-btn.active {

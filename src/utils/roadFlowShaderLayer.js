@@ -19,6 +19,18 @@
 
 export const ROAD_FLOW_LAYER_ID = 'mobile-3d-road-flow-shader'
 
+export const ROAD_FLOW_STYLES = {
+  CLASSIC: 'classic',
+  CRIMSON: 'crimson',
+  EMERALD: 'emerald',
+}
+
+function roadStyleToIndex(style) {
+  if (style === ROAD_FLOW_STYLES.CRIMSON) return 1.0
+  if (style === ROAD_FLOW_STYLES.EMERALD) return 2.0
+  return 0.0
+}
+
 // 原始日间样式中代表两级主干路网内核的色值集合（统一大写匹配）
 // Tier 1：#BAA0F1 为高速公路（_symbol=0：S8/SA2/G420/S6 等），#FECD6E/#FECD78 为城市快速路与国道环线（_symbol=1,2）
 const EXPRESSWAY_DAY_COLORS = new Set(['#BAA0F1', '#FECD6E', '#FECD78'])
@@ -68,100 +80,243 @@ uniform float u_isNight;
 uniform float u_waveExp;
 uniform float u_waveArt;
 uniform float u_speedMul;
+uniform float u_style;
+uniform float u_zoom;
 
 varying float v_side;
 varying float v_dist;
 varying float v_tier;
 varying float v_seed;
 
-// 彗星脉冲包络：锐利高光灯头 + 指数衰减长拖尾
-float cometPulse(float phase, float tailLen) {
-  float u = fract(-phase);
-  float lead = smoothstep(0.0, 0.030, u);
-  float head = lead * exp(-u * 15.5);
-  float tailMask = clamp(1.0 - u / tailLen, 0.0, 1.0);
-  float tail = lead * tailMask * tailMask * (0.45 + 0.55 * tailMask);
-  return clamp(head * 1.05 + tail * 0.80, 0.0, 1.20);
+float sq(float x) {
+  return x * x;
+}
+
+// 确定性伪随机哈希：打破机械等距循环，生成自然车队疏密、车长与亮度起伏
+float hash11(float p) {
+  p = fract(p * 0.1031);
+  p *= p + 33.33;
+  p *= p + p;
+  return fract(p);
+}
+
+// 无接缝电影级单车光迹：返回 vec2(锐利车灯核心, 柔光长曝光拖尾)
+// 保证在单元边界 f=0 与 f=1 处严格归零，杜绝任何相位跳变与截断伪影
+vec2 vehicleStreak(float coord, float seedOffset, float density, float minTail, float maxTail) {
+  float cell = floor(coord);
+  float f = fract(coord);
+  float r1 = hash11(cell * 17.31 + seedOffset * 53.7);
+  if (r1 > density) return vec2(0.0);
+
+  float r2 = hash11(cell * 31.17 + seedOffset * 91.3);
+  float r3 = hash11(cell * 47.93 + seedOffset * 19.1);
+
+  float startOff = r2 * 0.16;
+  float maxAvail = 0.96 - startOff;
+  float tailLen = min(mix(minTail, maxTail, r3), maxAvail);
+
+  float u = (1.0 - f) - startOff;
+  if (u <= 0.0 || u >= tailLen) return vec2(0.0);
+
+  float uNorm = u / tailLen;
+  float lead = smoothstep(0.0, 0.026, u);
+  // 紧致耀眼的车头灯点 + 优雅的指数长曝光拖尾
+  float head = lead * exp(-u * 28.0) * (1.0 - smoothstep(0.35, 0.75, uNorm));
+  float midBody = lead * exp(-u * 6.8) * (1.0 - uNorm) * 0.72;
+  float tailMask = clamp(1.0 - uNorm, 0.0, 1.0);
+  float tail = lead * tailMask * tailMask * sqrt(tailMask) * (0.62 + 0.38 * tailMask);
+
+  // 拖尾内融入细腻的光子粒子微闪
+  float spark = 0.85 + 0.15 * sin(u * 46.0 + r1 * 62.83 + u_time * 7.2);
+  float brightness = mix(0.68, 1.24, hash11(cell * 61.7 + seedOffset * 29.3));
+
+  return vec2(head * brightness, (midBody + tail) * spark * brightness);
+}
+
+// 三层叠加单条车道的有机车河（主车队 + 黄金比例超车快影 + 彗星快闪）
+vec2 sampleLaneFlow(float distNorm, float dirSign, float speed, float laneSeed, float density, float tailBoost) {
+  float flowA = distNorm * dirSign - u_time * speed + laneSeed * 7.13;
+  float flowB = distNorm * dirSign * 1.618 - u_time * (speed * 1.38) + laneSeed * 13.7 + 4.21;
+  float flowC = distNorm * dirSign * 0.618 - u_time * (speed * 1.82) + laneSeed * 21.3 + 9.47;
+
+  vec2 primary = vehicleStreak(flowA, laneSeed, density, 0.32 * tailBoost, 0.72 * tailBoost);
+  vec2 fastCar = vehicleStreak(flowB, laneSeed + 3.7, density * 0.64, 0.18 * tailBoost, 0.42 * tailBoost);
+  vec2 comet   = vehicleStreak(flowC, laneSeed + 8.3, density * 0.24, 0.42 * tailBoost, 0.76 * tailBoost);
+
+  return vec2(
+    clamp(primary.x + fastCar.x * 0.88 + comet.x * 1.15, 0.0, 1.55),
+    clamp(primary.y + fastCar.y * 0.74 + comet.y * 0.82, 0.0, 1.45)
+  );
 }
 
 void main() {
   float absSide = abs(v_side);
-  float edgeMask = smoothstep(1.0, 0.70, absSide);
+  float edgeMask = smoothstep(1.0, 0.66, absSide);
   if (edgeMask <= 0.001) discard;
 
-  // 区分一级高速/快速路与二级城市主干道的波长与流速
+  // 缩放自适应细节因子：远景聚合为宏观光河，近景清晰解析多车道、中分带与精雕边轨
+  float detailZoom = smoothstep(10.5, 13.8, u_zoom);
+  float isCrimson = step(0.5, u_style) * step(u_style, 1.5);
+  float isEmerald = step(1.5, u_style);
+  float isClassic = 1.0 - max(isCrimson, isEmerald);
+
   float waveLen = mix(u_waveArt, u_waveExp, v_tier);
-  float baseSpeed = mix(0.28, 0.42, v_tier) * u_speedMul;
-  float tailLen = mix(0.48, 0.62, v_tier);
+  float baseSpeed = mix(0.32, 0.50, v_tier) * u_speedMul;
   float distNorm = v_dist / max(waveLen, 1e-7);
 
-  // 高速/快速路呈现轻微双车道偏置，主干道偏置更收敛
-  float laneOffset = mix(0.07, 0.15, v_tier);
-  float sideFwd = v_side - laneOffset;
-  float sideRev = v_side + laneOffset;
+  // 路幅断面几何：高速呈现四车道双向分幅（含中央分隔带暗槽），主干道呈现双向双车道
+  float laneSpread = mix(0.24, 0.34, v_tier) * mix(0.68, 1.0, detailZoom);
+  float innerOffset = laneSpread * 0.48;
+  float outerOffset = laneSpread * 1.12;
 
-  // 较紧凑的灯芯与柔和收敛外光晕，防止密集城区路口发糊过曝
-  float coreFwd = exp(-sideFwd * sideFwd * 17.0);
-  float coreRev = exp(-sideRev * sideRev * 17.0);
-  float coreCenter = exp(-absSide * absSide * 13.5);
-  float halo = exp(-absSide * absSide * 4.4);
+  float laneSharp = mix(24.0, 44.0, detailZoom);
+  float laneOuterSharp = mix(28.0, 54.0, detailZoom);
 
-  // 双向交错车流脉冲（非等比频偏避免机械周期同步）
-  float pFwd = cometPulse(distNorm - u_time * baseSpeed + v_seed, tailLen);
-  float pRev = cometPulse(-distNorm * 1.19 - u_time * (baseSpeed * 0.86) + v_seed * 2.31 + 0.37, tailLen * 0.86);
-  // 次级短快脉冲增加车流层次感
-  float pMicro = cometPulse(distNorm * 1.73 - u_time * (baseSpeed * 1.24) + v_seed * 1.63 + 0.61, 0.30) * 0.36;
+  // 正向两车道（+side）与反向两车道（-side）
+  float maskFwdIn  = exp(-sq(v_side - innerOffset) * laneSharp);
+  float maskFwdOut = exp(-sq(v_side - outerOffset) * laneOuterSharp) * v_tier;
+  float maskRevIn  = exp(-sq(v_side + innerOffset) * laneSharp);
+  float maskRevOut = exp(-sq(v_side + outerOffset) * laneOuterSharp) * v_tier;
 
-  float streamFwd = (pFwd + pMicro) * (0.72 * coreFwd + 0.28 * halo);
-  float streamRev = pRev * (0.72 * coreRev + 0.28 * halo);
-  float pulseCore = clamp(streamFwd + streamRev, 0.0, 1.25);
-  float pulseHalo = clamp((pFwd + pRev * 0.80 + pMicro * 0.45) * halo, 0.0, 1.05);
+  // 车灯横向微光晕（比车道线略宽，呈现镜头微散焦辉光）
+  float bloomSharp = laneSharp * 0.34;
+  float bloomFwd = exp(-sq(v_side - innerOffset) * bloomSharp) + exp(-sq(v_side - outerOffset) * bloomSharp) * v_tier * 0.85;
+  float bloomRev = exp(-sq(v_side + innerOffset) * bloomSharp) + exp(-sq(v_side + outerOffset) * bloomSharp) * v_tier * 0.85;
+
+  // 中央分隔带微凹槽（高速近景下清晰分离对向车流，避免糊成一团）
+  float medianGap = 1.0 - 0.54 * v_tier * detailZoom * exp(-sq(absSide) * 82.0);
+
+  // 道路外轮廓精雕边轨光丝（勾勒立交匝道与环线结构骨架）
+  float railPos = mix(0.58, 0.71, v_tier);
+  float edgeRail = exp(-sq(absSide - railPos) * mix(68.0, 128.0, detailZoom));
+  float railBreath = 0.72 + 0.28 * sin(distNorm * 3.14159 - u_time * 1.4 + v_seed * 6.283);
+
+  // 风格差异化的密度与拖尾物理参数
+  float fwdDensity = mix(0.66, 0.78, v_tier) + isCrimson * 0.14;
+  float revDensity = mix(0.62, 0.74, v_tier) + isCrimson * 0.18;
+  float tailBoost  = 1.0 + isCrimson * 0.22 - isEmerald * 0.10;
+
+  // 采样四条独立车道的有机光迹（每条车道独立速度与相位种子）
+  vec2 fIn  = sampleLaneFlow(distNorm,        1.0, baseSpeed * 1.12, v_seed + 0.13, fwdDensity,        tailBoost);
+  vec2 fOut = sampleLaneFlow(distNorm * 1.14,  1.0, baseSpeed * 0.84, v_seed + 1.71, fwdDensity * 0.88, tailBoost * 0.92);
+  vec2 rIn  = sampleLaneFlow(distNorm * 1.07, -1.0, baseSpeed * (1.02 - isCrimson * 0.18), v_seed + 2.89, revDensity, tailBoost * (1.0 + isCrimson * 0.18));
+  vec2 rOut = sampleLaneFlow(distNorm * 1.21, -1.0, baseSpeed * (0.78 - isCrimson * 0.14), v_seed + 4.37, revDensity * 0.86, tailBoost);
+
+  // 正向 / 反向合成强度：分离灯头高光(head)、车灯散焦光晕(bloom)与柔光拖尾(tail)
+  float fwdHead  = fIn.x * maskFwdIn + fOut.x * maskFwdOut;
+  float fwdTail  = fIn.y * maskFwdIn + fOut.y * maskFwdOut;
+  float fwdBloom = (fIn.x + fOut.x * v_tier * 0.75) * bloomFwd * 0.28;
+
+  float revHead  = rIn.x * maskRevIn + rOut.x * maskRevOut;
+  float revTail  = rIn.y * maskRevIn + rOut.y * maskRevOut;
+  float revBloom = (rIn.x + rOut.x * v_tier * 0.75) * bloomRev * 0.28;
+
+  // 宏观氛围光晕（承托在路面上的柔和反射漫射光）
+  float roadHalo = exp(-sq(absSide) * 3.5);
+  float roadCore = exp(-sq(absSide) * 10.5);
+  float totalEnergy = clamp((fIn.y + rIn.y) * 0.62 + (fOut.y + rOut.y) * 0.38 * v_tier, 0.0, 1.4);
+
+  // 翡翠光脉专属：全城光纤数据刻度 + 长波雷达能量扫描脉冲
+  float fiberTicks = 0.0;
+  float radarSweep = 0.0;
+  if (isEmerald > 0.5) {
+    float dash = smoothstep(0.30, 0.54, sin(distNorm * 28.0 - u_time * 4.5 + v_seed * 12.0));
+    fiberTicks = edgeRail * dash * 0.78;
+    float sweepPhase = fract(distNorm * 0.22 - u_time * 0.34 + v_seed * 0.5);
+    radarSweep = exp(-sq((sweepPhase - 0.5) * 9.5)) * roadCore * 0.92;
+  }
+
+  // 晚高峰焰流专属：缓慢涌动的高密度车潮热浪调制
+  float rushSurge = 1.0;
+  if (isCrimson > 0.5) {
+    rushSurge = 0.82 + 0.32 * sin(distNorm * 2.1 + u_time * 1.15 + v_seed * 9.0);
+  }
+
+  // =========================================================================
+  // 三套差异化光学色彩体系（正向车流色 vs 反向车流色，营造电影长曝光层次）
+  // =========================================================================
+  vec3 fwdHaloCol;
+  vec3 fwdMidCol;
+  vec3 fwdHotCol;
+
+  vec3 revHaloCol;
+  vec3 revMidCol;
+  vec3 revHotCol;
+
+  vec3 railCol;
+
+  if (isClassic > 0.5) {
+    // 金青流光：高速双向暖琥珀金 × 冰青极光对流；主干道清透冰青 × 鎏金微流
+    fwdHaloCol = mix(vec3(0.06, 0.38, 0.78), vec3(0.90, 0.36, 0.04), v_tier);
+    fwdMidCol  = mix(vec3(0.18, 0.74, 0.98), vec3(1.00, 0.70, 0.16), v_tier);
+    fwdHotCol  = mix(vec3(0.84, 0.97, 1.00), vec3(1.00, 0.96, 0.78), v_tier);
+
+    revHaloCol = mix(vec3(0.12, 0.32, 0.78), vec3(0.04, 0.46, 0.84), v_tier);
+    revMidCol  = mix(vec3(0.30, 0.66, 0.98), vec3(0.20, 0.82, 1.00), v_tier);
+    revHotCol  = mix(vec3(0.86, 0.96, 1.00), vec3(0.84, 0.98, 1.00), v_tier);
+
+    railCol    = mix(vec3(0.14, 0.60, 0.90), vec3(0.96, 0.64, 0.20), v_tier);
+  } else if (isCrimson > 0.5) {
+    // 晚高峰焰流：正向耀金车头灯 × 反向炽红尾灯丝带，还原都市夜色长曝光车河
+    fwdHaloCol = vec3(0.90, 0.40, 0.05);
+    fwdMidCol  = vec3(1.00, 0.74, 0.24);
+    fwdHotCol  = vec3(1.00, 0.97, 0.84);
+
+    revHaloCol = vec3(0.78, 0.05, 0.16);
+    revMidCol  = vec3(1.00, 0.20, 0.26);
+    revHotCol  = vec3(1.00, 0.76, 0.68);
+
+    railCol    = mix(vec3(0.94, 0.46, 0.16), vec3(0.98, 0.24, 0.28), v_tier);
+  } else {
+    // 翡翠光脉：碧翠光纤动脉 × 冰川青蓝数据回流 + 全息扫描脉冲
+    fwdHaloCol = vec3(0.02, 0.58, 0.40);
+    fwdMidCol  = vec3(0.14, 0.95, 0.68);
+    fwdHotCol  = vec3(0.84, 1.00, 0.94);
+
+    revHaloCol = vec3(0.03, 0.42, 0.68);
+    revMidCol  = vec3(0.16, 0.82, 0.98);
+    revHotCol  = vec3(0.82, 0.98, 1.00);
+
+    railCol    = mix(vec3(0.12, 0.80, 0.86), vec3(0.20, 0.96, 0.70), v_tier);
+  }
+
+  // 合成正向与反向光迹（色温随亮度自然向白炽灯头过渡，叠加柔和车灯散焦光晕）
+  vec3 fwdCol = fwdHaloCol * (fwdTail * 0.48 + fwdBloom * 0.75)
+              + fwdMidCol  * (fwdTail * 0.84 + fwdHead * 0.40 + fwdBloom * 0.45)
+              + fwdHotCol  * (fwdHead * 1.22 + smoothstep(0.60, 1.24, fwdTail) * 0.34);
+
+  vec3 revCol = revHaloCol * (revTail * 0.48 + revBloom * 0.75)
+              + revMidCol  * (revTail * 0.84 + revHead * 0.40 + revBloom * 0.45)
+              + revHotCol  * (revHead * 1.22 + smoothstep(0.60, 1.24, revTail) * 0.34);
+
+  vec3 laneStreams = (fwdCol + revCol) * medianGap * rushSurge;
+
+  // 路面基底柔光反射 + 边轨精雕光丝 + 全息扫描波
+  vec3 ambientGlow = mix(revHaloCol, fwdHaloCol, 0.55) * (roadHalo * (0.11 + totalEnergy * 0.24));
+  vec3 railGlow = railCol * (edgeRail * (0.19 * railBreath + totalEnergy * 0.17) + fiberTicks * 0.58);
+  vec3 radarGlow = vec3(0.36, 1.00, 0.84) * radarSweep;
 
   if (u_isNight > 0.5) {
-    // 蓝调夜景：滤色柔光混合（ONE, ONE_MINUS_SRC_COLOR）
-    // 高速/快速路：浓郁暖琥珀金；主干道：清透冰青蓝，收敛高光白芯防路口过曝
-    vec3 expHalo = vec3(0.86, 0.36, 0.05);
-    vec3 expMid  = vec3(0.98, 0.68, 0.14);
-    vec3 expHot  = vec3(1.00, 0.90, 0.64);
-
-    vec3 artHalo = vec3(0.04, 0.35, 0.68);
-    vec3 artMid  = vec3(0.16, 0.64, 0.92);
-    vec3 artHot  = vec3(0.72, 0.91, 1.00);
-
-    vec3 haloCol = mix(artHalo, expHalo, v_tier);
-    vec3 midCol  = mix(artMid,  expMid,  v_tier);
-    vec3 hotCol  = mix(artHot,  expHot,  v_tier);
-
-    // 路网基底丝线微光 + 收敛层次的动态车河
-    float baseSilk = (0.095 * coreCenter + 0.032 * halo) * mix(0.82, 1.08, v_tier);
-    float hotFactor = smoothstep(0.50, 1.15, pulseCore);
-
-    vec3 col = haloCol * (pulseHalo * 0.34 + baseSilk * 0.48)
-             + midCol  * (pulseCore * 0.60 + baseSilk * 0.62)
-             + hotCol  * (hotFactor * coreCenter * 0.46 + smoothstep(0.72, 1.22, pulseCore) * 0.20);
-
-    // 高速暖金略亮于主干道冰青，强化主次层次，同时严格压制上限避免单条即惨白
-    float intensity = mix(0.62, 0.80, v_tier) * edgeMask;
-    vec3 outCol = clamp(col * intensity, 0.0, 0.94);
+    // 蓝调夜景：Screen 滤色柔光混合，通透层次丰富、路口叠亮不惨白
+    vec3 col = ambientGlow * 0.92 + laneStreams * 0.86 + railGlow * 0.84 + radarGlow * 0.82;
+    float tierScale = mix(0.76, 0.96, v_tier);
+    vec3 outCol = clamp(col * tierScale * edgeMask, 0.0, 0.96);
     gl_FragColor = vec4(outCol, 1.0);
   } else {
-    // 现代写实日间：克制柔和微光，标准 Alpha 混合，不刺眼不发白
-    vec3 expMid = vec3(0.90, 0.56, 0.09);
-    vec3 expHot = vec3(1.00, 0.90, 0.64);
+    // 现代写实日间：增加深色微衬托底带 + 宝石色饱和光迹 + 清晰亮白灯头，日间同样极具层次
+    float streamEnergy = clamp((fwdTail + revTail) * 0.74 + (fwdHead + revHead) * 1.18 + (fwdBloom + revBloom) * 0.45 + radarSweep * 0.68, 0.0, 1.48);
+    float railEnergy = edgeRail * (0.30 + totalEnergy * 0.24) + fiberTicks * 0.54;
 
-    vec3 artMid = vec3(0.12, 0.52, 0.84);
-    vec3 artHot = vec3(0.80, 0.93, 1.00);
+    // 柔和深灰蓝衬底让亮色流光在浅色底图上清晰立体
+    vec3 shadowBase = mix(vec3(0.10, 0.16, 0.24), vec3(0.16, 0.12, 0.14), isCrimson);
+    vec3 vividStream = clamp(laneStreams * 0.96 + railGlow * 0.92 + radarGlow * 0.88, 0.0, 1.0);
 
-    vec3 midCol = mix(artMid, expMid, v_tier);
-    vec3 hotCol = mix(artHot, expHot, v_tier);
+    float lightMix = smoothstep(0.06, 0.56, streamEnergy + railEnergy * 0.72);
+    vec3 col = mix(shadowBase, vividStream, lightMix);
 
-    float dayPulse = clamp(pulseCore * 0.82 + pulseHalo * 0.22, 0.0, 1.05);
-    float hotFactor = smoothstep(0.40, 0.96, dayPulse);
-    vec3 col = mix(midCol, hotCol, hotFactor * 0.60);
-
-    float baseAlpha = 0.06 * coreCenter;
-    float pulseAlpha = dayPulse * mix(0.24, 0.34, v_tier);
-    float alpha = clamp((baseAlpha + pulseAlpha) * edgeMask, 0.0, 0.40);
+    float baseAlpha = roadHalo * (0.10 + totalEnergy * 0.08) + railEnergy * 0.34;
+    float streamAlpha = streamEnergy * mix(0.48, 0.66, v_tier);
+    float alpha = clamp((baseAlpha + streamAlpha) * edgeMask, 0.0, 0.78);
     gl_FragColor = vec4(col, alpha);
   }
 }
@@ -538,6 +693,7 @@ export function createRoadFlowShaderLayer(options = {}) {
   let enabled = options.initialEnabled !== false
   let active = options.initialActive !== false
   let isNight = options.initialTheme === 'night'
+  let flowStyle = options.initialStyle || ROAD_FLOW_STYLES.CLASSIC
   let disposed = false
 
   // 当前 VBO 几何与 RTE 原点
@@ -606,6 +762,8 @@ export function createRoadFlowShaderLayer(options = {}) {
       u_waveExp: gl.getUniformLocation(program, 'u_waveExp'),
       u_waveArt: gl.getUniformLocation(program, 'u_waveArt'),
       u_speedMul: gl.getUniformLocation(program, 'u_speedMul'),
+      u_style: gl.getUniformLocation(program, 'u_style'),
+      u_zoom: gl.getUniformLocation(program, 'u_zoom'),
     }
 
     vboDirty = vertexData.length > 0
@@ -1017,21 +1175,25 @@ export function createRoadFlowShaderLayer(options = {}) {
 
       const zoom = mapRef && typeof mapRef.getZoom === 'function' ? mapRef.getZoom() : 12
       const mercPerPx = 1.0 / (512.0 * Math.pow(2.0, zoom))
-      const zoomFactor = Math.max(0.55, Math.min(2.35, 0.55 + (zoom - 9.0) * 0.21))
+      const zoomFactor = Math.max(0.58, Math.min(2.55, 0.58 + (zoom - 9.0) * 0.23))
 
-      // 收敛单条光带半宽，确保密集城区并行道路彼此分明不粘连
-      const expHalfPx = (isNight ? 4.9 : 3.9) * zoomFactor
-      const artHalfPx = (isNight ? 3.3 : 2.7) * zoomFactor
+      // 拓宽多车道光带断面半宽，使近景四车道双向分幅、中分带与边轨光丝清晰可辨
+      const expHalfPx = (isNight ? 7.2 : 5.8) * zoomFactor
+      const artHalfPx = (isNight ? 4.8 : 3.9) * zoomFactor
       const widthExp = expHalfPx * mercPerPx
       const widthArt = artHalfPx * mercPerPx
 
-      // 脉冲波长随缩放平稳适配屏幕比例（约 175–250px/周期）
-      const waveExp = 250.0 * mercPerPx
-      const waveArt = 175.0 * mercPerPx
+      // 脉冲波长随缩放平稳适配屏幕比例（约 155–220px/周期，车队节奏更丰满）
+      const waveExp = 220.0 * mercPerPx
+      const waveArt = 155.0 * mercPerPx
 
       const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
       const elapsedSec = ((nowMs - startTimeMs) * 0.001) % 3600.0
-      const speedMul = reducedMotion ? 0.22 : 1.0
+      const styleSpeedScale =
+        flowStyle === ROAD_FLOW_STYLES.CRIMSON
+          ? 1.18
+          : (flowStyle === ROAD_FLOW_STYLES.EMERALD ? 0.92 : 1.0)
+      const speedMul = (reducedMotion ? 0.22 : 1.0) * styleSpeedScale
 
       gl.useProgram(program)
       if (typeof gl.bindVertexArray === 'function') {
@@ -1073,6 +1235,12 @@ export function createRoadFlowShaderLayer(options = {}) {
       gl.uniform1f(locations.u_waveExp, waveExp)
       gl.uniform1f(locations.u_waveArt, waveArt)
       gl.uniform1f(locations.u_speedMul, speedMul)
+      if (locations.u_style) {
+        gl.uniform1f(locations.u_style, roadStyleToIndex(flowStyle))
+      }
+      if (locations.u_zoom) {
+        gl.uniform1f(locations.u_zoom, zoom)
+      }
 
       gl.disable(gl.DEPTH_TEST)
       gl.depthMask(false)
@@ -1104,6 +1272,13 @@ export function createRoadFlowShaderLayer(options = {}) {
     // 外部控制 API
     setTheme(theme) {
       isNight = theme === 'night'
+      if (mapRef && enabled && active) {
+        mapRef.triggerRepaint()
+      }
+    },
+
+    setStyle(nextStyle) {
+      flowStyle = nextStyle || ROAD_FLOW_STYLES.CLASSIC
       if (mapRef && enabled && active) {
         mapRef.triggerRepaint()
       }
