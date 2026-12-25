@@ -18,6 +18,41 @@ export const BUILDING_THEMES = {
   NIGHT: 'night',
 }
 
+export const BUILDING_RENDER_MODES = {
+  UNIFORM: 'uniform',
+  HEIGHT: 'height',
+  SHADER: 'shader',
+}
+
+// 按钮点击循环顺序：原始统一高度(10m) -> 真实高度白模 -> 楼层立面 Shader -> 原始统一高度(10m)
+export const BUILDING_RENDER_MODE_ORDER = [
+  BUILDING_RENDER_MODES.UNIFORM,
+  BUILDING_RENDER_MODES.HEIGHT,
+  BUILDING_RENDER_MODES.SHADER,
+]
+
+export const UNIFORM_BUILDING_HEIGHT = 10
+
+export function normalizeBuildingRenderMode(mode, fallback = BUILDING_RENDER_MODES.UNIFORM) {
+  if (mode === true) return BUILDING_RENDER_MODES.SHADER
+  if (mode === false) return BUILDING_RENDER_MODES.HEIGHT
+  if (
+    mode === BUILDING_RENDER_MODES.UNIFORM ||
+    mode === BUILDING_RENDER_MODES.HEIGHT ||
+    mode === BUILDING_RENDER_MODES.SHADER
+  ) {
+    return mode
+  }
+  return fallback
+}
+
+export function getNextBuildingRenderMode(mode) {
+  const current = normalizeBuildingRenderMode(mode)
+  const idx = BUILDING_RENDER_MODE_ORDER.indexOf(current)
+  const nextIdx = (idx + 1) % BUILDING_RENDER_MODE_ORDER.length
+  return BUILDING_RENDER_MODE_ORDER[nextIdx]
+}
+
 export const BUILDING_SHADOW_LAYER_ID = 'mobile-3d-buildings-shadow'
 export const BUILDING_OUTLINE_LAYER_ID = 'mobile-3d-buildings-outline'
 export const BUILDING_FACADE_LAYER_ID = 'mobile-3d-buildings-facade'
@@ -752,6 +787,43 @@ export function buildDynamicHeightExpr(heightProp = 'height', defaultHeight = 10
 }
 
 /**
+ * 生成原始统一高度模式建筑填色表达式（固定 10m 素模，保留选中高亮）
+ */
+export function buildUniformBuildingColorExpr(theme = BUILDING_THEMES.DAY) {
+  if (theme === BUILDING_THEMES.NIGHT) {
+    return [
+      'case',
+      ['boolean', ['feature-state', 'selected'], false],
+      '#38bdf8',
+      '#1e2f48',
+    ]
+  }
+  return [
+    'case',
+    ['boolean', ['feature-state', 'selected'], false],
+    '#2563eb',
+    '#dde6ee',
+  ]
+}
+
+/**
+ * 生成选中高亮包覆层顶部高度表达式（与当前建筑渲染模式严格对齐）
+ */
+export function buildHighlightTopExpr(
+  heightProp = 'height',
+  defaultHeight = 10,
+  mode = BUILDING_RENDER_MODES.UNIFORM,
+  uniformHeight = UNIFORM_BUILDING_HEIGHT
+) {
+  const resolvedMode = normalizeBuildingRenderMode(mode)
+  if (resolvedMode === BUILDING_RENDER_MODES.UNIFORM) {
+    return uniformHeight + 0.55
+  }
+  const dynamicHeightExpr = buildDynamicHeightExpr(heightProp, defaultHeight)
+  return ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.55], 0.55]
+}
+
+/**
  * 生成 MapLibre 原始建筑填色表达式（关闭楼层建筑 Shader 时使用）
  * 按高度做浅→深渐变，并支持 feature-state 选中高亮与即时高度更新
  */
@@ -1046,20 +1118,24 @@ const CUSTOM_BUILDING_LAYER_IDS = new Set([
 ])
 
 /**
- * 切换建筑渲染模式：
- *   - enabled = false：仅启用 MapLibre 原始 fill-extrusion-color 渲染层，隐藏阴影/轮廓/立面/屋顶扩展层
- *   - enabled = true ：按需注入立面图集并启用楼层档位立面、阴影、轮廓、屋顶扩展层，隐藏原始层避免重叠闪烁
+ * 切换建筑三态渲染模式：
+ *   - 'uniform'：原始统一高度模式（固定 10m + 纯平素色，隐藏扩展阴影/轮廓/立面/屋顶层）
+ *   - 'height' ：真实高度白模模式（按 height 动态拉伸 + 高度渐变色，隐藏扩展阴影/轮廓/立面/屋顶层）
+ *   - 'shader' ：楼层立面 Shader 模式（按层数档位注入 22 套立面图集 + 阴影/轮廓/屋顶层）
  */
-export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DAY, options = {}) {
+export function applyBuildingRenderMode(map, mode, theme = BUILDING_THEMES.DAY, options = {}) {
   if (!map || !map.getStyle) return
   const normalizedTheme = theme === BUILDING_THEMES.NIGHT ? BUILDING_THEMES.NIGHT : BUILDING_THEMES.DAY
+  const resolvedMode = normalizeBuildingRenderMode(mode)
   const buildingLayerId = options.buildingLayerId || 'mobile-3d-buildings'
   const floorsProp = options.floorsProp || 'floors'
   const heightProp = options.heightProp || 'height'
   const defaultHeight = options.defaultHeight ?? 10
-  const useShader = Boolean(enabled)
+  const uniformHeight = options.uniformHeight ?? UNIFORM_BUILDING_HEIGHT
+  const dynamicHeightExpr = buildDynamicHeightExpr(heightProp, defaultHeight)
 
-  map.__buildingShaderEnabled = useShader
+  map.__buildingRenderMode = resolvedMode
+  map.__buildingShaderEnabled = resolvedMode === BUILDING_RENDER_MODES.SHADER
 
   const setVis = (layerId, visible) => {
     if (!map.getLayer(layerId)) return
@@ -1070,13 +1146,26 @@ export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DA
     }
   }
 
-  if (useShader) {
+  if (map.getLayer(BUILDING_HIGHLIGHT_LAYER_ID)) {
+    map.setPaintProperty(
+      BUILDING_HIGHLIGHT_LAYER_ID,
+      'fill-extrusion-height',
+      buildHighlightTopExpr(heightProp, defaultHeight, resolvedMode, uniformHeight)
+    )
+  }
+
+  if (resolvedMode === BUILDING_RENDER_MODES.SHADER) {
     registerBuildingFacadeImages(map)
     if (map.getLayer(BUILDING_FACADE_LAYER_ID)) {
       map.setPaintProperty(
         BUILDING_FACADE_LAYER_ID,
         'fill-extrusion-pattern',
         buildFacadePatternExpr(normalizedTheme, floorsProp, heightProp)
+      )
+      map.setPaintProperty(
+        BUILDING_FACADE_LAYER_ID,
+        'fill-extrusion-height',
+        dynamicHeightExpr
       )
     }
     if (map.getLayer(BUILDING_ROOF_LAYER_ID)) {
@@ -1091,12 +1180,16 @@ export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DA
     setVis(BUILDING_OUTLINE_LAYER_ID, true)
     setVis(BUILDING_FACADE_LAYER_ID, true)
     setVis(BUILDING_ROOF_LAYER_ID, true)
-  } else {
+    return
+  }
+
+  if (resolvedMode === BUILDING_RENDER_MODES.UNIFORM) {
     if (map.getLayer(buildingLayerId)) {
+      map.setPaintProperty(buildingLayerId, 'fill-extrusion-height', uniformHeight)
       map.setPaintProperty(
         buildingLayerId,
         'fill-extrusion-color',
-        buildNativeBuildingColorExpr(normalizedTheme, heightProp, defaultHeight)
+        buildUniformBuildingColorExpr(normalizedTheme)
       )
     }
     setVis(BUILDING_SHADOW_LAYER_ID, false)
@@ -1104,7 +1197,35 @@ export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DA
     setVis(BUILDING_FACADE_LAYER_ID, false)
     setVis(BUILDING_ROOF_LAYER_ID, false)
     setVis(buildingLayerId, true)
+    return
   }
+
+  // BUILDING_RENDER_MODES.HEIGHT（默认真实高度白模）
+  if (map.getLayer(buildingLayerId)) {
+    map.setPaintProperty(buildingLayerId, 'fill-extrusion-height', dynamicHeightExpr)
+    map.setPaintProperty(
+      buildingLayerId,
+      'fill-extrusion-color',
+      buildNativeBuildingColorExpr(normalizedTheme, heightProp, defaultHeight)
+    )
+  }
+  setVis(BUILDING_SHADOW_LAYER_ID, false)
+  setVis(BUILDING_OUTLINE_LAYER_ID, false)
+  setVis(BUILDING_FACADE_LAYER_ID, false)
+  setVis(BUILDING_ROOF_LAYER_ID, false)
+  setVis(buildingLayerId, true)
+}
+
+/**
+ * 兼容旧版双态调用：enabled=true 切至 shader，enabled=false 切至 height
+ */
+export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DAY, options = {}) {
+  return applyBuildingRenderMode(
+    map,
+    enabled ? BUILDING_RENDER_MODES.SHADER : BUILDING_RENDER_MODES.HEIGHT,
+    theme,
+    options
+  )
 }
 
 /**
@@ -1117,9 +1238,19 @@ export function apply3dSceneTheme(map, theme, options = {}) {
   const floorsProp = options.floorsProp || 'floors'
   const heightProp = options.heightProp || 'height'
   const defaultHeight = options.defaultHeight ?? 10
-  const useBuildingShader = options.useBuildingShader !== undefined
-    ? Boolean(options.useBuildingShader)
-    : Boolean(map.__buildingShaderEnabled)
+  const uniformHeight = options.uniformHeight ?? UNIFORM_BUILDING_HEIGHT
+  const buildingMode = options.buildingMode !== undefined
+    ? normalizeBuildingRenderMode(options.buildingMode)
+    : (
+        options.useBuildingShader !== undefined
+          ? (options.useBuildingShader ? BUILDING_RENDER_MODES.SHADER : BUILDING_RENDER_MODES.HEIGHT)
+          : (
+              map.__buildingRenderMode
+                ? normalizeBuildingRenderMode(map.__buildingRenderMode)
+                : (map.__buildingShaderEnabled ? BUILDING_RENDER_MODES.SHADER : BUILDING_RENDER_MODES.UNIFORM)
+            )
+      )
+  const useBuildingShader = buildingMode === BUILDING_RENDER_MODES.SHADER
 
   if (useBuildingShader) {
     registerBuildingFacadeImages(map)
@@ -1201,40 +1332,17 @@ export function apply3dSceneTheme(map, theme, options = {}) {
     ])
   }
 
-  if (map.getLayer(buildingLayerId)) {
-    map.setPaintProperty(
-      buildingLayerId,
-      'fill-extrusion-color',
-      buildNativeBuildingColorExpr(normalizedTheme, heightProp, defaultHeight)
-    )
-  }
-
-  if (useBuildingShader && map.getLayer(BUILDING_FACADE_LAYER_ID)) {
-    map.setPaintProperty(
-      BUILDING_FACADE_LAYER_ID,
-      'fill-extrusion-pattern',
-      buildFacadePatternExpr(normalizedTheme, floorsProp, heightProp)
-    )
-  }
-
-  if (useBuildingShader && map.getLayer(BUILDING_ROOF_LAYER_ID)) {
-    map.setPaintProperty(
-      BUILDING_ROOF_LAYER_ID,
-      'fill-extrusion-color',
-      buildRoofColorExpr(normalizedTheme, floorsProp, heightProp)
-    )
-  }
-
   if (map.getLayer(BUILDING_HIGHLIGHT_LAYER_ID)) {
     map.setPaintProperty(BUILDING_HIGHLIGHT_LAYER_ID, 'fill-extrusion-color', cfg.highlightColor)
     map.setPaintProperty(BUILDING_HIGHLIGHT_LAYER_ID, 'fill-extrusion-opacity', cfg.highlightOpacity)
   }
 
-  applyBuildingShaderMode(map, useBuildingShader, normalizedTheme, {
+  applyBuildingRenderMode(map, buildingMode, normalizedTheme, {
     buildingLayerId,
     floorsProp,
     heightProp,
     defaultHeight,
+    uniformHeight,
   })
 
   if (typeof map.setLight === 'function') {

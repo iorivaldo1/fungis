@@ -10,16 +10,24 @@
  */
 import {
   BUILDING_THEMES,
+  BUILDING_RENDER_MODES,
+  BUILDING_RENDER_MODE_ORDER,
+  UNIFORM_BUILDING_HEIGHT,
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_OUTLINE_LAYER_ID,
   BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
+  normalizeBuildingRenderMode,
+  getNextBuildingRenderMode,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
+  applyBuildingRenderMode,
   applyBuildingShaderMode,
   getSceneThemeConfig,
   buildDynamicHeightExpr,
+  buildUniformBuildingColorExpr,
+  buildHighlightTopExpr,
   buildNativeBuildingColorExpr,
   buildFacadePatternExpr,
   buildRoofColorExpr,
@@ -33,14 +41,22 @@ import {
 
 export {
   BUILDING_THEMES,
+  BUILDING_RENDER_MODES,
+  BUILDING_RENDER_MODE_ORDER,
+  UNIFORM_BUILDING_HEIGHT,
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_OUTLINE_LAYER_ID,
   BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
+  normalizeBuildingRenderMode,
+  getNextBuildingRenderMode,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
+  applyBuildingRenderMode,
   applyBuildingShaderMode,
+  buildUniformBuildingColorExpr,
+  buildHighlightTopExpr,
   buildNativeBuildingColorExpr,
   describeBuildingStyleByFloors,
   ROAD_FLOW_LAYER_ID,
@@ -549,13 +565,27 @@ export function build3dStyle(options = {}) {
       }
     }
 
-    const useBuildingShader = Boolean(options.useBuildingShader)
+    const buildingMode = options.buildingMode !== undefined
+      ? normalizeBuildingRenderMode(options.buildingMode)
+      : (
+          options.useBuildingShader !== undefined
+            ? (options.useBuildingShader ? BUILDING_RENDER_MODES.SHADER : BUILDING_RENDER_MODES.HEIGHT)
+            : BUILDING_RENDER_MODES.UNIFORM
+        )
+    const useBuildingShader = buildingMode === BUILDING_RENDER_MODES.SHADER
+    const isUniformMode = buildingMode === BUILDING_RENDER_MODES.UNIFORM
+    const uniformHeight = options.uniformHeight ?? UNIFORM_BUILDING_HEIGHT
     const shaderVis = useBuildingShader ? 'visible' : 'none'
     const nativeVis = useBuildingShader ? 'none' : 'visible'
     const dynamicHeightExpr = buildDynamicHeightExpr(BUILDING_HEIGHT_PROP, DEFAULT_BUILDING_HEIGHT)
     const roofBaseExpr = ['case', ['>', dynamicHeightExpr, 0.6], ['-', dynamicHeightExpr, 0.5], 0]
     const roofTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.35], 0]
-    const highlightTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.55], 0.55]
+    const highlightTopExpr = buildHighlightTopExpr(
+      BUILDING_HEIGHT_PROP,
+      DEFAULT_BUILDING_HEIGHT,
+      buildingMode,
+      uniformHeight
+    )
 
     const buildingLayers = [
       // 层 1：方向性地面接触阴影（仅开启楼层建筑 Shader 时显示）
@@ -608,12 +638,14 @@ export function build3dStyle(options = {}) {
         maxzoom: 18,
         layout: { visibility: nativeVis },
         paint: {
-          'fill-extrusion-color': buildNativeBuildingColorExpr(
-            initialTheme,
-            BUILDING_HEIGHT_PROP,
-            DEFAULT_BUILDING_HEIGHT
-          ),
-          'fill-extrusion-height': dynamicHeightExpr,
+          'fill-extrusion-color': isUniformMode
+            ? buildUniformBuildingColorExpr(initialTheme)
+            : buildNativeBuildingColorExpr(
+                initialTheme,
+                BUILDING_HEIGHT_PROP,
+                DEFAULT_BUILDING_HEIGHT
+              ),
+          'fill-extrusion-height': isUniformMode ? uniformHeight : dynamicHeightExpr,
           'fill-extrusion-base': 0,
           'fill-extrusion-opacity': options.buildingOpacity ?? 0.96,
           'fill-extrusion-vertical-gradient': true,

@@ -129,19 +129,54 @@
     <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
     <div v-if="is3D" class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
 
-    <!-- 3D 楼层建筑 Shader 开关（默认关闭，关闭时仅使用 MapLibre 原始渲染方案）：位于水系 Shader 开关正上方 -->
+    <!-- 3D 建筑三态渲染切换（原始统一高度 10m -> 真实高度白模 -> 楼层立面 Shader）：位于水系 Shader 开关正上方 -->
     <button
       v-if="is3D && !is3DLoading"
       type="button"
       class="layer-btn building-shader-btn"
-      :class="{ active: isBuildingShaderEnabled }"
+      :class="buildingModeMeta.modeClass"
       :disabled="isSavingBuilding"
-      :title="isBuildingShaderEnabled ? '关闭楼层建筑 Shader（切回 MapLibre 原始渲染）' : '开启楼层建筑 Shader（按层数渲染立面）'"
-      :aria-label="isBuildingShaderEnabled ? '关闭楼层建筑 Shader' : '开启楼层建筑 Shader'"
-      :aria-pressed="isBuildingShaderEnabled"
-      @click="toggleBuildingShader"
+      :title="'建筑渲染：' + buildingModeMeta.label + '（点击' + buildingModeMeta.nextHint + '）'"
+      :aria-label="'建筑渲染：' + buildingModeMeta.label + '，点击' + buildingModeMeta.nextHint"
+      :aria-pressed="buildingMode !== BUILDING_RENDER_MODES.UNIFORM"
+      @click="cycleBuildingRenderMode"
     >
+      <!-- 原始统一高度（10m）：等高平顶素模 -->
       <svg
+        v-if="buildingMode === BUILDING_RENDER_MODES.UNIFORM"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 10h18" stroke-dasharray="2 2" />
+        <rect x="4" y="10" width="7" height="10" rx="1" />
+        <rect x="13" y="10" width="7" height="10" rx="1" />
+      </svg>
+      <!-- 真实高度白模：高低错落纯素体块 -->
+      <svg
+        v-else-if="buildingMode === BUILDING_RENDER_MODES.HEIGHT"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="4" y="4" width="9" height="17" rx="1" />
+        <path d="M13 11h6a1 1 0 0 1 1 1v9h-7" />
+      </svg>
+      <!-- 楼层立面 Shader：带窗格分层纹理 -->
+      <svg
+        v-else
         viewBox="0 0 24 24"
         width="20"
         height="20"
@@ -448,9 +483,12 @@ import {
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
   BUILDING_THEMES,
+  BUILDING_RENDER_MODES,
+  UNIFORM_BUILDING_HEIGHT,
+  getNextBuildingRenderMode,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
-  applyBuildingShaderMode,
+  applyBuildingRenderMode,
   describeBuildingStyleByFloors,
   ROAD_FLOW_LAYER_ID,
   createRoadFlowShaderLayer
@@ -515,8 +553,30 @@ const sceneTheme = ref(BUILDING_THEMES.DAY)
 const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
 // 3D 主要道路 Shader 流光默认开启
 const isRoadFlowEnabled = ref(true)
-// 3D 楼层建筑 Shader 默认关闭（关闭时仅使用 MapLibre 原始 fill-extrusion-color 渲染）
-const isBuildingShaderEnabled = ref(false)
+// 3D 建筑三态渲染模式：uniform（原始统一高度 10m，默认）| height（真实高度白模）| shader（楼层立面 Shader）
+const buildingMode = ref(BUILDING_RENDER_MODES.UNIFORM)
+const isBuildingShaderEnabled = computed(() => buildingMode.value === BUILDING_RENDER_MODES.SHADER)
+const buildingModeMeta = computed(() => {
+  if (buildingMode.value === BUILDING_RENDER_MODES.SHADER) {
+    return {
+      label: '楼层立面 Shader',
+      nextHint: '切换至原始统一高度（10m）',
+      modeClass: 'mode-shader active'
+    }
+  }
+  if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
+    return {
+      label: '原始统一高度（10m）',
+      nextHint: '切换至真实高度白模',
+      modeClass: 'mode-uniform'
+    }
+  }
+  return {
+    label: '真实高度白模',
+    nextHint: '切换至楼层立面 Shader',
+    modeClass: 'mode-height'
+  }
+})
 
 // 水系动态 Shader 参数（默认开启，参数面板默认折叠）
 const shaderState = reactive({
@@ -1281,7 +1341,7 @@ const toggle3DTheme = () => {
       buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
       floorsProp: BUILDING_FLOORS_PROP,
       heightProp: BUILDING_HEIGHT_PROP,
-      useBuildingShader: isBuildingShaderEnabled.value
+      buildingMode: buildingMode.value
     })
     glMap.triggerRepaint()
   }
@@ -1291,19 +1351,20 @@ const toggle3DTheme = () => {
   showLocateError(nextTheme === BUILDING_THEMES.NIGHT ? '已切换至蓝调夜景' : '已切换至写实日间')
 }
 
-const toggleBuildingShader = () => {
+const cycleBuildingRenderMode = () => {
   if (!is3D.value || isSavingBuilding.value) return
-  isBuildingShaderEnabled.value = !isBuildingShaderEnabled.value
+  buildingMode.value = getNextBuildingRenderMode(buildingMode.value)
   if (glMap) {
-    applyBuildingShaderMode(glMap, isBuildingShaderEnabled.value, sceneTheme.value, {
+    applyBuildingRenderMode(glMap, buildingMode.value, sceneTheme.value, {
       buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
       floorsProp: BUILDING_FLOORS_PROP,
       heightProp: BUILDING_HEIGHT_PROP,
-      defaultHeight: DEFAULT_BUILDING_HEIGHT
+      defaultHeight: DEFAULT_BUILDING_HEIGHT,
+      uniformHeight: UNIFORM_BUILDING_HEIGHT
     })
     glMap.triggerRepaint()
   }
-  showLocateError(isBuildingShaderEnabled.value ? '已开启楼层建筑 Shader 渲染' : '已切回 MapLibre 原始建筑渲染')
+  showLocateError(`建筑模式：${buildingModeMeta.value.label}`)
 }
 
 const toggleRoadFlow = () => {
@@ -1369,7 +1430,22 @@ const toggleBuildingEdit = () => {
   closeBuildingEdit()
   if (glMap) glMap.getCanvas().style.cursor = ''
   if (isEditingBuilding.value) {
-    showLocateError('请点击建筑编辑高度与层数')
+    if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
+      buildingMode.value = BUILDING_RENDER_MODES.HEIGHT
+      if (glMap) {
+        applyBuildingRenderMode(glMap, buildingMode.value, sceneTheme.value, {
+          buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+          floorsProp: BUILDING_FLOORS_PROP,
+          heightProp: BUILDING_HEIGHT_PROP,
+          defaultHeight: DEFAULT_BUILDING_HEIGHT,
+          uniformHeight: UNIFORM_BUILDING_HEIGHT
+        })
+        glMap.triggerRepaint()
+      }
+      showLocateError('已自动切回真实高度模式，请点击建筑编辑高度与层数')
+    } else {
+      showLocateError('请点击建筑编辑高度与层数')
+    }
   }
 }
 
@@ -1660,7 +1736,7 @@ const enter3D = async () => {
     const { style, hiddenIconLayers, majorRoadLayers } = build3dStyle({
       theme: BUILDING_THEMES.DAY,
       tileUrl: RIVER_TILE_URL_PATTERN,
-      useBuildingShader: isBuildingShaderEnabled.value
+      buildingMode: buildingMode.value
     })
     console.log('[ShaderCity 3D] 瓦片源:', describeTile3dSource())
     if (hiddenIconLayers.length) {
@@ -1723,7 +1799,7 @@ const enter3D = async () => {
         buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
         floorsProp: BUILDING_FLOORS_PROP,
         heightProp: BUILDING_HEIGHT_PROP,
-        useBuildingShader: isBuildingShaderEnabled.value
+        buildingMode: buildingMode.value
       })
       mountRiverOverlayLayers()
       mountRoadFlowLayer()
@@ -1752,7 +1828,7 @@ const enter3D = async () => {
           buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
           floorsProp: BUILDING_FLOORS_PROP,
           heightProp: BUILDING_HEIGHT_PROP,
-          useBuildingShader: isBuildingShaderEnabled.value
+          buildingMode: buildingMode.value
         })
         mountRiverOverlayLayers()
         if (riverWaterLayer && typeof riverWaterLayer.reuploadScene === 'function') {
@@ -2416,6 +2492,16 @@ onBeforeUnmount(() => {
   bottom: 328px;
 }
 
+.building-shader-btn.mode-uniform {
+  color: #64748b;
+}
+
+.building-shader-btn.mode-height {
+  color: #0284c7;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), 0 0 0 2px #38bdf8;
+}
+
+.building-shader-btn.mode-shader,
 .building-shader-btn.active {
   color: #7c3aed;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #8b5cf6;
@@ -2909,6 +2995,17 @@ onBeforeUnmount(() => {
   box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
 }
 
+.is-night-3d .building-shader-btn.mode-uniform {
+  color: #94a3b8;
+}
+
+.is-night-3d .building-shader-btn.mode-height {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
+}
+
+.is-night-3d .building-shader-btn.mode-shader,
 .is-night-3d .building-shader-btn.active {
   color: #a78bfa;
   border-color: rgba(167, 139, 250, 0.65);
