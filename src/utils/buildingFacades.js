@@ -20,6 +20,7 @@ export const BUILDING_THEMES = {
 
 export const BUILDING_SHADOW_LAYER_ID = 'mobile-3d-buildings-shadow'
 export const BUILDING_OUTLINE_LAYER_ID = 'mobile-3d-buildings-outline'
+export const BUILDING_FACADE_LAYER_ID = 'mobile-3d-buildings-facade'
 export const BUILDING_ROOF_LAYER_ID = 'mobile-3d-buildings-roof'
 export const BUILDING_HIGHLIGHT_LAYER_ID = 'mobile-3d-buildings-highlight'
 
@@ -751,6 +752,52 @@ export function buildDynamicHeightExpr(heightProp = 'height', defaultHeight = 10
 }
 
 /**
+ * 生成 MapLibre 原始建筑填色表达式（关闭楼层建筑 Shader 时使用）
+ * 按高度做浅→深渐变，并支持 feature-state 选中高亮与即时高度更新
+ */
+export function buildNativeBuildingColorExpr(
+  theme = BUILDING_THEMES.DAY,
+  heightProp = 'height',
+  defaultHeight = 10
+) {
+  const heightExpr = buildDynamicHeightExpr(heightProp, defaultHeight)
+  if (theme === BUILDING_THEMES.NIGHT) {
+    return [
+      'case',
+      ['boolean', ['feature-state', 'selected'], false],
+      '#38bdf8',
+      [
+        'interpolate',
+        ['linear'],
+        heightExpr,
+        0, '#182438',
+        10, '#1d2d46',
+        30, '#233856',
+        60, '#2a4569',
+        120, '#335480',
+        250, '#3e6699',
+      ],
+    ]
+  }
+  return [
+    'case',
+    ['boolean', ['feature-state', 'selected'], false],
+    '#2563eb',
+    [
+      'interpolate',
+      ['linear'],
+      heightExpr,
+      0, '#e8eef4',
+      10, '#dde6ee',
+      30, '#c8d6e3',
+      60, '#aec2d4',
+      120, '#8fa8bf',
+      250, '#7591aa',
+    ],
+  ]
+}
+
+/**
  * 生成动态层数表达式（优先 feature-state.floors，其次 MVT properties.floors，
  * 若缺失则按高度 / 3m 换算，确保编辑层数后立面与屋顶风格即时切换）
  */
@@ -993,9 +1040,72 @@ function mapColorToBlueNight(color, layerType) {
 const CUSTOM_BUILDING_LAYER_IDS = new Set([
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_OUTLINE_LAYER_ID,
+  BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
 ])
+
+/**
+ * 切换建筑渲染模式：
+ *   - enabled = false：仅启用 MapLibre 原始 fill-extrusion-color 渲染层，隐藏阴影/轮廓/立面/屋顶扩展层
+ *   - enabled = true ：按需注入立面图集并启用楼层档位立面、阴影、轮廓、屋顶扩展层，隐藏原始层避免重叠闪烁
+ */
+export function applyBuildingShaderMode(map, enabled, theme = BUILDING_THEMES.DAY, options = {}) {
+  if (!map || !map.getStyle) return
+  const normalizedTheme = theme === BUILDING_THEMES.NIGHT ? BUILDING_THEMES.NIGHT : BUILDING_THEMES.DAY
+  const buildingLayerId = options.buildingLayerId || 'mobile-3d-buildings'
+  const floorsProp = options.floorsProp || 'floors'
+  const heightProp = options.heightProp || 'height'
+  const defaultHeight = options.defaultHeight ?? 10
+  const useShader = Boolean(enabled)
+
+  map.__buildingShaderEnabled = useShader
+
+  const setVis = (layerId, visible) => {
+    if (!map.getLayer(layerId)) return
+    try {
+      map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none')
+    } catch {
+      // 忽略尚未挂载或只读图层
+    }
+  }
+
+  if (useShader) {
+    registerBuildingFacadeImages(map)
+    if (map.getLayer(BUILDING_FACADE_LAYER_ID)) {
+      map.setPaintProperty(
+        BUILDING_FACADE_LAYER_ID,
+        'fill-extrusion-pattern',
+        buildFacadePatternExpr(normalizedTheme, floorsProp, heightProp)
+      )
+    }
+    if (map.getLayer(BUILDING_ROOF_LAYER_ID)) {
+      map.setPaintProperty(
+        BUILDING_ROOF_LAYER_ID,
+        'fill-extrusion-color',
+        buildRoofColorExpr(normalizedTheme, floorsProp, heightProp)
+      )
+    }
+    setVis(buildingLayerId, false)
+    setVis(BUILDING_SHADOW_LAYER_ID, true)
+    setVis(BUILDING_OUTLINE_LAYER_ID, true)
+    setVis(BUILDING_FACADE_LAYER_ID, true)
+    setVis(BUILDING_ROOF_LAYER_ID, true)
+  } else {
+    if (map.getLayer(buildingLayerId)) {
+      map.setPaintProperty(
+        buildingLayerId,
+        'fill-extrusion-color',
+        buildNativeBuildingColorExpr(normalizedTheme, heightProp, defaultHeight)
+      )
+    }
+    setVis(BUILDING_SHADOW_LAYER_ID, false)
+    setVis(BUILDING_OUTLINE_LAYER_ID, false)
+    setVis(BUILDING_FACADE_LAYER_ID, false)
+    setVis(BUILDING_ROOF_LAYER_ID, false)
+    setVis(buildingLayerId, true)
+  }
+}
 
 /**
  * 对 MapLibre 地图实例应用「现代写实日间」或「蓝调夜景」双主题
@@ -1006,8 +1116,14 @@ export function apply3dSceneTheme(map, theme, options = {}) {
   const buildingLayerId = options.buildingLayerId || 'mobile-3d-buildings'
   const floorsProp = options.floorsProp || 'floors'
   const heightProp = options.heightProp || 'height'
+  const defaultHeight = options.defaultHeight ?? 10
+  const useBuildingShader = options.useBuildingShader !== undefined
+    ? Boolean(options.useBuildingShader)
+    : Boolean(map.__buildingShaderEnabled)
 
-  registerBuildingFacadeImages(map)
+  if (useBuildingShader) {
+    registerBuildingFacadeImages(map)
+  }
 
   const style = map.getStyle()
   if (!style || !Array.isArray(style.layers)) return
@@ -1088,12 +1204,20 @@ export function apply3dSceneTheme(map, theme, options = {}) {
   if (map.getLayer(buildingLayerId)) {
     map.setPaintProperty(
       buildingLayerId,
+      'fill-extrusion-color',
+      buildNativeBuildingColorExpr(normalizedTheme, heightProp, defaultHeight)
+    )
+  }
+
+  if (useBuildingShader && map.getLayer(BUILDING_FACADE_LAYER_ID)) {
+    map.setPaintProperty(
+      BUILDING_FACADE_LAYER_ID,
       'fill-extrusion-pattern',
       buildFacadePatternExpr(normalizedTheme, floorsProp, heightProp)
     )
   }
 
-  if (map.getLayer(BUILDING_ROOF_LAYER_ID)) {
+  if (useBuildingShader && map.getLayer(BUILDING_ROOF_LAYER_ID)) {
     map.setPaintProperty(
       BUILDING_ROOF_LAYER_ID,
       'fill-extrusion-color',
@@ -1105,6 +1229,13 @@ export function apply3dSceneTheme(map, theme, options = {}) {
     map.setPaintProperty(BUILDING_HIGHLIGHT_LAYER_ID, 'fill-extrusion-color', cfg.highlightColor)
     map.setPaintProperty(BUILDING_HIGHLIGHT_LAYER_ID, 'fill-extrusion-opacity', cfg.highlightOpacity)
   }
+
+  applyBuildingShaderMode(map, useBuildingShader, normalizedTheme, {
+    buildingLayerId,
+    floorsProp,
+    heightProp,
+    defaultHeight,
+  })
 
   if (typeof map.setLight === 'function') {
     try {

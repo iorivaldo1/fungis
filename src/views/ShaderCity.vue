@@ -129,6 +129,35 @@
     <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
     <div v-if="is3D" class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
 
+    <!-- 3D 楼层建筑 Shader 开关（默认关闭，关闭时仅使用 MapLibre 原始渲染方案）：位于水系 Shader 开关正上方 -->
+    <button
+      v-if="is3D && !is3DLoading"
+      type="button"
+      class="layer-btn building-shader-btn"
+      :class="{ active: isBuildingShaderEnabled }"
+      :disabled="isSavingBuilding"
+      :title="isBuildingShaderEnabled ? '关闭楼层建筑 Shader（切回 MapLibre 原始渲染）' : '开启楼层建筑 Shader（按层数渲染立面）'"
+      :aria-label="isBuildingShaderEnabled ? '关闭楼层建筑 Shader' : '开启楼层建筑 Shader'"
+      :aria-pressed="isBuildingShaderEnabled"
+      @click="toggleBuildingShader"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="4" y="3" width="10" height="18" rx="1" />
+        <path d="M14 9h5a1 1 0 0 1 1 1v11H14" />
+        <path d="M7.5 7h3M7.5 11h3M7.5 15h3M17 13h1M17 17h1" />
+      </svg>
+    </button>
+
     <!-- 3D 水系动态 Shader 开关：位于道路流光开关正上方 -->
     <button
       v-if="is3D && !is3DLoading"
@@ -404,7 +433,7 @@ import 'leaflet/dist/leaflet.css'
 import {
   loadMaplibre,
   build3dStyle,
-  buildTile3dUrl,
+  buildMainThreadTile3dUrl,
   describeTile3dSource,
   TILE_3D_MINZOOM,
   TILE_3D_MAXZOOM,
@@ -421,6 +450,7 @@ import {
   BUILDING_THEMES,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
+  applyBuildingShaderMode,
   describeBuildingStyleByFloors,
   ROAD_FLOW_LAYER_ID,
   createRoadFlowShaderLayer
@@ -485,6 +515,8 @@ const sceneTheme = ref(BUILDING_THEMES.DAY)
 const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
 // 3D 主要道路 Shader 流光默认开启
 const isRoadFlowEnabled = ref(true)
+// 3D 楼层建筑 Shader 默认关闭（关闭时仅使用 MapLibre 原始 fill-extrusion-color 渲染）
+const isBuildingShaderEnabled = ref(false)
 
 // 水系动态 Shader 参数（默认开启，参数面板默认折叠）
 const shaderState = reactive({
@@ -564,7 +596,7 @@ function setRiverTileStatus(state, text) {
 }
 
 function getPrimaryTileUrl(z, x, y) {
-  const url = buildTile3dUrl(z, x, y)
+  const url = buildMainThreadTile3dUrl(z, x, y)
   const qIdx = url.indexOf('?')
   const path = qIdx >= 0 ? url.slice(0, qIdx) : url
   const query = qIdx >= 0 ? url.slice(qIdx) : ''
@@ -620,31 +652,41 @@ function loadVectorTileBundle() {
 }
 
 function probeTileServiceOnce() {
+  if (tileServiceOnline) {
+    return Promise.resolve(true)
+  }
   if (!serviceProbePromise) {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 1500)
-    serviceProbePromise = fetch(getPrimaryTileUrl(15, 25858, 13452), {
+    const timer = setTimeout(() => controller.abort(), 8000)
+    const probePromise = fetch(getPrimaryTileUrl(15, 25858, 13452), {
       method: 'GET',
+      credentials: 'same-origin',
       signal: controller.signal
     })
       .then(async (res) => {
         clearTimeout(timer)
         if (res.status !== 200) {
           tileServiceOnline = false
+          if (serviceProbePromise === probePromise) serviceProbePromise = null
           return false
         }
         const buf = await res.arrayBuffer()
-        tileServiceOnline = isValidPbfResponse(res, buf)
-        if (tileServiceOnline) {
+        const ok = isValidPbfResponse(res, buf)
+        tileServiceOnline = ok
+        if (ok) {
           lruSet(rawBufferCache, '15/25858/13452', Promise.resolve(buf))
+        } else if (serviceProbePromise === probePromise) {
+          serviceProbePromise = null
         }
-        return tileServiceOnline
+        return ok
       })
       .catch(() => {
         clearTimeout(timer)
         tileServiceOnline = false
+        if (serviceProbePromise === probePromise) serviceProbePromise = null
         return false
       })
+    serviceProbePromise = probePromise
   }
   return serviceProbePromise
 }
@@ -654,23 +696,37 @@ function fetchTileArrayBuffer(z, x, y) {
   const cached = lruGet(rawBufferCache, key)
   if (cached) return cached
 
-  const promise = (async () => {
-    const online = await probeTileServiceOnce()
-    if (!online) {
-      return new ArrayBuffer(0)
-    }
+  let promise
+  promise = (async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 12000)
     try {
-      const res = await fetch(getPrimaryTileUrl(z, x, y))
-      if (res.status === 204) {
+      const res = await fetch(getPrimaryTileUrl(z, x, y), {
+        method: 'GET',
+        credentials: 'same-origin',
+        signal: controller.signal
+      })
+      clearTimeout(timer)
+      if (res.status === 204 || res.status === 404) {
         return new ArrayBuffer(0)
       }
       if (res.status === 200) {
         const buf = await res.arrayBuffer()
         if (isValidPbfResponse(res, buf)) {
+          if (!tileServiceOnline) {
+            tileServiceOnline = true
+            serviceProbePromise = Promise.resolve(true)
+          }
           return buf
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      clearTimeout(timer)
+    }
+    // 瞬时网络异常或非 PBF 响应不写入缓存，避免污染后续平移/缩放重试
+    if (rawBufferCache.get(key) === promise) {
+      rawBufferCache.delete(key)
+    }
     return new ArrayBuffer(0)
   })()
 
@@ -748,6 +804,11 @@ function ensureTileParsed(z, x, y) {
   const p = fetchTileArrayBuffer(z, x, y)
     .then((buf) => {
       if (isDisposed) return null
+      // 若原始拉取因瞬时异常被逐出缓存，则不把空结果固化进 parsedTileCache，留待下次重试
+      if (!rawBufferCache.has(key)) {
+        parsingPromises.delete(key)
+        return null
+      }
       let parsed
       try {
         parsed = parseTileLocalWaterData(buf)
@@ -901,8 +962,10 @@ function rebuildViewportRiverScene() {
     meshStatsText.value = '静态模式 (z < 14)'
     if (tileServiceOnline) {
       setRiverTileStatus('loaded', 'Zoom < 14 · 原生静态水系')
+    } else if (serviceProbePromise) {
+      setRiverTileStatus('loading', 'Zoom < 14 · 正在连接切片服务…')
     } else {
-      setRiverTileStatus('warn', 'Zoom < 14 · 切片服务未连接')
+      setRiverTileStatus('warn', 'Zoom < 14 · 切片服务暂未响应')
     }
     return
   }
@@ -1013,8 +1076,10 @@ function rebuildViewportRiverScene() {
 
   if (tileServiceOnline) {
     setRiverTileStatus('loaded', `视口 ${loadedInWin}/${totalInWin} 瓦片`)
+  } else if (loadedInWin < totalInWin) {
+    setRiverTileStatus('loading', `正在加载视口瓦片 (${loadedInWin}/${totalInWin})…`)
   } else {
-    setRiverTileStatus('warn', '切片服务未连接')
+    setRiverTileStatus('warn', '切片服务暂未响应')
   }
 }
 
@@ -1215,7 +1280,8 @@ const toggle3DTheme = () => {
     apply3dSceneTheme(glMap, nextTheme, {
       buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
       floorsProp: BUILDING_FLOORS_PROP,
-      heightProp: BUILDING_HEIGHT_PROP
+      heightProp: BUILDING_HEIGHT_PROP,
+      useBuildingShader: isBuildingShaderEnabled.value
     })
     glMap.triggerRepaint()
   }
@@ -1223,6 +1289,21 @@ const toggle3DTheme = () => {
     roadFlowLayer.setTheme(nextTheme)
   }
   showLocateError(nextTheme === BUILDING_THEMES.NIGHT ? '已切换至蓝调夜景' : '已切换至写实日间')
+}
+
+const toggleBuildingShader = () => {
+  if (!is3D.value || isSavingBuilding.value) return
+  isBuildingShaderEnabled.value = !isBuildingShaderEnabled.value
+  if (glMap) {
+    applyBuildingShaderMode(glMap, isBuildingShaderEnabled.value, sceneTheme.value, {
+      buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+      floorsProp: BUILDING_FLOORS_PROP,
+      heightProp: BUILDING_HEIGHT_PROP,
+      defaultHeight: DEFAULT_BUILDING_HEIGHT
+    })
+    glMap.triggerRepaint()
+  }
+  showLocateError(isBuildingShaderEnabled.value ? '已开启楼层建筑 Shader 渲染' : '已切回 MapLibre 原始建筑渲染')
 }
 
 const toggleRoadFlow = () => {
@@ -1578,7 +1659,8 @@ const enter3D = async () => {
 
     const { style, hiddenIconLayers, majorRoadLayers } = build3dStyle({
       theme: BUILDING_THEMES.DAY,
-      tileUrl: RIVER_TILE_URL_PATTERN
+      tileUrl: RIVER_TILE_URL_PATTERN,
+      useBuildingShader: isBuildingShaderEnabled.value
     })
     console.log('[ShaderCity 3D] 瓦片源:', describeTile3dSource())
     if (hiddenIconLayers.length) {
@@ -1626,9 +1708,13 @@ const enter3D = async () => {
       }
     }
 
-    registerBuildingFacadeImages(glMap)
-    glMap.on('styleimagemissing', () => {
+    if (isBuildingShaderEnabled.value) {
       registerBuildingFacadeImages(glMap)
+    }
+    glMap.on('styleimagemissing', () => {
+      if (isBuildingShaderEnabled.value) {
+        registerBuildingFacadeImages(glMap)
+      }
     })
 
     glMap.on('load', async () => {
@@ -1636,7 +1722,8 @@ const enter3D = async () => {
       apply3dSceneTheme(glMap, sceneTheme.value, {
         buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
         floorsProp: BUILDING_FLOORS_PROP,
-        heightProp: BUILDING_HEIGHT_PROP
+        heightProp: BUILDING_HEIGHT_PROP,
+        useBuildingShader: isBuildingShaderEnabled.value
       })
       mountRiverOverlayLayers()
       mountRoadFlowLayer()
@@ -1658,11 +1745,14 @@ const enter3D = async () => {
       })
       glCanvas.addEventListener('webglcontextrestored', () => {
         if (!glMap) return
-        registerBuildingFacadeImages(glMap)
+        if (isBuildingShaderEnabled.value) {
+          registerBuildingFacadeImages(glMap)
+        }
         apply3dSceneTheme(glMap, sceneTheme.value, {
           buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
           floorsProp: BUILDING_FLOORS_PROP,
-          heightProp: BUILDING_HEIGHT_PROP
+          heightProp: BUILDING_HEIGHT_PROP,
+          useBuildingShader: isBuildingShaderEnabled.value
         })
         mountRiverOverlayLayers()
         if (riverWaterLayer && typeof riverWaterLayer.reuploadScene === 'function') {
@@ -2322,6 +2412,15 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #0ea5e9;
 }
 
+.building-shader-btn {
+  bottom: 328px;
+}
+
+.building-shader-btn.active {
+  color: #7c3aed;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 2px #8b5cf6;
+}
+
 .locate-btn {
   bottom: 16px;
 }
@@ -2375,7 +2474,7 @@ onBeforeUnmount(() => {
 }
 
 .is-3d-mode .locate-tip {
-  bottom: 328px;
+  bottom: 380px;
 }
 
 /* 点击定位后的坐标显示 */
@@ -2808,6 +2907,12 @@ onBeforeUnmount(() => {
   color: #38bdf8;
   border-color: rgba(56, 189, 248, 0.65);
   box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(56, 189, 248, 0.42);
+}
+
+.is-night-3d .building-shader-btn.active {
+  color: #a78bfa;
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 10, 9, 0.55), 0 0 0 2px rgba(167, 139, 250, 0.42);
 }
 
 .is-night-3d .road-flow-btn.active {

@@ -12,12 +12,15 @@ import {
   BUILDING_THEMES,
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_OUTLINE_LAYER_ID,
+  BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
+  applyBuildingShaderMode,
   getSceneThemeConfig,
   buildDynamicHeightExpr,
+  buildNativeBuildingColorExpr,
   buildFacadePatternExpr,
   buildRoofColorExpr,
   describeBuildingStyleByFloors,
@@ -32,10 +35,13 @@ export {
   BUILDING_THEMES,
   BUILDING_SHADOW_LAYER_ID,
   BUILDING_OUTLINE_LAYER_ID,
+  BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
+  applyBuildingShaderMode,
+  buildNativeBuildingColorExpr,
   describeBuildingStyleByFloors,
   ROAD_FLOW_LAYER_ID,
   extractMajorRoadLayerGroups,
@@ -110,11 +116,29 @@ export const TILE_3D_URL = /^https?:\/\//i.test(TILE_3D_TEMPLATE)
   ? TILE_3D_TEMPLATE
   : STATIC_ASSET_ORIGIN + TILE_3D_TEMPLATE
 
+// 主线程自定义协议（如 toomap-river://）专用同源地址模板：
+// 主线程 fetch 携带同源 / CHIPS Cookie，在本地开发、AI Studio 云端预览（*.run.app Vite 代理）
+// 以及自有线上域名下均走同源通道，避开远端静态瓦片重复 Access-Control-Allow-Origin 响应头导致的 CORS 拦截。
+// 注意：MapLibre blob: Web Worker 内的字体（GLYPHS_URL）与 OSM 瓦片仍沿用 STATIC_ASSET_ORIGIN 跨源直连。
+export const TILE_3D_MAIN_THREAD_URL = /^https?:\/\//i.test(TILE_3D_TEMPLATE)
+  ? TILE_3D_TEMPLATE
+  : (typeof location !== 'undefined' ? location.origin : '') + TILE_3D_TEMPLATE
+
 /**
  * 把地址模板替换成一片具体瓦片的地址（仅用于日志与排查）
  */
 export function buildTile3dUrl(z, x, y) {
   return TILE_3D_URL
+    .replace('{z}', String(z))
+    .replace('{x}', String(x))
+    .replace('{y}', String(y))
+}
+
+/**
+ * 主线程自定义协议专用瓦片地址（同源代理优先，规避跨源重复 CORS 响应头）
+ */
+export function buildMainThreadTile3dUrl(z, x, y) {
+  return TILE_3D_MAIN_THREAD_URL
     .replace('{z}', String(z))
     .replace('{x}', String(x))
     .replace('{y}', String(y))
@@ -137,6 +161,7 @@ export function describeTile3dSource() {
     backend,
     template: TILE_3D_TEMPLATE,
     url: TILE_3D_URL,
+    mainThreadUrl: TILE_3D_MAIN_THREAD_URL,
     dynamicBuildingUrl: DYNAMIC_BUILDING_URL,
     minzoom: TILE_3D_MINZOOM,
     maxzoom: TILE_3D_SOURCE_MAXZOOM,
@@ -185,6 +210,7 @@ export const DYNAMIC_BUILDING_LAYER_NAME = 'toomap_buildings'
 export const DYNAMIC_BUILDING_LAYER_ID = 'mobile-3d-buildings'
 export const DYNAMIC_BUILDING_PICKABLE_LAYER_IDS = [
   DYNAMIC_BUILDING_LAYER_ID,
+  BUILDING_FACADE_LAYER_ID,
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
 ]
@@ -240,39 +266,87 @@ export function ensureDynamicBuildingProtocol(maplibregl = (typeof window !== 'u
       return { data: new ArrayBuffer(0) }
     }
 
-    const res = await fetch(targetUrl, {
-      method: 'GET',
-      credentials: 'same-origin',
-      signal: abortController ? abortController.signal : undefined,
-    })
+    const fetchBuildingTile = async (url, credentialsMode) => {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: credentialsMode,
+        signal: abortController ? abortController.signal : undefined,
+      })
+      if (res.status === 204 || res.status === 404) {
+        return { kind: 'empty', status: res.status }
+      }
+      if (!res.ok) {
+        return { kind: 'http-error', status: res.status, statusText: res.statusText }
+      }
+      const buffer = await res.arrayBuffer()
+      if (!buffer || buffer.byteLength === 0) {
+        return { kind: 'empty', status: 204 }
+      }
+      const contentType = res.headers.get('content-type') || ''
+      if (isNonProtobufResponse(contentType, buffer)) {
+        return { kind: 'non-pbf', contentType, bytes: buffer.byteLength }
+      }
+      return {
+        kind: 'ok',
+        data: buffer,
+        cacheControl: res.headers.get('cache-control') || undefined,
+        expires: res.headers.get('expires') || undefined,
+      }
+    }
 
-    if (res.status === 204 || res.status === 404) {
+    const currentOrigin = typeof location !== 'undefined' ? location.origin : ''
+    const canFallbackRemote =
+      Boolean(currentOrigin) &&
+      Boolean(REMOTE_STATIC_ORIGIN) &&
+      currentOrigin !== REMOTE_STATIC_ORIGIN &&
+      targetUrl.startsWith(currentOrigin + '/')
+
+    let result
+    try {
+      result = await fetchBuildingTile(targetUrl, 'same-origin')
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err
+      result = { kind: 'network-error', err }
+    }
+
+    // 若同源代理不可用（例如纯静态托管返回 HTML / 404 / 网络异常），尝试回退到远端动态建筑接口
+    if (
+      canFallbackRemote &&
+      (result.kind === 'non-pbf' || result.kind === 'network-error' || result.kind === 'http-error')
+    ) {
+      const remoteUrl = REMOTE_STATIC_ORIGIN + targetUrl.slice(currentOrigin.length)
+      try {
+        const fallbackResult = await fetchBuildingTile(remoteUrl, 'omit')
+        if (fallbackResult.kind === 'ok' || fallbackResult.kind === 'empty') {
+          result = fallbackResult
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err
+      }
+    }
+
+    if (result.kind === 'ok') {
+      return {
+        data: result.data,
+        cacheControl: result.cacheControl,
+        expires: result.expires,
+      }
+    }
+    if (result.kind === 'empty') {
       return { data: new ArrayBuffer(0) }
     }
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText} (${targetUrl})`)
-    }
-
-    const buffer = await res.arrayBuffer()
-    if (!buffer || buffer.byteLength === 0) {
-      return { data: new ArrayBuffer(0) }
-    }
-
-    const contentType = res.headers.get('content-type') || ''
-    if (isNonProtobufResponse(contentType, buffer)) {
+    if (result.kind === 'non-pbf') {
       console.warn('[3D] 动态建筑切片返回非 MVT 响应，已安全跳过:', {
         url: targetUrl,
-        contentType,
-        bytes: buffer.byteLength,
+        contentType: result.contentType,
+        bytes: result.bytes,
       })
       return { data: new ArrayBuffer(0) }
     }
-
-    return {
-      data: buffer,
-      cacheControl: res.headers.get('cache-control') || undefined,
-      expires: res.headers.get('expires') || undefined,
+    if (result.kind === 'http-error') {
+      throw new Error(`HTTP ${result.status} ${result.statusText} (${targetUrl})`)
     }
+    throw result.err || new Error(`Failed to fetch dynamic building tile (${targetUrl})`)
   })
 }
 
@@ -475,13 +549,16 @@ export function build3dStyle(options = {}) {
       }
     }
 
+    const useBuildingShader = Boolean(options.useBuildingShader)
+    const shaderVis = useBuildingShader ? 'visible' : 'none'
+    const nativeVis = useBuildingShader ? 'none' : 'visible'
     const dynamicHeightExpr = buildDynamicHeightExpr(BUILDING_HEIGHT_PROP, DEFAULT_BUILDING_HEIGHT)
     const roofBaseExpr = ['case', ['>', dynamicHeightExpr, 0.6], ['-', dynamicHeightExpr, 0.5], 0]
     const roofTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.35], 0]
     const highlightTopExpr = ['case', ['>', dynamicHeightExpr, 0], ['+', dynamicHeightExpr, 0.55], 0.55]
 
     const buildingLayers = [
-      // 层 1：方向性地面接触阴影，消除建筑“漂浮感”
+      // 层 1：方向性地面接触阴影（仅开启楼层建筑 Shader 时显示）
       {
         id: BUILDING_SHADOW_LAYER_ID,
         type: 'fill',
@@ -489,6 +566,7 @@ export function build3dStyle(options = {}) {
         'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
         minzoom: BUILDING_MIN_ZOOM,
         maxzoom: 18,
+        layout: { visibility: shaderVis },
         paint: {
           'fill-color': sceneCfg.shadowColor,
           'fill-opacity': sceneCfg.shadowOpacity,
@@ -496,7 +574,7 @@ export function build3dStyle(options = {}) {
           'fill-translate-anchor': 'map',
         },
       },
-      // 层 2：基底轮廓 AO 描边与选中脚线高亮
+      // 层 2：基底轮廓 AO 描边与选中脚线高亮（仅开启楼层建筑 Shader 时显示）
       {
         id: BUILDING_OUTLINE_LAYER_ID,
         type: 'line',
@@ -504,6 +582,7 @@ export function build3dStyle(options = {}) {
         'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
         minzoom: BUILDING_MIN_ZOOM,
         maxzoom: 18,
+        layout: { visibility: shaderVis },
         paint: {
           'line-color': [
             'case',
@@ -519,7 +598,7 @@ export function build3dStyle(options = {}) {
           ],
         },
       },
-      // 层 3：程序化建筑立面贴图主体（≤3层默认白模；≥4层按层数档位 + 要素 id 奇偶切换 5 大建筑风格）
+      // 层 3A：MapLibre 原始 fill-extrusion 填色建筑（默认显示，零自定义贴图/Shader 开销）
       {
         id: DYNAMIC_BUILDING_LAYER_ID,
         type: 'fill-extrusion',
@@ -527,6 +606,28 @@ export function build3dStyle(options = {}) {
         'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
         minzoom: BUILDING_MIN_ZOOM,
         maxzoom: 18,
+        layout: { visibility: nativeVis },
+        paint: {
+          'fill-extrusion-color': buildNativeBuildingColorExpr(
+            initialTheme,
+            BUILDING_HEIGHT_PROP,
+            DEFAULT_BUILDING_HEIGHT
+          ),
+          'fill-extrusion-height': dynamicHeightExpr,
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': options.buildingOpacity ?? 0.96,
+          'fill-extrusion-vertical-gradient': true,
+        },
+      },
+      // 层 3B：程序化建筑立面贴图主体（默认隐藏；开启后按层数档位切换 5 大建筑风格，≤3层保持白模）
+      {
+        id: BUILDING_FACADE_LAYER_ID,
+        type: 'fill-extrusion',
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
+        minzoom: BUILDING_MIN_ZOOM,
+        maxzoom: 18,
+        layout: { visibility: shaderVis },
         paint: {
           'fill-extrusion-pattern': buildFacadePatternExpr(
             initialTheme,
@@ -539,7 +640,7 @@ export function build3dStyle(options = {}) {
           'fill-extrusion-vertical-gradient': true,
         },
       },
-      // 层 4：独立屋顶压顶盖板（按层数档位匹配对应屋顶材质，隔绝立面窗格渗入平屋顶）
+      // 层 4：独立屋顶压顶盖板（仅开启楼层建筑 Shader 时显示）
       {
         id: BUILDING_ROOF_LAYER_ID,
         type: 'fill-extrusion',
@@ -547,6 +648,7 @@ export function build3dStyle(options = {}) {
         'source-layer': DYNAMIC_BUILDING_LAYER_NAME,
         minzoom: BUILDING_MIN_ZOOM,
         maxzoom: 18,
+        layout: { visibility: shaderVis },
         paint: {
           'fill-extrusion-color': buildRoofColorExpr(
             initialTheme,
