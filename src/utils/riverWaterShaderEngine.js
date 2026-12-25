@@ -1,7 +1,7 @@
 /**
  * ShaderCity — Toomap 全图清新动态水体 WebGL2 Shader 引擎
  *
- * 完整移植自 D:\前端\LocalPros\Pros\MapLibreGL\1224_TooMap_River_Shader\river_shader.html：
+ * 完整移植自 D:\FrontendPros\LocalPros\Pros\MapLibreGL\1224_TooMap_River_Shader\river_shader.html：
  *   1. PBF 单瓦片水系面 (GU5N3Y) 与中心线/锚点 (GU5N3Y/label) 局部坐标解析与 earcut 三角剖分
  *   2. 中心线去重、拓扑缝合、区域流域参考方向 + 多轴方向记忆矫正与切向平滑
  *   3. 精确欧氏距离变换 (EDT)、四连通域河湖分类、语义锚点投票、4px 近水膨胀隔离
