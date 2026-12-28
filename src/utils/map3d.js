@@ -216,11 +216,11 @@ export const BACKGROUND_COLOR = '#e8eef3'
  * 3D 建筑（动态切片 PostGIS + Spring Boot）
  *
  * 架构改造说明：
- *   底图切片（6V1RLN）仅保留 _h <= 0 的 2D 贴地构筑物（如操场跑道），height > 0 的建筑实体通过 Spring Boot 接口
+ *   底图切片（building）仅保留 _h <= 0 的 2D 贴地构筑物（如操场跑道），height > 0 的建筑实体通过 Spring Boot 接口
  *   /get_geo_pg/building/tiles/{z}/{x}/{y}.pbf 从 PostGIS 实时 ST_AsMVT 生成。
  *   高度字段为 height（米），支持通过 feature-state 实现点选高亮与编辑即时刷新。
  * -------------------------------------------------------------------------- */
-export const BUILDING_LAYER = '6V1RLN'
+export const BUILDING_LAYER = 'building'
 export const DYNAMIC_BUILDING_SOURCE_ID = 'toomapBuildings'
 export const DYNAMIC_BUILDING_LAYER_NAME = 'toomap_buildings'
 export const DYNAMIC_BUILDING_LAYER_ID = 'mobile-3d-buildings'
@@ -375,7 +375,7 @@ function wrapBuildingTileUrl(url) {
   return url
 }
 
-// 6V1RLN 在数据里只存在于 z15，z14 及以下只有绿地/水体，故拉伸体也从 15 起
+// building 在数据里只存在于 z15，z14 及以下只有绿地/水体，故拉伸体也从 15 起
 export const BUILDING_MIN_ZOOM = 15
 
 // 按高度做浅→深渐变；支持 feature-state 选中高亮与即时高度更新
@@ -543,7 +543,7 @@ export function build3dStyle(options = {}) {
     scheme: 'xyz'
   }
 
-  // 1. 底图 6V1RLN 中仅保留已烘焙且 _h <= 0 的 2D 贴地构筑物（如操场跑道）；
+  // 1. 底图 building 中仅保留已烘焙且 _h <= 0 的 2D 贴地构筑物（如操场跑道）；
   //    _h > 0 的立体建筑交由动态源 toomapBuildings 拉伸渲染，避免重叠闪烁与误拉高跑道
   ;(style.layers || []).forEach((layer) => {
     if (layer['source-layer'] === BUILDING_LAYER && layer.type === 'fill') {

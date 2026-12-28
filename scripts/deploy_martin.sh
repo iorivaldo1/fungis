@@ -1,28 +1,36 @@
 #!/usr/bin/env bash
 # ============================================================
-# Martin 矢量瓦片服务部署脚本（toomap.mbtiles → /tiles_mb/）
+# Martin 多源矢量瓦片服务部署脚本（/opt/data/mbtiles/ → toomap + osm_sichuan）
 #
 # 使用（服务器上以 root 执行）：
 #   bash deploy_martin.sh
 #
-# 前置：toomap.mbtiles 已上传
-#   scp D:/TOOMAP_DATA/MBTiles/toomap.mbtiles root@<host>:/opt/data/
+# 前置：已上传 MBTiles 至 /opt/data/mbtiles/
+#   scp D:/TOOMAP_DATA/MBTiles/toomap_v7_semantic.mbtiles root@<host>:/opt/data/mbtiles/toomap.mbtiles
+#   scp D:/TOOMAP_DATA/MBTiles/osm_sichuan.mbtiles        root@<host>:/opt/data/mbtiles/osm_sichuan.mbtiles
+#
+# 说明：
+#   - Martin 无 --route-prefix，直接挂载目录 /opt/data/mbtiles/
+#   - 线上 Nginx 通过正则将 /tiles_toomap/{z}/{x}/{y}.pbf → /toomap/{z}/{x}/{y}
+#     以及 /tiles_osm_sichuan/{z}/{x}/{y}.pbf → /osm_sichuan/{z}/{x}/{y}
+#   - 剥离 .pbf 后缀并透传 Accept-Encoding: gzip，零 301 / 零双重压缩
 # ============================================================
 set -euo pipefail
 
-MBTILES=${MBTILES:-/opt/data/toomap.mbtiles}
+MBTILES_DIR=${MBTILES_DIR:-/opt/data/mbtiles}
 BIN=${BIN:-/usr/local/bin/martin}
 LISTEN=${LISTEN:-127.0.0.1:3000}
-PREFIX=${PREFIX:-/tiles_mb}
 UNIT=/etc/systemd/system/martin.service
 
 say() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31m[FAIL] %s\033[0m\n' "$*" >&2; exit 1; }
 
 # ---------- 1. 前置检查 ----------
-say "1/6 检查 mbtiles"
-[[ -f "$MBTILES" ]] || die "找不到 $MBTILES，先上传 mbtiles"
-echo "   $MBTILES  ($(du -h "$MBTILES" | cut -f1))"
+say "1/6 检查 mbtiles 目录"
+[[ -d "$MBTILES_DIR" ]] || die "找不到目录 $MBTILES_DIR，请先创建并上传 mbtiles"
+[[ -f "$MBTILES_DIR/toomap.mbtiles" ]] || die "找不到 $MBTILES_DIR/toomap.mbtiles"
+[[ -f "$MBTILES_DIR/osm_sichuan.mbtiles" ]] || die "找不到 $MBTILES_DIR/osm_sichuan.mbtiles"
+ls -lh "$MBTILES_DIR"/*.mbtiles
 
 # ---------- 2. 安装 martin ----------
 say "2/6 安装 martin"
@@ -45,21 +53,25 @@ else
   echo "   已安装：$($BIN --version)"
 fi
 
-# ---------- 3. 校验参数 ----------
-say "3/6 校验 --route-prefix 支持"
-$BIN --help 2>&1 | grep -q -- '--route-prefix' \
-  || die "当前 martin 版本不支持 --route-prefix，请升级到 0.13+"
-echo "   OK"
+# ---------- 3. 校验监听参数 ----------
+say "3/6 校验 --listen-addresses 参数"
+if $BIN --help 2>&1 | grep -q -- '--listen-addresses'; then
+  LISTEN_FLAG="--listen-addresses"
+else
+  LISTEN_FLAG="--listen"
+fi
+echo "   使用参数: $LISTEN_FLAG $LISTEN"
 
 # ---------- 4. systemd ----------
 say "4/6 写入 systemd unit"
 id -u www-data >/dev/null 2>&1 || die "系统没有 www-data 用户"
-chown www-data:www-data "$MBTILES"
-chmod 644 "$MBTILES"   # Martin 以只读方式打开 mbtiles，不需要目录写权限
+chown -R www-data:www-data "$MBTILES_DIR"
+chmod 755 "$MBTILES_DIR"
+chmod 644 "$MBTILES_DIR"/*.mbtiles
 
 cat > "$UNIT" <<EOF
 [Unit]
-Description=Martin vector tile server (toomap)
+Description=Martin multi-source vector tile server (toomap, osm_sichuan)
 Documentation=https://maplibre.org/martin/
 After=network-online.target
 Wants=network-online.target
@@ -68,7 +80,7 @@ Wants=network-online.target
 Type=simple
 User=www-data
 Group=www-data
-ExecStart=$BIN $MBTILES --listen $LISTEN --route-prefix $PREFIX
+ExecStart=$BIN $MBTILES_DIR $LISTEN_FLAG $LISTEN
 Restart=always
 RestartSec=3
 LimitNOFILE=65535
@@ -89,22 +101,30 @@ say "5/6 健康检查"
 systemctl is-active --quiet martin || { journalctl -u martin -n 30 --no-pager; die "martin 未启动"; }
 echo "   service: active"
 
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$LISTEN$PREFIX/toomap/12/3231/1653.pbf")
-echo "   瓦片探测: HTTP $CODE"
-if [[ "$CODE" != "200" && "$CODE" != "204" ]]; then
-  journalctl -u martin -n 30 --no-pager
-  die "瓦片接口异常（source id 可能不是 toomap，用 curl http://$LISTEN$PREFIX 查看）"
-fi
+CATALOG_CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$LISTEN/catalog")
+echo "   /catalog 探测: HTTP $CATALOG_CODE"
+[[ "$CATALOG_CODE" == "200" ]] || { curl -s "http://$LISTEN/catalog" || true; die "/catalog 异常"; }
+
+for probe in "/toomap/15/25858/13452" "/osm_sichuan/14/12929/6726"; do
+  HEADERS=$(curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' "http://$LISTEN$probe" | tr -d '\r')
+  CODE=$(printf '%s\n' "$HEADERS" | awk 'NR==1{print $2}')
+  ENC=$(printf '%s\n' "$HEADERS" | awk 'tolower($1)=="content-encoding:"{print $2}')
+  echo "   瓦片探测 $probe: HTTP $CODE (Content-Encoding: ${ENC:-none})"
+  if [[ "$CODE" != "200" && "$CODE" != "204" ]]; then
+    journalctl -u martin -n 30 --no-pager
+    die "瓦片接口异常: $probe"
+  fi
+done
 
 # ---------- 6. 收尾 ----------
 say "6/6 完成"
 cat <<NEXT
-martin 已监听 $LISTEN，路由前缀 $PREFIX
+martin 已监听 $LISTEN，挂载目录 $MBTILES_DIR
 
-还需要两步（脚本不代做）：
-  1) 部署 nginx：项目内 nginx.conf 已含 /tiles_mb/ 与 /toomap_fonts/ 两段
+后续步骤：
+  1) 部署 nginx（项目内 nginx.conf 已含 /tiles_toomap/ 与 /tiles_osm_sichuan/ 正则反代）：
        nginx -t && systemctl reload nginx
-  2) 上传字体（约 33MB，本地 D:\\TOOMAP_DATA\\fonts）
+  2) 上传字体（如未上传，约 33MB，本地 D:\\TOOMAP_DATA\\fonts）：
        tar -czf toomap_fonts.tar.gz -C "D:/TOOMAP_DATA/fonts" "Noto Sans Regular"
        scp toomap_fonts.tar.gz root@<host>:/tmp/
        mkdir -p /opt/data/toomap_fonts
@@ -112,11 +132,12 @@ martin 已监听 $LISTEN，路由前缀 $PREFIX
        chown -R www-data:www-data /opt/data/toomap_fonts
        find /opt/data/toomap_fonts -name '*.pbf' | wc -l    # 应为 256
 
-验证：
-  curl -o /dev/null -w '%{http_code} %{content_type}\\n' 'https://www.fungis.site/tiles_mb/toomap/12/3231/1653.pbf'
+验证（带 gzip 请求头，确认无 301、无重复 CORS、无二次压缩）：
+  curl -sI -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_toomap/15/25858/13452.pbf'
+  curl -sI -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_osm_sichuan/14/12929/6726.pbf'
   curl -o /dev/null -w '%{http_code} %{size_download}\\n' 'https://www.fungis.site/toomap_fonts/Noto%20Sans%20Regular/0-255.pbf'
 
 判断标准：
-  瓦片  Content-Type 为 application/x-protobuf（或 octet-stream），大小几百字节~几KB
-  字体  200 且 size_download 非 4928（4928 = index.html，被 SPA 兜底了）
+  瓦片  HTTP 200（无 301）、Content-Encoding: gzip、仅单个 Access-Control-Allow-Origin: *
+  字体  HTTP 200 且 size_download 非 4928（4928 = index.html，被 SPA 兜底了）
 NEXT

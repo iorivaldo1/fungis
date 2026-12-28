@@ -102,7 +102,7 @@
             </div>
 
             <div class="water-panel-footer">
-              <span class="water-meta-text">GU5N3Y · {{ meshStatsText }}</span>
+              <span class="water-meta-text">water · {{ meshStatsText }}</span>
               <button type="button" class="water-fly-btn" @click="flyToJinjiang">定位锦江</button>
             </div>
           </div>

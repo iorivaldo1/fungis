@@ -118,7 +118,7 @@
             </div>
 
             <div class="water-panel-footer">
-              <span class="water-meta-text">GU5N3Y · {{ meshStatsText }}</span>
+              <span class="water-meta-text">water · {{ meshStatsText }}</span>
               <button type="button" class="water-fly-btn" @click="flyToJinjiang">定位锦江</button>
             </div>
           </div>
@@ -1904,7 +1904,7 @@ const enter3D = async () => {
       })
     }
 
-    // 建筑体块（6V1RLN）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
+    // 建筑体块（building）只存在于 z15，低于该级别 3D 视图里只有绿地/水体
     if (zoom < BUILDING_MIN_ZOOM) {
       showLocateError('放大到 14 级体验水系 Shader，15 级查看 3D 建筑')
     }

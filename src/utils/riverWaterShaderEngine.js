@@ -2,7 +2,7 @@
  * ShaderCity — Toomap 全图清新动态水体 WebGL2 Shader 引擎
  *
  * 完整移植自 D:\FrontendPros\LocalPros\Pros\MapLibreGL\1224_TooMap_River_Shader\river_shader.html：
- *   1. PBF 单瓦片水系面 (GU5N3Y) 与中心线/锚点 (GU5N3Y/label) 局部坐标解析与 earcut 三角剖分
+ *   1. PBF 单瓦片水系面 (water) 与中心线/锚点 (water_label) 局部坐标解析与 earcut 三角剖分
  *   2. 中心线去重、拓扑缝合、区域流域参考方向 + 多轴方向记忆矫正与切向平滑
  *   3. 精确欧氏距离变换 (EDT)、四连通域河湖分类、语义锚点投票、4px 近水膨胀隔离
  *   4. 动态视口 256×256 RGBA8 Flow Map 烘焙与 WebGL2 双相位循环平流渲染自定义图层
@@ -118,7 +118,7 @@ export function winUvToLngLat(u, v, win) {
 }
 
 // =====================================================================
-// 3. PBF 单瓦片水系面 (GU5N3Y) 与中心线 (GU5N3Y/label) 局部坐标解析
+// 3. PBF 单瓦片水系面 (water) 与中心线 (water_label) 局部坐标解析
 // =====================================================================
 function ringSignedArea(ring) {
   let sum = 0
@@ -161,7 +161,7 @@ const LAKE_LABEL_CLASSES = new Set([1, 3, 4])
 const RIVER_LABEL_CLASSES = new Set([0, 2, 5])
 
 function extractLocalLabelDataFromTile(tile) {
-  const labelLayer = tile.layers['GU5N3Y/label']
+  const labelLayer = tile.layers['water_label']
   if (!labelLayer) return { rawLines: [], waterAnchors: [] }
 
   const extent = labelLayer.extent || 4096
@@ -285,7 +285,7 @@ export function parseTileLocalWaterData(arrayBuffer) {
   const tile = new lib.VectorTile(new lib.Pbf(new Uint8Array(arrayBuffer)))
   const { rawLines, waterAnchors } = extractLocalLabelDataFromTile(tile)
   const flowLines = extractLocalFlowLinesFromTile(tile)
-  const waterLayer = tile.layers['GU5N3Y']
+  const waterLayer = tile.layers['water']
   if (!waterLayer) {
     return {
       vertices: new Float32Array(0),
