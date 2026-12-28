@@ -1,13 +1,11 @@
 <template>
-  <!-- ShaderCity 桌面浏览器版：完整继承 /mobile?desktop=1 双引擎能力，并集成 Toomap 动态水系 Shader -->
-  <div ref="pageRef" class="shader-city-page" :class="{ 'is-3d-mode': is3D, 'is-night-3d': is3D && isNight3D }">
-    <div v-show="!is3D" ref="mapContainer" class="city-map"></div>
-
-    <!-- 3D 地图容器（MapLibre GL）：与 Leaflet 容器互斥显示，实例常驻不销毁 -->
-    <div v-show="is3D" ref="glContainer" class="city-map gl-map"></div>
+  <!-- ShaderCity 桌面浏览器版：纯 3D MapLibre GL 场景，集成 Toomap 动态水系/道路流光/建筑立面 Shader -->
+  <div ref="pageRef" class="shader-city-page" :class="{ 'is-night-3d': isNight3D }">
+    <!-- 3D 地图容器（MapLibre GL） -->
+    <div ref="glContainer" class="city-map gl-map"></div>
 
     <!-- 3D 左上角水体 Shader 参数触发胶囊（默认折叠，不遮挡画布） -->
-    <div v-if="is3D && !is3DLoading" class="water-panel-anchor">
+    <div v-if="!is3DLoading" class="water-panel-anchor">
       <button
         type="button"
         class="water-panel-trigger"
@@ -69,20 +67,6 @@
               <button type="button" class="water-mini-btn" @click="resetRiverParams">恢复默认</button>
             </div>
 
-            <div class="water-preset-row">
-              <button
-                v-for="item in presetOptions"
-                :key="item.key"
-                type="button"
-                class="water-preset-btn"
-                :class="{ active: shaderState.preset === item.key }"
-                @click="selectWaterPreset(item.key)"
-              >
-                <span class="water-preset-dot" :style="{ background: item.color }"></span>
-                <span>{{ item.label }}</span>
-              </button>
-            </div>
-
             <div class="water-sliders">
               <div class="water-slider-group">
                 <div class="water-slider-head">
@@ -126,12 +110,12 @@
       </transition>
     </div>
 
-    <!-- 3D 模式下显示当前缩放级别（右上角，圆形） -->
-    <div v-if="is3D" class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
+    <!-- 当前缩放级别（右上角，圆形） -->
+    <div class="zoom-badge" title="当前缩放级别">{{ zoomText }}</div>
 
     <!-- 底部居中 3D 着色器元素坞站（道路 / 水系 / 建筑）及弹出效果标签面板 -->
     <div
-      v-if="is3D && !is3DLoading && !(isEditingBuilding && selectedBuilding)"
+      v-if="!is3DLoading && !(isEditingBuilding && selectedBuilding)"
       ref="shaderDockRef"
       class="shader-dock-wrap"
     >
@@ -248,7 +232,7 @@
 
     <!-- 3D 日间 / 蓝调夜景切换：位于建筑编辑按钮正上方 -->
     <button
-      v-if="is3D && !is3DLoading"
+      v-if="!is3DLoading"
       type="button"
       class="layer-btn theme-btn"
       :class="{ active: isNight3D }"
@@ -289,19 +273,9 @@
       </svg>
     </button>
 
-    <!-- 2D / 3D 切换：进入 3D 后按钮文字变为 2D -->
-    <button
-      type="button"
-      class="mode-btn"
-      :disabled="is3DLoading || isSavingBuilding"
-      :title="is3D ? '切换到 2D 地图' : '切换到 3D 地图'"
-      :aria-label="is3D ? '切换到 2D 地图' : '切换到 3D 地图'"
-      @click="toggle3D"
-    >{{ is3DLoading ? '···' : (is3D ? '2D' : '3D') }}</button>
-
     <!-- 建筑编辑开关：仅在启用后响应建筑点击 -->
     <button
-      v-if="is3D && !is3DLoading"
+      v-if="!is3DLoading"
       type="button"
       class="layer-btn edit-btn"
       :class="{ active: isEditingBuilding }"
@@ -315,32 +289,6 @@
         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 20h9" />
         <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
-      </svg>
-    </button>
-
-    <!-- 底图切换：矢量 <-> 影像（仅 2D 模式显示） -->
-    <button
-      v-if="!is3D"
-      type="button"
-      class="layer-btn"
-      :title="isSatellite ? '切换到矢量底图' : '切换到影像底图'"
-      :aria-label="isSatellite ? '切换到矢量底图' : '切换到影像底图'"
-      @click="toggleBaseLayer"
-    >
-      <svg v-if="!isSatellite" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13 7 9 3 4.5 7.5l4 4" />
-        <path d="M17 11l4 4-4.5 4.5-4-4" />
-        <path d="M7.5 11.5l5 5L18 11l-5-5z" />
-        <path d="M16 8l3-3" />
-        <path d="M9 21a6 6 0 0 0-6-6" />
-        <path d="M9 16a1 1 0 0 0-1-1" />
-      </svg>
-      <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3.5 18.5 9 8l4 6.5 2.5-3.5 5 7.5" />
-        <circle cx="9" cy="8" r="1.3" />
-        <circle cx="15.5" cy="11" r="1.3" />
       </svg>
     </button>
 
@@ -363,15 +311,9 @@
     <!-- 轻提示（定位失败、开关切换等） -->
     <div v-if="locateError" class="locate-tip">{{ locateError }}</div>
 
-    <!-- 点击定位后的坐标显示 -->
-    <div v-if="locatedPoint && !is3D" class="coord-badge">
-      <span class="coord-row">经度 {{ locatedPoint.lngText }}</span>
-      <span class="coord-row">纬度 {{ locatedPoint.latText }}</span>
-    </div>
-
     <!-- 3D 建筑编辑浮层（桌面端居中偏下卡片） -->
     <transition name="drawer-slide">
-      <div v-if="is3D && isEditingBuilding && selectedBuilding" class="building-card">
+      <div v-if="isEditingBuilding && selectedBuilding" class="building-card">
         <div class="card-header">
           <div class="card-title">
             <span class="card-title-icon">🏢</span>
@@ -455,9 +397,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import {
   loadMaplibre,
   build3dStyle,
@@ -516,43 +456,29 @@ import {
   registerFlowArrowIcon
 } from '@/utils/riverWaterShaderEngine'
 
-// 天地图开发者令牌（与国家天地图服务共用）
-const TDT_TK = '73a87062ca36baaed0feebe7989f453a'
-
-// 初始定位：成都市，zoom 10（与 /mobile?desktop=1 保持一致）
-const CHENGDU_CENTER = [30.572815, 104.066801]
-const INIT_ZOOM = 10
-const MIN_ZOOM = 3
-const MAX_ZOOM = 17
-
 const VECTOR_TILE_BUNDLE_SRC = '/Public/js/vector-tile.bundle.min.js'
 const RIVER_PROTOCOL_NAME = 'toomap-river'
 const RIVER_TILE_URL_PATTERN = `${RIVER_PROTOCOL_NAME}://tile/{z}/{x}/{y}.pbf`
 
-const presetOptions = [
-  { key: 'freshBlue', label: '清新浅蓝', color: '#8ec5f0' },
-  { key: 'jadeCyan', label: '翡翠碧波', color: '#6cc9c4' },
-  { key: 'clearSky', label: '晴空湛蓝', color: '#6eaef0' }
-]
+// 初始 3D 城市总览缩放级别（< 14，此时不激活水系动态 Shader 与 3D 建筑）
+const INITIAL_3D_ZOOM = 12.5
+// 点击水系 / 建筑着色器卡片时自动切入的目标缩放级别
+const WATER_SHADER_FOCUS_ZOOM = 14.5
+const BUILDING_SHADER_FOCUS_ZOOM = 15.6
 
 const pageRef = ref(null)
-const mapContainer = ref(null)
 const glContainer = ref(null)
-const is3D = ref(false)
-const is3DLoading = ref(false)
-const zoomLevel = ref(INIT_ZOOM)
+const is3DLoading = ref(true)
+const zoomLevel = ref(INITIAL_3D_ZOOM)
 const zoomText = computed(() => zoomLevel.value.toFixed(1))
-const locatedPoint = ref(null)
 const isLocating = ref(false)
 const locateError = ref('')
-const isSatellite = ref(false)
 
 // 3D 场景视觉主题：day（现代写实日间）| night（蓝调夜景）
 const sceneTheme = ref(BUILDING_THEMES.DAY)
 const isNight3D = computed(() => sceneTheme.value === BUILDING_THEMES.NIGHT)
-// 3D 主要道路 Shader 流光默认开启及当前风格
+// 3D 主要道路 Shader 流光默认开启
 const isRoadFlowEnabled = ref(true)
-const roadFlowStyle = ref(ROAD_FLOW_STYLES.CLASSIC)
 // 3D 建筑三态渲染模式：uniform（原始统一高度 10m，默认）| height（真实高度白模）| shader（楼层立面 Shader）
 const buildingMode = ref(BUILDING_RENDER_MODES.UNIFORM)
 const isBuildingShaderEnabled = computed(() => buildingMode.value === BUILDING_RENDER_MODES.SHADER)
@@ -599,18 +525,9 @@ const riverTileStatus = ref('warn') // 'loaded' | 'warn' | 'error'
 const riverTileStatusText = ref('探测切片服务...')
 const meshStatsText = ref('等待进入 3D')
 
-const roadActiveLabel = computed(() => {
-  if (!isRoadFlowEnabled.value) return '原始道路'
-  if (roadFlowStyle.value === ROAD_FLOW_STYLES.CRIMSON) return '晚高峰焰流'
-  if (roadFlowStyle.value === ROAD_FLOW_STYLES.EMERALD) return '翡翠光脉'
-  return '金青流光'
-})
+const roadActiveLabel = computed(() => (isRoadFlowEnabled.value ? '金青流光' : '原始道路'))
 
-const waterActiveLabel = computed(() => {
-  if (!shaderState.enabled) return '静态水系'
-  const found = presetOptions.find((item) => item.key === shaderState.preset)
-  return found ? found.label : '清新浅蓝'
-})
+const waterActiveLabel = computed(() => (shaderState.enabled ? '清新浅蓝' : '静态水系'))
 
 const shaderDockCategories = computed(() => [
   {
@@ -640,24 +557,6 @@ const shaderDockCategories = computed(() => [
         imgKey: 'tag-road-classic',
         imgClass: '',
         fallbackClass: 'fallback-road-flow'
-      },
-      {
-        id: ROAD_FLOW_STYLES.CRIMSON,
-        label: '晚高峰焰流',
-        desc: '耀金车头 · 赤红尾灯热浪',
-        img: roadFlowImg,
-        imgKey: 'tag-road-crimson',
-        imgClass: 'tone-road-crimson',
-        fallbackClass: 'fallback-road-crimson'
-      },
-      {
-        id: ROAD_FLOW_STYLES.EMERALD,
-        label: '翡翠光脉',
-        desc: '光纤脉冲 · 雷达波扫描',
-        img: roadFlowImg,
-        imgKey: 'tag-road-emerald',
-        imgClass: 'tone-road-emerald',
-        fallbackClass: 'fallback-road-emerald'
       }
     ]
   },
@@ -688,24 +587,6 @@ const shaderDockCategories = computed(() => [
         imgKey: 'tag-water-fresh',
         imgClass: 'tone-water-fresh',
         fallbackClass: 'fallback-water-fresh'
-      },
-      {
-        id: 'jadeCyan',
-        label: '翡翠碧波',
-        desc: '玉青水色 · 柔光涟漪',
-        img: waterRippleImg,
-        imgKey: 'tag-water-jade',
-        imgClass: 'tone-water-jade',
-        fallbackClass: 'fallback-water-jade'
-      },
-      {
-        id: 'clearSky',
-        label: '晴空湛蓝',
-        desc: '湛蓝波脊 · 晶莹高光',
-        img: waterRippleImg,
-        imgKey: 'tag-water-sky',
-        imgClass: 'tone-water-sky',
-        fallbackClass: 'fallback-water-sky'
       }
     ]
   },
@@ -763,12 +644,10 @@ const selectedBuildingStyleLabel = computed(() =>
   selectedBuilding.value ? describeBuildingStyleByFloors(selectedBuilding.value.floors) : ''
 )
 
-let map = null
 let glMap = null
 let roadFlowLayer = null
 let riverWaterLayer = null
 let dirCache = null
-let locateMarker = null
 let locateMarker3d = null
 let maplibreglLib = null
 let errorTimer = null
@@ -787,12 +666,6 @@ let wasInShaderZoom = false
 const rawBufferCache = new Map()
 const parsedTileCache = new Map()
 const parsingPromises = new Map()
-
-// 底图图层实例
-let vecLayer = null
-let cvaLayer = null
-let imgLayer = null
-let ciaLayer = null
 
 // =====================================================================
 // 水系切片协议、LRU 缓存与动态流场烘焙
@@ -1399,7 +1272,20 @@ function triggerGlRepaint() {
   if (glMap) glMap.triggerRepaint()
 }
 
+const ensureMinZoom = (minZoom, targetZoom) => {
+  if (!glMap) return false
+  if (glMap.getZoom() >= minZoom) return false
+  glMap.easeTo({
+    zoom: Math.min(targetZoom, TILE_3D_MAXZOOM),
+    duration: 750
+  })
+  return true
+}
+
 function onWaterToggleChange() {
+  if (shaderState.enabled) {
+    ensureMinZoom(SHADER_MIN_ZOOM, WATER_SHADER_FOCUS_ZOOM)
+  }
   triggerGlRepaint()
   showLocateError(shaderState.enabled ? '已开启水系动态着色器' : '已关闭水系动态着色器')
 }
@@ -1435,11 +1321,6 @@ function syncFlowDebugVisibility() {
       glMap.setLayoutProperty(layerId, 'visibility', visibility)
     }
   })
-}
-
-function selectWaterPreset(key) {
-  shaderState.preset = key
-  triggerGlRepaint()
 }
 
 function resetRiverParams() {
@@ -1489,7 +1370,7 @@ const syncSelectedHighlightFilter = (featureId) => {
 }
 
 const toggle3DTheme = () => {
-  if (!is3D.value || isSavingBuilding.value) return
+  if (is3DLoading.value || isSavingBuilding.value) return
   const nextTheme = isNight3D.value ? BUILDING_THEMES.DAY : BUILDING_THEMES.NIGHT
   sceneTheme.value = nextTheme
   shaderState.theme = nextTheme
@@ -1509,7 +1390,7 @@ const toggle3DTheme = () => {
 }
 
 const setBuildingRenderMode = (nextMode) => {
-  if (!is3D.value || isSavingBuilding.value) return
+  if (is3DLoading.value || isSavingBuilding.value) return
   buildingMode.value = nextMode
   if (glMap) {
     if (nextMode === BUILDING_RENDER_MODES.SHADER) {
@@ -1524,11 +1405,12 @@ const setBuildingRenderMode = (nextMode) => {
     })
     glMap.triggerRepaint()
   }
+  ensureMinZoom(BUILDING_MIN_ZOOM, BUILDING_SHADER_FOCUS_ZOOM)
   showLocateError(`建筑渲染：${buildingModeMeta.value.label}`)
 }
 
 const toggleShaderDockCategory = (key) => {
-  if (!is3D.value || isSavingBuilding.value) return
+  if (is3DLoading.value || isSavingBuilding.value) return
   activeShaderDock.value = activeShaderDock.value === key ? null : key
 }
 
@@ -1544,11 +1426,11 @@ const openWaterDetailPanel = () => {
 const isShaderTagActive = (categoryKey, tagId) => {
   if (categoryKey === 'road') {
     if (tagId === 'off') return !isRoadFlowEnabled.value
-    return isRoadFlowEnabled.value && roadFlowStyle.value === tagId
+    return isRoadFlowEnabled.value && tagId === ROAD_FLOW_STYLES.CLASSIC
   }
   if (categoryKey === 'water') {
     if (tagId === 'off') return !shaderState.enabled
-    return shaderState.enabled && shaderState.preset === tagId
+    return shaderState.enabled && tagId === 'freshBlue'
   }
   if (categoryKey === 'building') {
     return buildingMode.value === tagId
@@ -1557,7 +1439,7 @@ const isShaderTagActive = (categoryKey, tagId) => {
 }
 
 const applyShaderTag = (categoryKey, tagId) => {
-  if (!is3D.value || isSavingBuilding.value) return
+  if (is3DLoading.value || isSavingBuilding.value) return
 
   if (categoryKey === 'road') {
     if (tagId === 'off') {
@@ -1565,10 +1447,9 @@ const applyShaderTag = (categoryKey, tagId) => {
       if (roadFlowLayer) roadFlowLayer.setEnabled(false)
       showLocateError('道路渲染：原始道路')
     } else {
-      roadFlowStyle.value = tagId
       isRoadFlowEnabled.value = true
       if (roadFlowLayer) {
-        roadFlowLayer.setStyle(tagId)
+        roadFlowLayer.setStyle(ROAD_FLOW_STYLES.CLASSIC)
         roadFlowLayer.setEnabled(true)
       }
       showLocateError(`道路着色器：${roadActiveLabel.value}`)
@@ -1582,8 +1463,9 @@ const applyShaderTag = (categoryKey, tagId) => {
       triggerGlRepaint()
       showLocateError('水系渲染：静态水系')
     } else {
-      shaderState.preset = tagId
+      shaderState.preset = 'freshBlue'
       shaderState.enabled = true
+      ensureMinZoom(SHADER_MIN_ZOOM, WATER_SHADER_FOCUS_ZOOM)
       triggerGlRepaint()
       showLocateError(`水系着色器：${waterActiveLabel.value}`)
     }
@@ -1656,11 +1538,12 @@ const handleBuildingClick = (e) => {
 }
 
 const toggleBuildingEdit = () => {
-  if (!is3D.value || isSavingBuilding.value) return
+  if (is3DLoading.value || isSavingBuilding.value) return
   isEditingBuilding.value = !isEditingBuilding.value
   closeBuildingEdit()
   if (glMap) glMap.getCanvas().style.cursor = ''
   if (isEditingBuilding.value) {
+    ensureMinZoom(BUILDING_MIN_ZOOM, BUILDING_SHADER_FOCUS_ZOOM)
     if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
       buildingMode.value = BUILDING_RENDER_MODES.HEIGHT
       if (glMap) {
@@ -1768,45 +1651,8 @@ const saveBuildingFloors = async () => {
   }
 }
 
-const buildTdtUrl = (layer) => {
-  return (
-    `https://t{s}.tianditu.gov.cn/${layer}_c/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0` +
-    `&LAYER=${layer}&STYLE=default&TILEMATRIXSET=c` +
-    `&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=tiles&tk=${TDT_TK}`
-  )
-}
-
-const createTdtLayer = (layer) => {
-  return L.tileLayer(buildTdtUrl(layer), {
-    subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
-    minZoom: MIN_ZOOM,
-    maxZoom: MAX_ZOOM,
-    zoomOffset: 1
-  })
-}
-
 const handleResize = () => {
-  if (map) map.invalidateSize({ animate: false })
   if (glMap) glMap.resize()
-}
-
-const formatCoord = (value) => value.toFixed(6)
-
-const updateLocateMarker = (latlng) => {
-  if (!locateMarker) {
-    locateMarker = L.marker(latlng, {
-      icon: L.divIcon({
-        className: 'locate-dot-icon',
-        html: '<div class="locate-dot"></div>',
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
-      }),
-      interactive: false,
-      keyboard: false
-    }).addTo(map)
-  } else {
-    locateMarker.setLatLng(latlng)
-  }
 }
 
 const updateLocateMarker3d = (lng, lat) => {
@@ -1821,19 +1667,6 @@ const updateLocateMarker3d = (lng, lat) => {
       .addTo(glMap)
   } else {
     locateMarker3d.setLngLat([lng, lat])
-  }
-}
-
-const handleMapClick = (e) => {
-  if (!map) return
-  const latlng = e.latlng
-  map.setView(latlng, map.getZoom())
-  updateLocateMarker(latlng)
-  locatedPoint.value = {
-    lng: latlng.lng,
-    lat: latlng.lat,
-    lngText: formatCoord(latlng.lng),
-    latText: formatCoord(latlng.lat)
   }
 }
 
@@ -1856,28 +1689,14 @@ const locateToCurrentPosition = () => {
   navigator.geolocation.getCurrentPosition(
     (position) => {
       isLocating.value = false
-      if (!map) return
+      if (!glMap) return
 
       const { latitude, longitude } = position.coords
-      const latlng = L.latLng(latitude, longitude)
-
-      map.setView(latlng, Math.max(map.getZoom(), 15))
-      updateLocateMarker(latlng)
-
-      if (glMap) {
-        glMap.easeTo({
-          center: [longitude, latitude],
-          zoom: Math.min(Math.max(glMap.getZoom(), 14), TILE_3D_MAXZOOM)
-        })
-        updateLocateMarker3d(longitude, latitude)
-      }
-
-      locatedPoint.value = {
-        lng: longitude,
-        lat: latitude,
-        lngText: formatCoord(longitude),
-        latText: formatCoord(latitude)
-      }
+      glMap.easeTo({
+        center: [longitude, latitude],
+        zoom: Math.min(Math.max(glMap.getZoom(), 15), TILE_3D_MAXZOOM)
+      })
+      updateLocateMarker3d(longitude, latitude)
     },
     (error) => {
       isLocating.value = false
@@ -1890,25 +1709,6 @@ const locateToCurrentPosition = () => {
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   )
-}
-
-const toggleBaseLayer = () => {
-  if (!map) return
-  isSatellite.value = !isSatellite.value
-
-  if (isSatellite.value) {
-    if (map.hasLayer(vecLayer)) map.removeLayer(vecLayer)
-    if (map.hasLayer(cvaLayer)) map.removeLayer(cvaLayer)
-    if (!imgLayer) imgLayer = createTdtLayer('img')
-    if (!ciaLayer) ciaLayer = createTdtLayer('cia')
-    imgLayer.addTo(map)
-    ciaLayer.addTo(map)
-  } else {
-    if (imgLayer && map.hasLayer(imgLayer)) map.removeLayer(imgLayer)
-    if (ciaLayer && map.hasLayer(ciaLayer)) map.removeLayer(ciaLayer)
-    vecLayer.addTo(map)
-    cvaLayer.addTo(map)
-  }
 }
 
 const handleZoomChange = () => {
@@ -1924,18 +1724,14 @@ const handleZoomChange = () => {
   }
 }
 
-const enter3D = async () => {
-  if (!glContainer.value) return
+const init3DMap = async () => {
+  if (!glContainer.value || glMap) return
 
-  const center = map ? map.getCenter() : L.latLng(CHENGDU_CENTER)
-  const zoom = Math.min(map ? map.getZoom() : INIT_ZOOM, TILE_3D_MAXZOOM)
-
-  is3D.value = true
+  is3DLoading.value = true
   shaderState.active = true
   shaderState.theme = sceneTheme.value
-  await nextTick()
 
-  if (!glMap) {
+  try {
     const [maplibregl] = await Promise.all([loadMaplibre(), loadVectorTileBundle()])
     if (isDisposed || !glContainer.value) return
     maplibreglLib = maplibregl
@@ -1980,8 +1776,8 @@ const enter3D = async () => {
     glMap = new maplibregl.Map({
       container: glContainer.value,
       style,
-      center: [center.lng, center.lat],
-      zoom,
+      center: RIVER_DEFAULT_CENTER,
+      zoom: INITIAL_3D_ZOOM,
       pitch: 50,
       bearing: -12,
       minZoom: TILE_3D_MINZOOM,
@@ -2003,9 +1799,9 @@ const enter3D = async () => {
           expresswayLayerIds: majorRoadLayers.expresswayLayerIds,
           arterialLayerIds: majorRoadLayers.arterialLayerIds,
           initialTheme: sceneTheme.value,
-          initialStyle: roadFlowStyle.value,
+          initialStyle: ROAD_FLOW_STYLES.CLASSIC,
           initialEnabled: isRoadFlowEnabled.value,
-          initialActive: is3D.value
+          initialActive: true
         })
       }
       if (!glMap.getLayer(ROAD_FLOW_LAYER_ID)) {
@@ -2037,9 +1833,9 @@ const enter3D = async () => {
       mountRoadFlowLayer()
       if (roadFlowLayer) {
         roadFlowLayer.setTheme(sceneTheme.value)
-        roadFlowLayer.setStyle(roadFlowStyle.value)
+        roadFlowLayer.setStyle(ROAD_FLOW_STYLES.CLASSIC)
         roadFlowLayer.setEnabled(isRoadFlowEnabled.value)
-        roadFlowLayer.setActive(is3D.value)
+        roadFlowLayer.setActive(true)
       }
       await probeTileServiceOnce()
       if (!isDisposed) {
@@ -2073,10 +1869,6 @@ const enter3D = async () => {
           roadFlowLayer.handleContextRestored(restoredGl)
         }
       })
-    }
-
-    if (zoom < BUILDING_MIN_ZOOM) {
-      showLocateError('放大到 14 级体验水系 Shader，15 级查看 3D 建筑')
     }
 
     zoomLevel.value = glMap.getZoom()
@@ -2134,59 +1926,6 @@ const enter3D = async () => {
     window.riverShaderState = shaderState
     window.riverActiveWindow = currentWindow
     window.riverCenterlines = currentCenterlines
-  } else {
-    glMap.resize()
-    glMap.jumpTo({ center: [center.lng, center.lat], zoom })
-    zoomLevel.value = zoom
-    wasInShaderZoom = zoom >= SHADER_MIN_ZOOM
-    if (roadFlowLayer) {
-      roadFlowLayer.setActive(true)
-      roadFlowLayer.refreshRoads()
-    }
-    scheduleViewportRebuild()
-    glMap.triggerRepaint()
-  }
-
-  if (locatedPoint.value) {
-    updateLocateMarker3d(locatedPoint.value.lng, locatedPoint.value.lat)
-  }
-}
-
-const exit3D = () => {
-  closeBuildingEdit()
-  isEditingBuilding.value = false
-  isWaterPanelOpen.value = false
-  activeShaderDock.value = null
-  shaderState.active = false
-  if (roadFlowLayer) roadFlowLayer.setActive(false)
-  if (glMap) glMap.getCanvas().style.cursor = ''
-  const center = glMap ? glMap.getCenter() : null
-  const zoom = glMap ? glMap.getZoom() : null
-
-  is3D.value = false
-  nextTick(() => {
-    if (!map) return
-    if (center && typeof zoom === 'number') {
-      map.setView(
-        [center.lat, center.lng],
-        Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM),
-        { animate: false }
-      )
-    }
-    map.invalidateSize({ animate: false })
-  })
-}
-
-const toggle3D = async () => {
-  if (is3DLoading.value) return
-  if (is3D.value) {
-    exit3D()
-    return
-  }
-
-  is3DLoading.value = true
-  try {
-    await enter3D()
   } catch (err) {
     console.error('[ShaderCity 3D] 初始化失败:', err)
     shaderState.active = false
@@ -2195,38 +1934,18 @@ const toggle3D = async () => {
       roadFlowLayer = null
     }
     if (glMap) {
-      glMap.remove()
+      try {
+        glMap.remove()
+      } catch (e) {}
       glMap = null
     }
-    is3D.value = false
-    showLocateError('3D 底图加载失败，已保持 2D')
+    showLocateError('3D 地图加载失败，请刷新重试')
   } finally {
     is3DLoading.value = false
   }
 }
 
 onMounted(() => {
-  if (!mapContainer.value) return
-
-  map = L.map(mapContainer.value, {
-    crs: L.CRS.EPSG4326,
-    center: CHENGDU_CENTER,
-    zoom: INIT_ZOOM,
-    minZoom: MIN_ZOOM,
-    maxZoom: MAX_ZOOM,
-    zoomControl: false,
-    attributionControl: false
-  })
-
-  vecLayer = createTdtLayer('vec').addTo(map)
-  cvaLayer = createTdtLayer('cva').addTo(map)
-  map.on('click', handleMapClick)
-
-  map.whenReady(() => {
-    handleResize()
-  })
-  requestAnimationFrame(handleResize)
-
   if (pageRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       handleResize()
@@ -2237,6 +1956,7 @@ onMounted(() => {
   window.addEventListener('resize', handleResize)
   document.addEventListener('pointerdown', handleDocumentPointerDown)
   window.addEventListener('keydown', handleDocumentKeyDown)
+  init3DMap()
 })
 
 onBeforeUnmount(() => {
@@ -2261,6 +1981,12 @@ onBeforeUnmount(() => {
     roadFlowLayer.dispose()
     roadFlowLayer = null
   }
+  if (locateMarker3d) {
+    try {
+      locateMarker3d.remove()
+    } catch (e) {}
+    locateMarker3d = null
+  }
   if (glMap) {
     try {
       glMap.remove()
@@ -2271,10 +1997,6 @@ onBeforeUnmount(() => {
     try {
       window.maplibregl.removeProtocol(RIVER_PROTOCOL_NAME)
     } catch (e) {}
-  }
-  if (map) {
-    map.remove()
-    map = null
   }
   rawBufferCache.clear()
   parsedTileCache.clear()
@@ -2518,49 +2240,6 @@ onBeforeUnmount(() => {
   background: #f0f9ff;
 }
 
-.water-preset-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
-}
-
-.water-preset-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 4px;
-  border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
-}
-
-.water-preset-btn:hover {
-  border-color: #0284c7;
-  color: #0284c7;
-}
-
-.water-preset-btn.active {
-  background: #e0f2fe;
-  border-color: #0284c7;
-  color: #0369a1;
-}
-
-.water-preset-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  flex-shrink: 0;
-}
-
 .water-sliders {
   display: flex;
   flex-direction: column;
@@ -2644,7 +2323,6 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- 右侧悬浮工具按钮栈（浏览器端无 safe-area 偏移） ---------- */
-.mode-btn,
 .layer-btn,
 .locate-btn {
   position: absolute;
@@ -2665,38 +2343,28 @@ onBeforeUnmount(() => {
   transition: color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.14s;
 }
 
-.mode-btn:hover:not([disabled]),
 .layer-btn:hover:not([disabled]),
 .locate-btn:hover:not([disabled]) {
   transform: translateY(-1px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 
-.mode-btn:active:not([disabled]),
 .layer-btn:active:not([disabled]),
 .locate-btn:active:not([disabled]) {
   transform: scale(0.94);
 }
 
-.mode-btn {
-  bottom: 68px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
-.mode-btn[disabled],
 .layer-btn[disabled] {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
 .layer-btn {
-  bottom: 120px;
+  bottom: 68px;
 }
 
 .edit-btn {
-  bottom: 120px;
+  bottom: 68px;
 }
 
 .edit-btn.active {
@@ -2705,7 +2373,7 @@ onBeforeUnmount(() => {
 }
 
 .theme-btn {
-  bottom: 172px;
+  bottom: 120px;
 }
 
 .locate-btn {
@@ -3036,24 +2704,8 @@ onBeforeUnmount(() => {
   transform: scale(1.06);
 }
 
-.shader-tag-img.tone-road-crimson {
-  filter: hue-rotate(-36deg) saturate(1.36) contrast(1.08);
-}
-
-.shader-tag-img.tone-road-emerald {
-  filter: hue-rotate(116deg) saturate(1.18) brightness(1.04);
-}
-
 .shader-tag-img.tone-water-fresh {
   filter: saturate(0.96) brightness(1.05);
-}
-
-.shader-tag-img.tone-water-jade {
-  filter: hue-rotate(-20deg) saturate(1.24);
-}
-
-.shader-tag-img.tone-water-sky {
-  filter: hue-rotate(16deg) saturate(1.26) contrast(1.05);
 }
 
 .shader-tag-img.tone-building-uniform {
@@ -3128,23 +2780,11 @@ onBeforeUnmount(() => {
 .fallback-road-flow {
   background: linear-gradient(135deg, #0f172a 0%, #b45309 55%, #0284c7 100%);
 }
-.fallback-road-crimson {
-  background: linear-gradient(135deg, #1f1018 0%, #be123c 60%, #d97706 100%);
-}
-.fallback-road-emerald {
-  background: linear-gradient(135deg, #042f2e 0%, #059669 60%, #0891b2 100%);
-}
 .fallback-water {
   background: linear-gradient(135deg, #bae6fd 0%, #7dd3fc 100%);
 }
 .fallback-water-fresh {
   background: linear-gradient(135deg, #38bdf8 0%, #7dd3fc 100%);
-}
-.fallback-water-jade {
-  background: linear-gradient(135deg, #14b8a6 0%, #5eead4 100%);
-}
-.fallback-water-sky {
-  background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);
 }
 .fallback-building {
   background: linear-gradient(135deg, #cbd5e1 0%, #94a3b8 100%);
@@ -3203,7 +2843,7 @@ onBeforeUnmount(() => {
 .locate-tip {
   position: absolute;
   right: 16px;
-  bottom: 172px;
+  bottom: 176px;
   z-index: 1000;
   padding: 6px 12px;
   border-radius: 8px;
@@ -3216,46 +2856,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
 }
 
-.is-3d-mode .locate-tip {
-  bottom: 228px;
-}
-
-/* 点击定位后的坐标显示 */
-.coord-badge {
-  position: absolute;
-  left: calc((100% - 76px) / 2);
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: 1000;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.84);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
-  color: #f8fafc;
-  font-size: 12px;
-  font-family: 'JetBrains Mono', 'Courier New', Courier, monospace;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
-
-.coord-row {
-  line-height: 1.2;
-}
-
-.coord-row + .coord-row {
-  padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.25);
-}
-
-/* 定位点标记（2D Leaflet 与 3D MapLibre 共用） */
+/* 定位点标记 */
 .city-map :deep(.locate-dot-icon) {
   background: transparent;
   border: none;
@@ -3279,8 +2880,7 @@ onBeforeUnmount(() => {
   100% { box-shadow: 0 0 10px rgba(239, 68, 68, 0.9), 0 0 0 0 rgba(239, 68, 68, 0); }
 }
 
-.city-map:focus,
-.city-map :deep(.leaflet-container:focus) {
+.city-map:focus {
   outline: none;
 }
 
@@ -3532,7 +3132,6 @@ onBeforeUnmount(() => {
 }
 
 .is-night-3d .zoom-badge,
-.is-night-3d .mode-btn,
 .is-night-3d .layer-btn,
 .is-night-3d .locate-btn,
 .is-night-3d .water-panel-trigger {
@@ -3594,23 +3193,15 @@ onBeforeUnmount(() => {
   accent-color: #34d399;
 }
 
-.is-night-3d .water-mini-btn,
-.is-night-3d .water-preset-btn {
+.is-night-3d .water-mini-btn {
   background: rgba(11, 35, 33, 0.74);
   border-color: rgba(94, 206, 144, 0.24);
   color: #bed5cd;
 }
 
-.is-night-3d .water-mini-btn:hover,
-.is-night-3d .water-preset-btn:hover {
+.is-night-3d .water-mini-btn:hover {
   border-color: rgba(94, 206, 144, 0.5);
   color: #edf7f3;
-}
-
-.is-night-3d .water-preset-btn.active {
-  background: linear-gradient(160deg, rgba(0, 77, 58, 0.9) 0%, rgba(0, 102, 76, 0.72) 100%);
-  border-color: rgba(94, 206, 144, 0.52);
-  color: #6ee7b7;
 }
 
 .is-night-3d .water-slider-head,

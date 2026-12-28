@@ -216,7 +216,7 @@ export const BACKGROUND_COLOR = '#e8eef3'
  * 3D 建筑（动态切片 PostGIS + Spring Boot）
  *
  * 架构改造说明：
- *   底图切片（6V1RLN）在制作时已剥离或直接隐藏，建筑实体通过 Spring Boot 接口
+ *   底图切片（6V1RLN）仅保留 _h <= 0 的 2D 贴地构筑物（如操场跑道），height > 0 的建筑实体通过 Spring Boot 接口
  *   /get_geo_pg/building/tiles/{z}/{x}/{y}.pbf 从 PostGIS 实时 ST_AsMVT 生成。
  *   高度字段为 height（米），支持通过 feature-state 实现点选高亮与编辑即时刷新。
  * -------------------------------------------------------------------------- */
@@ -543,10 +543,11 @@ export function build3dStyle(options = {}) {
     scheme: 'xyz'
   }
 
-  // 1. 隐藏底图中烘焙的平面建筑（6V1RLN），避免与动态 3D 体块产生重叠闪烁
+  // 1. 底图 6V1RLN 中仅保留已烘焙且 _h <= 0 的 2D 贴地构筑物（如操场跑道）；
+  //    _h > 0 的立体建筑交由动态源 toomapBuildings 拉伸渲染，避免重叠闪烁与误拉高跑道
   ;(style.layers || []).forEach((layer) => {
     if (layer['source-layer'] === BUILDING_LAYER && layer.type === 'fill') {
-      layer.layout = { ...(layer.layout || {}), visibility: 'none' }
+      layer.filter = ['all', ['==', ['get', '_symbol'], 0], ['has', '_h'], ['<=', ['get', '_h'], 0]]
     }
   })
 

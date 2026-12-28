@@ -441,7 +441,7 @@ const portalRoutes = [
       icon: 'river',
       menuOrder: 6,
       card: {
-        tags: ['2D/3D 城市', '水系 Shader', '道路流光', '3D 建筑'],
+        tags: ['3D 城市', '水系 Shader', '道路流光', '3D 建筑'],
         bg: CARD_UNIFIED_BG,
         bgIcons: [
           '/images/brands/maplibre-icon.svg',
