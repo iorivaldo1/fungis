@@ -457,7 +457,7 @@ import {
 } from '@/utils/riverWaterShaderEngine'
 
 const VECTOR_TILE_BUNDLE_SRC = '/Public/js/vector-tile.bundle.min.js'
-const RIVER_PROTOCOL_NAME = 'toomap-river'
+const RIVER_PROTOCOL_NAME = 'vector-river'
 const RIVER_TILE_URL_PATTERN = `${RIVER_PROTOCOL_NAME}://tile/{z}/{x}/{y}.pbf`
 
 // 初始 3D 城市总览缩放级别（< 14，此时不激活水系动态 Shader 与 3D 建筑）
@@ -1736,12 +1736,12 @@ const init3DMap = async () => {
     if (isDisposed || !glContainer.value) return
     maplibreglLib = maplibregl
 
-    // 安全注册自定义协议：toomap-river://tile/{z}/{x}/{y}.pbf
+    // 安全注册自定义协议：vector-river://tile/{z}/{x}/{y}.pbf
     try {
       maplibregl.removeProtocol(RIVER_PROTOCOL_NAME)
     } catch (e) {}
     maplibregl.addProtocol(RIVER_PROTOCOL_NAME, async (params) => {
-      const match = params.url.match(/toomap-river:\/\/tile\/(\d+)\/(\d+)\/(\d+)\.pbf/)
+      const match = params.url.match(/vector-river:\/\/tile\/(\d+)\/(\d+)\/(\d+)\.pbf/)
       if (!match) {
         return { data: new ArrayBuffer(0) }
       }

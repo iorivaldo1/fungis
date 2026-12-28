@@ -68,8 +68,8 @@ function preventPbfSpaFallbackPlugin() {
           if (!fs.existsSync(localPublicPath)) {
             if (
               cleanPath.startsWith('/tiles_base') ||
-              cleanPath.startsWith('/tiles_toomap') ||
-              cleanPath.startsWith('/toomap_fonts') ||
+              cleanPath.startsWith('/tiles_vector') ||
+              cleanPath.startsWith('/map_fonts') ||
               cleanPath.startsWith('/tiles_sichuan') ||
               cleanPath.startsWith('/tiles_osm_sichuan') ||
               cleanPath.startsWith('/get_geo_pg')
@@ -89,16 +89,16 @@ function preventPbfSpaFallbackPlugin() {
 }
 
 /**
- * 本地开发：把 /toomap_fonts/ 直接映射到磁盘字体目录
+ * 本地开发：把 /map_fonts/ 直接映射到磁盘字体目录
  *
- * 目的：让本地与线上使用完全相同的 URL 前缀 /toomap_fonts/{fontstack}/{range}.pbf，
+ * 目的：让本地与线上使用完全相同的 URL 前缀 /map_fonts/{fontstack}/{range}.pbf，
  *      前端 env 只写一份模板，不需要为本地单独维护 /font/ 之类的差异。
  *
- * 仅 dev 生效（apply: 'serve'）；生产环境由 nginx 的 location ^~ /toomap_fonts/ 提供，
+ * 仅 dev 生效（apply: 'serve'）；生产环境由 nginx 的 location ^~ /map_fonts/ 提供，
  * 字体不随构建产物发布（避免 33MB 字体进入 dist）。
  */
 function localToomapFontsPlugin(fontsDir, allowProxyFallback = false) {
-  const prefix = '/toomap_fonts/'
+  const prefix = '/map_fonts/'
   const root = resolve(fontsDir)
 
   return {
@@ -192,7 +192,7 @@ function offlineBackendFallbackPlugin({ hasApiProxy, hasGeoserverProxy, hasTileP
         if (
           (!hasTileProxy || isProxyLoop) &&
           (cleanPath.startsWith('/tiles_base/') ||
-            cleanPath.startsWith('/tiles_toomap/') ||
+            cleanPath.startsWith('/tiles_vector/') ||
             cleanPath.startsWith('/tiles_sichuan/') ||
             cleanPath.startsWith('/tiles_osm_sichuan/'))
         ) {
@@ -311,11 +311,11 @@ function resilientTileProxyPlugin({
     }
     if (
       tileTarget &&
-      (cleanPath.startsWith('/tiles_toomap/') ||
+      (cleanPath.startsWith('/tiles_vector/') ||
         cleanPath.startsWith('/tiles_base/') ||
         cleanPath.startsWith('/tiles_sichuan/') ||
         cleanPath.startsWith('/tiles_osm_sichuan/') ||
-        (allowFontProxyFallback && cleanPath.startsWith('/toomap_fonts/')))
+        (allowFontProxyFallback && cleanPath.startsWith('/map_fonts/')))
     ) {
       return { target: tileTarget, runWithLimit: staticTileLimit, timeoutMs: 15000 }
     }
@@ -500,12 +500,12 @@ export default defineConfig(({ mode }) => {
   }
   if (tileProxyTarget) {
     proxy['/tiles_base'] = createSafeProxyEntry(tileProxyTarget)
-    proxy['/tiles_toomap'] = createSafeProxyEntry(tileProxyTarget)
+    proxy['/tiles_vector'] = createSafeProxyEntry(tileProxyTarget)
     proxy['/tiles_sichuan'] = createSafeProxyEntry(tileProxyTarget)
     // OSM 底图（/maplibre-osm）：本地 nginx 8088 /tiles_osm_sichuan/ → D:/OSM_SC_PBF/tiles_sichuan_1015
     proxy['/tiles_osm_sichuan'] = createSafeProxyEntry(tileProxyTarget)
     if (allowFontProxyFallback) {
-      proxy['/toomap_fonts'] = createSafeProxyEntry(tileProxyTarget)
+      proxy['/map_fonts'] = createSafeProxyEntry(tileProxyTarget)
     }
   }
 

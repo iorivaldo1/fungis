@@ -2,7 +2,7 @@
  * 移动端 3D（MapLibre GL）瓦片源配置
  *
  * 静态底图与建筑编辑层使用不同数据源：
- *   - 底图瓦片模板由 VITE_TILES_3D 配置，本地默认走 /tiles_toomap/；
+ *   - 底图瓦片模板由 VITE_TILES_3D 配置，本地默认走 /tiles_vector/；
  *   - 建筑编辑层固定走 /get_geo_pg/building/tiles/ 动态 MVT 接口。
  *
  * 不要用 TileJSON 端点（source.url）作为矢量源，
@@ -66,7 +66,7 @@ export {
 
 // env 缺失时的兜底：指向本地 nginx 的 toomap 静态目录
 // 注意不是 /tiles_base（那是 SMGI 天地图数据，图层名与 toomap 样式不匹配）
-const DEFAULT_TEMPLATE = '/tiles_toomap/{z}/{x}/{y}.pbf'
+const DEFAULT_TEMPLATE = '/tiles_vector/{z}/{x}/{y}.pbf'
 
 const normalizeTemplate = (val, fallback) => {
   const s = typeof val === 'string' ? val.trim() : ''
@@ -132,7 +132,7 @@ export const TILE_3D_URL = /^https?:\/\//i.test(TILE_3D_TEMPLATE)
   ? TILE_3D_TEMPLATE
   : STATIC_ASSET_ORIGIN + TILE_3D_TEMPLATE
 
-// 主线程自定义协议（如 toomap-river://）专用同源地址模板：
+// 主线程自定义协议（如 vector-river://）专用同源地址模板：
 // 主线程 fetch 携带同源 / CHIPS Cookie，在本地开发、AI Studio 云端预览（*.run.app Vite 代理）
 // 以及自有线上域名下均走同源通道，避开远端静态瓦片重复 Access-Control-Allow-Origin 响应头导致的 CORS 拦截。
 // 注意：MapLibre blob: Web Worker 内的字体（GLYPHS_URL）与 OSM 瓦片仍沿用 STATIC_ASSET_ORIGIN 跨源直连。
@@ -169,8 +169,8 @@ export function describeTile3dSource() {
   let backend = 'static'
   if (/\/tiles_mb\//.test(TILE_3D_URL)) {
     backend = 'martin'
-  } else if (!/\/tiles_toomap\//.test(TILE_3D_URL)) {
-    backend = 'static-unknown' // 既不是 Martin 也不是 toomap 目录，极可能指到了 SMGI 数据
+  } else if (!/\/tiles_vector\//.test(TILE_3D_URL)) {
+    backend = 'static-unknown' // 既不是 Martin 也不是矢量底图目录，极可能指到了 SMGI 数据
   }
 
   return {
@@ -192,13 +192,13 @@ export function describeTile3dSource() {
 
 const MAPLIBRE_JS = '/Public/lib/maplibre-gl/maplibre-gl.js'
 const MAPLIBRE_CSS = '/Public/lib/maplibre-gl/maplibre-gl.css'
-const TOOMAP_STYLE_JS = '/Public/js/toomapVectorMapStyle.js'
+const VECTOR_STYLE_JS = '/Public/js/vectorMapStyle.js'
 
 // 字体切片地址模板（Glyphs）
-// 字体不进前端构建产物，由 nginx 的 /toomap_fonts/ 提供：
-//   本地  D:/TOOMAP_DATA/fonts/        → /toomap_fonts/{fontstack}/{range}.pbf
+// 字体不进前端构建产物，由 nginx 的 /map_fonts/ 提供：
+//   本地  D:/TOOMAP_DATA/fonts/        → /map_fonts/{fontstack}/{range}.pbf
 //   线上  /opt/data/toomap_fonts/      → 同名前缀
-const DEFAULT_GLYPHS_TEMPLATE = '/toomap_fonts/{fontstack}/{range}.pbf'
+const DEFAULT_GLYPHS_TEMPLATE = '/map_fonts/{fontstack}/{range}.pbf'
 
 const GLYPHS_TEMPLATE = normalizeTemplate(import.meta.env.VITE_FONTS_3D, DEFAULT_GLYPHS_TEMPLATE)
 
@@ -451,7 +451,7 @@ export function loadMaplibre() {
     if (!window.maplibregl) throw new Error('maplibre-gl 未能正确加载')
 
     if (!window.vectorLayerStyle) {
-      await loadScriptOnce(TOOMAP_STYLE_JS)
+      await loadScriptOnce(VECTOR_STYLE_JS)
     }
     if (!window.vectorLayerStyle) throw new Error('矢量样式脚本未能正确加载')
 
@@ -466,11 +466,11 @@ export function loadMaplibre() {
 }
 
 /**
- * 基于 toomapVectorMapStyle.js 生成 3D 页可用的样式对象
+ * 基于 vectorMapStyle.js 生成 3D 页可用的样式对象
  *
  * 处理四件事：
  *   1. 把相对瓦片路径 ./tiles/{z}/{x}/{y}.pbf 换成 TILE_3D_URL
- *   2. glyphs 指向 nginx 提供的字体切片 /toomap_fonts/...
+ *   2. glyphs 指向 nginx 提供的字体切片 /map_fonts/...
  *   3. 删除远程 sprite（scgis.net，移动端不加载），并隐藏纯图标图层
  *   4. 补齐 background 底色图层
  */

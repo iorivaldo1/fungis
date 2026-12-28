@@ -11,7 +11,7 @@
  * 与参考实现的差异：
  *   1. 由 window.createOSMStyle 全局挂载改为 ES module 导出，随页面按需打包；
  *   2. 主题增加 short 短标签，供底图控制条 4 个按钮直接渲染；
- *   3. 字体统一走服务端切片 /toomap_fonts/（Noto Sans Regular），与移动端 3D 页一致，
+ *   3. 字体统一走服务端切片 /map_fonts/（Noto Sans Regular），与移动端 3D 页一致，
  *      字体不进构建产物：本地由 vite 插件读 D:/TOOMAP_DATA/fonts，线上由 nginx alias。
  */
 
@@ -417,7 +417,7 @@ export function createOSMStyle(themeKey, options = {}) {
   const key = themeKey && OSM_THEMES[themeKey] ? themeKey : 'dark'
   const theme = OSM_THEMES[key]
   const tileUrl = options.tileUrl || '/tiles_osm_sichuan/{z}/{x}/{y}.pbf'
-  const glyphsUrl = options.glyphsUrl || '/toomap_fonts/{fontstack}/{range}.pbf'
+  const glyphsUrl = options.glyphsUrl || '/map_fonts/{fontstack}/{range}.pbf'
   const sourceName = options.sourceName || 'sichuan_osm'
   const is2D = !!options.is2D
 

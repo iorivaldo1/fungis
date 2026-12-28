@@ -246,7 +246,7 @@ import ShpUploadModal from '@/components/maplibre/ShpUploadModal.vue'
 // OSM 切片源：本地开发走同源 vite proxy → nginx 8088（D:/OSM_SC_PBF/tiles_sichuan_1015），
 // 云端沙盒直连远端静态源避免大量并发切片/字体经过本地代理引发 socket hang up，线上同源直出
 const OSM_TILE_URL = `${STATIC_ASSET_ORIGIN}/tiles_osm_sichuan/{z}/{x}/{y}.pbf`
-const OSM_GLYPHS_URL = `${STATIC_ASSET_ORIGIN}/toomap_fonts/{fontstack}/{range}.pbf`
+const OSM_GLYPHS_URL = `${STATIC_ASSET_ORIGIN}/map_fonts/{fontstack}/{range}.pbf`
 const OSM_SOURCE_NAME = 'sichuan_osm'
 const OSM_INITIAL_CENTER = [104.0668, 30.5728] // 成都
 const OSM_INITIAL_ZOOM = 14
@@ -746,7 +746,7 @@ onMounted(async () => {
       refreshExpiredTiles: false,
       trackResize: false,
       dragRotate: true,
-      // 字体统一走 /toomap_fonts 切片，中文不再依赖浏览器本地字形
+      // 字体统一走 /map_fonts 切片，中文不再依赖浏览器本地字形
       localIdeographFontFamily: false,
       attributionControl: false,
       transformRequest: (url) => {
@@ -762,8 +762,8 @@ onMounted(async () => {
         }
         // PGRB 管理器自带图层使用 'Open Sans Bold' 字体栈，统一改写到真实存在的字体切片，
         // 避免 404 造成路线标签文字不渲染
-        if (target && target.includes('/toomap_fonts/')) {
-          const tail = target.split('/toomap_fonts/')[1] || ''
+        if (target && target.includes('/map_fonts/')) {
+          const tail = target.split('/map_fonts/')[1] || ''
           const range = tail.split('/').pop()
           let fontname = ''
           try {
@@ -772,7 +772,7 @@ onMounted(async () => {
             fontname = tail.split('/')[0] || ''
           }
           if (range && fontname && fontname !== 'Noto Sans Regular') {
-            return { url: `${STATIC_ASSET_ORIGIN}/toomap_fonts/Noto%20Sans%20Regular/${range}` }
+            return { url: `${STATIC_ASSET_ORIGIN}/map_fonts/Noto%20Sans%20Regular/${range}` }
           }
         }
         return { url: target }

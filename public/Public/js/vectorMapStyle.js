@@ -1,7 +1,6 @@
 //符合mapbox样式标准的地图图层配置样式文件，矢量切片地图样式配置文件从官网获取
 var vectorLayerStyle = {
     "version": 8,
-    // "sprite": "https://www.scgis.net/vectormap/p12/resources/sprites/sprite",
     "glyphs": "./fonts/{fontstack}/{range}.pbf",
     "sources": {
         "esri06": {

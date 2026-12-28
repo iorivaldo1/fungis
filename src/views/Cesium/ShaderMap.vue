@@ -571,7 +571,7 @@ const addToomapLayer = () => {
   const toomapModel = new Cesium.ProviderViewModel({
     name: "tooMap",
     tooltip: "tooMap",
-    iconUrl: '/toomap.png',
+    iconUrl: '/basemap-sc.png',
     creationFunction: function () {
       const mapsources = []
       const yx = new Cesium.WebMapTileServiceImageryProvider({

@@ -11,7 +11,7 @@
 #
 # 说明：
 #   - Martin 无 --route-prefix，直接挂载目录 /opt/data/mbtiles/
-#   - 线上 Nginx 通过正则将 /tiles_toomap/{z}/{x}/{y}.pbf → /toomap/{z}/{x}/{y}
+#   - 线上 Nginx 通过正则将 /tiles_vector/{z}/{x}/{y}.pbf → /toomap/{z}/{x}/{y}
 #     以及 /tiles_osm_sichuan/{z}/{x}/{y}.pbf → /osm_sichuan/{z}/{x}/{y}
 #   - 剥离 .pbf 后缀并透传 Accept-Encoding: gzip，零 301 / 零双重压缩
 # ============================================================
@@ -122,7 +122,7 @@ cat <<NEXT
 martin 已监听 $LISTEN，挂载目录 $MBTILES_DIR
 
 后续步骤：
-  1) 部署 nginx（项目内 nginx.conf 已含 /tiles_toomap/ 与 /tiles_osm_sichuan/ 正则反代）：
+  1) 部署 nginx（项目内 nginx.conf 已含 /tiles_vector/、/tiles_osm_sichuan/ 与 /map_fonts/）：
        nginx -t && systemctl reload nginx
   2) 上传字体（如未上传，约 33MB，本地 D:\\TOOMAP_DATA\\fonts）：
        tar -czf toomap_fonts.tar.gz -C "D:/TOOMAP_DATA/fonts" "Noto Sans Regular"
@@ -132,10 +132,10 @@ martin 已监听 $LISTEN，挂载目录 $MBTILES_DIR
        chown -R www-data:www-data /opt/data/toomap_fonts
        find /opt/data/toomap_fonts -name '*.pbf' | wc -l    # 应为 256
 
-验证（带 gzip 请求头，确认无 301、无重复 CORS、无二次压缩）：
-  curl -sI -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_toomap/15/25858/13452.pbf'
-  curl -sI -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_osm_sichuan/14/12929/6726.pbf'
-  curl -o /dev/null -w '%{http_code} %{size_download}\\n' 'https://www.fungis.site/toomap_fonts/Noto%20Sans%20Regular/0-255.pbf'
+验证（GET 方式 + gzip 请求头，确认无 301、无重复 CORS、无二次压缩）：
+  curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_vector/15/25858/13452.pbf'
+  curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_osm_sichuan/14/12929/6726.pbf'
+  curl -o /dev/null -w '%{http_code} %{size_download}\\n' 'https://www.fungis.site/map_fonts/Noto%20Sans%20Regular/0-255.pbf'
 
 判断标准：
   瓦片  HTTP 200（无 301）、Content-Encoding: gzip、仅单个 Access-Control-Allow-Origin: *

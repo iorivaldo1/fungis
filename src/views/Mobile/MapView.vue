@@ -523,7 +523,7 @@ const MIN_ZOOM = 3
 const MAX_ZOOM = 17
 
 const VECTOR_TILE_BUNDLE_SRC = '/Public/js/vector-tile.bundle.min.js'
-const RIVER_PROTOCOL_NAME = 'toomap-river'
+const RIVER_PROTOCOL_NAME = 'vector-river'
 const RIVER_TILE_URL_PATTERN = `${RIVER_PROTOCOL_NAME}://tile/{z}/{x}/{y}.pbf`
 
 const presetOptions = [
@@ -1767,12 +1767,12 @@ const enter3D = async () => {
     if (isDisposed || !glContainer.value) return
     maplibreglLib = maplibregl
 
-    // 安全注册自定义协议：toomap-river://tile/{z}/{x}/{y}.pbf
+    // 安全注册自定义协议：vector-river://tile/{z}/{x}/{y}.pbf
     try {
       maplibregl.removeProtocol(RIVER_PROTOCOL_NAME)
     } catch (e) {}
     maplibregl.addProtocol(RIVER_PROTOCOL_NAME, async (params) => {
-      const match = params.url.match(/toomap-river:\/\/tile\/(\d+)\/(\d+)\/(\d+)\.pbf/)
+      const match = params.url.match(/vector-river:\/\/tile\/(\d+)\/(\d+)\/(\d+)\.pbf/)
       if (!match) {
         return { data: new ArrayBuffer(0) }
       }
