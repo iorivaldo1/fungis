@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# Martin 多源矢量瓦片服务部署脚本（/opt/data/mbtiles/ → toomap + osm_sichuan）
+# Martin 多源矢量瓦片服务部署脚本（/opt/data/mbtiles/ → toomap + osm_sichuan + smgi_base）
 #
 # 使用（服务器上以 root 执行）：
 #   bash deploy_martin.sh
@@ -8,11 +8,14 @@
 # 前置：已上传 MBTiles 至 /opt/data/mbtiles/
 #   scp D:/TOOMAP_DATA/MBTiles/toomap_v7_semantic.mbtiles root@<host>:/opt/data/mbtiles/toomap.mbtiles
 #   scp D:/TOOMAP_DATA/MBTiles/osm_sichuan.mbtiles        root@<host>:/opt/data/mbtiles/osm_sichuan.mbtiles
+#   scp D:/TOOMAP_DATA/MBTiles/smgi_base.mbtiles          root@<host>:/opt/data/mbtiles/smgi_base.mbtiles
 #
 # 说明：
 #   - Martin 无 --route-prefix，直接挂载目录 /opt/data/mbtiles/
-#   - 线上 Nginx 通过正则将 /tiles_vector/{z}/{x}/{y}.pbf → /toomap/{z}/{x}/{y}
-#     以及 /tiles_osm_sichuan/{z}/{x}/{y}.pbf → /osm_sichuan/{z}/{x}/{y}
+#   - 线上 Nginx 通过正则将：
+#       /tiles_vector/{z}/{x}/{y}.pbf      → /toomap/{z}/{x}/{y}
+#       /tiles_osm_sichuan/{z}/{x}/{y}.pbf → /osm_sichuan/{z}/{x}/{y}
+#       /tiles_base/{z}/{x}/{y}.pbf        → /smgi_base/{z}/{x}/{y}
 #   - 剥离 .pbf 后缀并透传 Accept-Encoding: gzip，零 301 / 零双重压缩
 # ============================================================
 set -euo pipefail
@@ -30,6 +33,7 @@ say "1/6 检查 mbtiles 目录"
 [[ -d "$MBTILES_DIR" ]] || die "找不到目录 $MBTILES_DIR，请先创建并上传 mbtiles"
 [[ -f "$MBTILES_DIR/toomap.mbtiles" ]] || die "找不到 $MBTILES_DIR/toomap.mbtiles"
 [[ -f "$MBTILES_DIR/osm_sichuan.mbtiles" ]] || die "找不到 $MBTILES_DIR/osm_sichuan.mbtiles"
+[[ -f "$MBTILES_DIR/smgi_base.mbtiles" ]] || die "找不到 $MBTILES_DIR/smgi_base.mbtiles"
 ls -lh "$MBTILES_DIR"/*.mbtiles
 
 # ---------- 2. 安装 martin ----------
@@ -71,7 +75,7 @@ chmod 644 "$MBTILES_DIR"/*.mbtiles
 
 cat > "$UNIT" <<EOF
 [Unit]
-Description=Martin multi-source vector tile server (toomap, osm_sichuan)
+Description=Martin multi-source vector tile server (toomap, osm_sichuan, smgi_base)
 Documentation=https://maplibre.org/martin/
 After=network-online.target
 Wants=network-online.target
@@ -105,7 +109,7 @@ CATALOG_CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$LISTEN/catalog")
 echo "   /catalog 探测: HTTP $CATALOG_CODE"
 [[ "$CATALOG_CODE" == "200" ]] || { curl -s "http://$LISTEN/catalog" || true; die "/catalog 异常"; }
 
-for probe in "/toomap/15/25858/13452" "/osm_sichuan/14/12929/6726"; do
+for probe in "/toomap/15/25858/13452" "/osm_sichuan/14/12929/6726" "/smgi_base/14/12927/6613"; do
   HEADERS=$(curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' "http://$LISTEN$probe" | tr -d '\r')
   CODE=$(printf '%s\n' "$HEADERS" | awk 'NR==1{print $2}')
   ENC=$(printf '%s\n' "$HEADERS" | awk 'tolower($1)=="content-encoding:"{print $2}')
@@ -122,7 +126,7 @@ cat <<NEXT
 martin 已监听 $LISTEN，挂载目录 $MBTILES_DIR
 
 后续步骤：
-  1) 部署 nginx（项目内 nginx.conf 已含 /tiles_vector/、/tiles_osm_sichuan/ 与 /map_fonts/）：
+  1) 部署 nginx（项目内 nginx.conf 已含 /tiles_vector/、/tiles_osm_sichuan/、/tiles_base/ 与 /map_fonts/）：
        nginx -t && systemctl reload nginx
   2) 上传字体（如未上传，约 33MB，本地 D:\\TOOMAP_DATA\\fonts）：
        tar -czf toomap_fonts.tar.gz -C "D:/TOOMAP_DATA/fonts" "Noto Sans Regular"
@@ -135,6 +139,7 @@ martin 已监听 $LISTEN，挂载目录 $MBTILES_DIR
 验证（GET 方式 + gzip 请求头，确认无 301、无重复 CORS、无二次压缩）：
   curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_vector/15/25858/13452.pbf'
   curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_osm_sichuan/14/12929/6726.pbf'
+  curl -sD - -o /dev/null -H 'Accept-Encoding: gzip' 'https://www.fungis.site/tiles_base/14/12927/6613.pbf'
   curl -o /dev/null -w '%{http_code} %{size_download}\\n' 'https://www.fungis.site/map_fonts/Noto%20Sans%20Regular/0-255.pbf'
 
 判断标准：
