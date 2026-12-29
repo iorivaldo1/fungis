@@ -118,7 +118,7 @@
                 </div>
 
                 <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
-                <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
+                <div v-else-if="scXzqMode === 'town'" class="xzq-mode-hint">放大至县级范围显示</div>
               </div>
             </div>
           </div>
@@ -484,14 +484,14 @@ const SC_XZQ_MODES = [
   { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon'], vectorLabels: true },
   { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon'], vectorLabels: true },
   { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon'], vectorLabels: true },
-  { value: 'village', label: '乡', layers: ['basemap:sc_xzq_village_point'], vectorLabels: false }
+  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumLevel: 11, vectorLabels: false }
 ]
 
 const SC_XZQ_LEVEL_LABELS = {
   province: '省',
   city: '市',
   county: '县',
-  village: '乡'
+  town: '乡'
 }
 
 const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
@@ -981,7 +981,7 @@ const SC_XZQ_TILE_MATRIX_LABELS = [
   "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"
 ]
 
-const createScXzqImageryLayer = (layerName) => {
+const createScXzqImageryLayer = (layerName, minimumLevel = 0) => {
   const west = Cesium.Math.toRadians(97.3474249673884)
   const south = Cesium.Math.toRadians(26.04820739505527)
   const east = Cesium.Math.toRadians(108.54256969503558)
@@ -995,6 +995,7 @@ const createScXzqImageryLayer = (layerName) => {
     tileMatrixSetID: "EPSG:900913",
     tileMatrixLabels: SC_XZQ_TILE_MATRIX_LABELS,
     rectangle: new Cesium.Rectangle(west, south, east, north),
+    minimumLevel,
     maximumLevel: 17
   })
   const layer = viewer.imageryLayers.addImageryProvider(wmtsProvider)
@@ -1126,7 +1127,7 @@ const syncScXzqLayers = () => {
   if (!cfg || !cfg.layers) return
 
   if (!scXzqLayersByMode[key]) {
-    scXzqLayersByMode[key] = cfg.layers.map(name => createScXzqImageryLayer(name))
+    scXzqLayersByMode[key] = cfg.layers.map(name => createScXzqImageryLayer(name, cfg.minimumLevel || 0))
   }
   scXzqLayersByMode[key].forEach(layer => {
     layer.alpha = scXzqOpacity.value
@@ -1194,7 +1195,7 @@ const getScXzqLevelForZoom = (z) => {
   if (z < 7) return 'province'
   if (z < 9) return 'city'
   if (z < 12) return 'county'
-  return 'village'
+  return 'town'
 }
 
 const updateScXzqAutoLevelByCamera = () => {

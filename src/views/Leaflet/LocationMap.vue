@@ -117,7 +117,7 @@
               </div>
 
               <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
-              <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至县级范围显示</div>
+              <div v-else-if="scXzqMode === 'town'" class="xzq-mode-hint">放大至县级范围显示</div>
             </div>
           </div>
         </div>
@@ -265,14 +265,22 @@ const SC_XZQ_MODES = [
   { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_polygon', zIndex: 8 }], vectorLabels: true },
   { value: 'city', label: '市', layers: [{ name: 'basemap:sc_xzq_city_polygon', zIndex: 8 }], vectorLabels: true },
   { value: 'county', label: '县', layers: [{ name: 'basemap:sc_xzq_county_polygon', zIndex: 8 }], vectorLabels: true },
-  { value: 'village', label: '乡', layers: [{ name: 'basemap:sc_xzq_village_point', zIndex: 9 }], vectorLabels: false }
+  {
+    value: 'town',
+    label: '乡',
+    layers: [
+      { name: 'basemap:sc_xzq_town_polygon', zIndex: 8, minZoom: 10 },
+      { name: 'basemap:sc_xzq_town_point', zIndex: 9, minZoom: 10 }
+    ],
+    vectorLabels: false
+  }
 ]
 
 const SC_XZQ_LEVEL_LABELS = {
   province: '省',
   city: '市',
   county: '县',
-  village: '乡'
+  town: '乡'
 }
 
 const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
@@ -345,7 +353,7 @@ const toggleZj = () => {
 
 // 创建 GeoServer GWC WMTS 专题图层（EPSG:4326，与地图 L.CRS.EPSG4326 严格对齐：z=0 为 2×1 网格，zoomOffset=0）
 // 统一走同源 /geoserver 路径：开发/预览走代理，生产域名走 Nginx 反向代理
-const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
+const createGeoServerWmtsLayer = (layerName, bounds, zIndex, minZoom = 2) => {
   const wmtsUrl =
     `/geoserver/gwc/service/wmts?` +
     `SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0` +
@@ -356,7 +364,7 @@ const createGeoServerWmtsLayer = (layerName, bounds, zIndex) => {
     `&TILEROW={y}&TILECOL={x}`
   return L.tileLayer(wmtsUrl, {
     tileSize: 256,
-    minZoom: 2,
+    minZoom,
     maxZoom: 18,
     bounds,
     zIndex
@@ -441,7 +449,7 @@ const getScXzqLevelForZoom = (z) => {
   if (z < 6) return 'province'
   if (z < 8) return 'city'
   if (z < 11) return 'county'
-  return 'village'
+  return 'town'
 }
 
 const resolveActiveScXzqKey = () => {
@@ -478,7 +486,7 @@ const syncScXzqLayers = () => {
 
   if (!scXzqLayersByMode[key]) {
     scXzqLayersByMode[key] = cfg.layers.map(item =>
-      createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex)
+      createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex, item.minZoom ?? 2)
     )
   }
   scXzqLayersByMode[key].forEach(layer => {
