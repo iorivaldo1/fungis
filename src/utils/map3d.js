@@ -230,6 +230,13 @@ export const DYNAMIC_BUILDING_PICKABLE_LAYER_IDS = [
   BUILDING_ROOF_LAYER_ID,
   BUILDING_HIGHLIGHT_LAYER_ID,
 ]
+export const ALL_DYNAMIC_BUILDING_LAYER_IDS = [
+  BUILDING_SHADOW_LAYER_ID,
+  BUILDING_OUTLINE_LAYER_ID,
+  DYNAMIC_BUILDING_LAYER_ID,
+  BUILDING_FACADE_LAYER_ID,
+  BUILDING_ROOF_LAYER_ID,
+]
 export const BUILDING_HEIGHT_PROP = 'height'
 export const BUILDING_FLOORS_PROP = 'floors'
 export const DEFAULT_BUILDING_HEIGHT = 10
@@ -721,3 +728,94 @@ export function build3dStyle(options = {}) {
 
   return { style, hiddenIconLayers, majorRoadLayers }
 }
+
+/**
+ * 强制刷新动态建筑 MVT 矢量瓦片（通过递增版本号 URL 触发 MapLibre 重新拉取）
+ * @param {object} map MapLibre Map 实例
+ * @param {{ clearIds?: Array<string|number> }} [options]
+ */
+export function refreshDynamicBuildingTiles(map, options = {}) {
+  if (!map) return false
+  const src = map.getSource && map.getSource(DYNAMIC_BUILDING_SOURCE_ID)
+  if (!src) return false
+
+  const clearIds = Array.isArray(options.clearIds) ? options.clearIds : []
+  clearIds.forEach((rawId) => {
+    if (rawId === null || rawId === undefined) return
+    try {
+      const numericId = Number(rawId)
+      map.removeFeatureState({
+        source: DYNAMIC_BUILDING_SOURCE_ID,
+        sourceLayer: DYNAMIC_BUILDING_LAYER_NAME,
+        id: Number.isNaN(numericId) ? rawId : numericId
+      })
+    } catch {
+      // 忽略尚未加载或不存在的要素状态
+    }
+  })
+
+  const sep = DYNAMIC_BUILDING_URL.includes('?') ? '&' : '?'
+  const bustedRawUrl = `${DYNAMIC_BUILDING_URL}${sep}v=${Date.now()}`
+  const bustedUrl =
+    typeof window !== 'undefined' && window.maplibregl && typeof window.maplibregl.addProtocol === 'function'
+      ? wrapBuildingTileUrl(bustedRawUrl)
+      : bustedRawUrl
+
+  if (typeof src.setTiles === 'function') {
+    src.setTiles([bustedUrl])
+    if (typeof map.triggerRepaint === 'function') map.triggerRepaint()
+    return true
+  }
+
+  // 兜底：若底层 MapLibre 版本无 setTiles，则手动更新 tiles 配置并触发源重载
+  try {
+    src.tiles = [bustedUrl]
+    if (map.style && typeof map.style.sourceCaches === 'object' && map.style.sourceCaches[DYNAMIC_BUILDING_SOURCE_ID]) {
+      const cache = map.style.sourceCaches[DYNAMIC_BUILDING_SOURCE_ID]
+      if (typeof cache.clearTiles === 'function') cache.clearTiles()
+      if (typeof cache.update === 'function' && map.transform) cache.update(map.transform)
+    }
+    if (typeof map.triggerRepaint === 'function') map.triggerRepaint()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 临时隐藏指定的 MVT 建筑要素（用于删除/编辑轮廓时的零闪烁乐观 UI）
+ * @param {object} map MapLibre Map 实例
+ * @param {Array<string|number>} ids
+ */
+export function setHiddenBuildingIds(map, ids = []) {
+  if (!map || !map.getLayer) return
+  const normalized = []
+  const seen = new Set()
+  ;(ids || []).forEach((rawId) => {
+    if (rawId === null || rawId === undefined) return
+    const numericId = Number(rawId)
+    const val = Number.isNaN(numericId) ? rawId : numericId
+    if (!seen.has(val)) {
+      seen.add(val)
+      normalized.push(val)
+    }
+  })
+
+  const filter = normalized.length > 0
+    ? ['!', ['in', ['id'], ['literal', normalized]]]
+    : null
+
+  ALL_DYNAMIC_BUILDING_LAYER_IDS.forEach((layerId) => {
+    if (!map.getLayer(layerId)) return
+    try {
+      map.setFilter(layerId, filter)
+    } catch {
+      // 忽略只读或未挂载图层
+    }
+  })
+
+  if (typeof map.triggerRepaint === 'function') {
+    map.triggerRepaint()
+  }
+}
+

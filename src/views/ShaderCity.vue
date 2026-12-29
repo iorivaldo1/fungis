@@ -115,7 +115,7 @@
 
     <!-- 底部居中 3D 着色器元素坞站（道路 / 水系 / 建筑）及弹出效果标签面板 -->
     <div
-      v-if="!is3DLoading && !(isEditingBuilding && selectedBuilding)"
+      v-if="!is3DLoading && !isEditingBuilding"
       ref="shaderDockRef"
       class="shader-dock-wrap"
     >
@@ -311,88 +311,45 @@
     <!-- 轻提示（定位失败、开关切换等） -->
     <div v-if="locateError" class="locate-tip">{{ locateError }}</div>
 
-    <!-- 3D 建筑编辑浮层（桌面端居中偏下卡片） -->
-    <transition name="drawer-slide">
-      <div v-if="isEditingBuilding && selectedBuilding" class="building-card">
-        <div class="card-header">
-          <div class="card-title">
-            <span class="card-title-icon">🏢</span>
-            <span>建筑高度与层数编辑</span>
-          </div>
-          <button
-            type="button"
-            class="close-card-btn"
-            title="关闭"
-            aria-label="关闭"
-            :disabled="isSavingBuilding"
-            @click="closeBuildingEdit"
-          >✕</button>
-        </div>
+    <!-- 顶部建筑增删改工具条（仅开启建筑编辑时显示） -->
+    <BuildingEditToolbar
+      v-if="!is3DLoading && isEditingBuilding"
+      :edit-tool="editTool"
+      :card-mode="cardMode"
+      :is-busy="isSavingBuilding"
+      :busy-text="busyText"
+      :is-top-down-view="isTopDownView"
+      :draw-point-count="drawPointCount"
+      :last-deleted-building="lastDeletedBuilding"
+      :is-night="isNight3D"
+      @change-tool="setEditTool"
+      @toggle-top-down="toggleTopDownView"
+      @exit="exitBuildingEdit"
+      @undo-delete="undoLastDelete"
+      @dismiss-undo="clearUndoToast"
+    />
 
-        <div class="card-body">
-          <div class="info-row">
-            <span class="info-label">建筑编号</span>
-            <span class="info-val font-mono">{{ selectedBuilding.gid }}</span>
-          </div>
-
-          <div class="info-row">
-            <span class="info-label">数据来源</span>
-            <span class="badge" :class="selectedBuilding.height_src === 'edited' ? 'badge-edited' : 'badge-baked'">
-              {{ selectedBuilding.height_src === 'edited' ? '用户已修改' : '原始预估' }}
-            </span>
-          </div>
-
-          <div class="info-row">
-            <span class="info-label">立面风格</span>
-            <span class="info-val">{{ selectedBuildingStyleLabel }}</span>
-          </div>
-
-          <div class="floor-edit-section">
-            <div class="floor-edit-label">设定建筑总层数</div>
-            <div class="floor-stepper">
-              <button
-                type="button"
-                class="step-btn"
-                title="减少 1 层"
-                :disabled="isSavingBuilding || selectedBuilding.floors <= 1"
-                @click="changeFloors(-1)"
-              >−</button>
-              <input
-                v-model.number="selectedBuilding.floors"
-                type="number"
-                min="1"
-                max="150"
-                class="floor-input"
-                :disabled="isSavingBuilding"
-                @input="handleFloorInput"
-              />
-              <span class="floor-unit">层</span>
-              <button
-                type="button"
-                class="step-btn"
-                title="增加 1 层"
-                :disabled="isSavingBuilding || selectedBuilding.floors >= 150"
-                @click="changeFloors(1)"
-              >+</button>
-            </div>
-            <div class="height-calc-tip">
-              换算总高：<strong class="height-val">{{ selectedBuilding.height }}</strong> 米（标准 3.0 米/层）
-            </div>
-          </div>
-        </div>
-
-        <div class="card-footer">
-          <button
-            type="button"
-            class="save-btn"
-            :disabled="isSavingBuilding"
-            @click="saveBuildingFloors"
-          >
-            {{ isSavingBuilding ? '正在保存...' : '确认修改并保存' }}
-          </button>
-        </div>
-      </div>
-    </transition>
+    <!-- 3D 建筑增删改编辑浮层（选中 / 新增 / 编辑轮廓） -->
+    <BuildingEditorCard
+      v-if="isEditingBuilding"
+      :card-mode="cardMode"
+      :selected-building="selectedBuilding"
+      :selected-style-label="selectedBuildingStyleLabel"
+      :draft-building="draftBuilding"
+      :draft-style-label="draftBuildingStyleLabel"
+      :is-busy="isSavingBuilding"
+      :busy-text="busyText"
+      :is-night="isNight3D"
+      @close="closeSelectionCard"
+      @change-floors="handleCardFloorStep"
+      @input-floors="handleCardFloorInput"
+      @save-floors="saveSelectedFloors"
+      @edit-geometry="startEditSelectedGeometry"
+      @delete-building="deleteSelectedBuilding"
+      @cancel-draft="cancelDraftOrRedraw"
+      @save-create="saveDraftCreate"
+      @save-geometry="saveDraftUpdateGeometry"
+    />
   </div>
 </template>
 
@@ -410,22 +367,21 @@ import {
   BUILDING_FLOORS_PROP,
   DEFAULT_BUILDING_HEIGHT,
   DYNAMIC_BUILDING_SOURCE_ID,
-  DYNAMIC_BUILDING_LAYER_NAME,
   DYNAMIC_BUILDING_LAYER_ID,
-  DYNAMIC_BUILDING_PICKABLE_LAYER_IDS,
   BUILDING_SHADOW_LAYER_ID,
-  BUILDING_HIGHLIGHT_LAYER_ID,
   BUILDING_THEMES,
   BUILDING_RENDER_MODES,
   UNIFORM_BUILDING_HEIGHT,
   registerBuildingFacadeImages,
   apply3dSceneTheme,
   applyBuildingRenderMode,
-  describeBuildingStyleByFloors,
   ROAD_FLOW_LAYER_ID,
   createRoadFlowShaderLayer
 } from '@/utils/map3d'
 import { ROAD_FLOW_STYLES } from '@/utils/roadFlowShaderLayer'
+import { useBuildingCrud } from '@/composables/shaderCity/useBuildingCrud'
+import BuildingEditToolbar from '@/components/shaderCity/BuildingEditToolbar.vue'
+import BuildingEditorCard from '@/components/shaderCity/BuildingEditorCard.vue'
 import roadDefaultImg from '@/assets/images/shader_road_default_1798203191691.jpg'
 import roadFlowImg from '@/assets/images/shader_road_flow_1798203192460.jpg'
 import waterDefaultImg from '@/assets/images/shader_water_default_1798203192114.jpg'
@@ -635,14 +591,79 @@ const activeDockCategory = computed(() =>
   shaderDockCategories.value.find((item) => item.key === activeShaderDock.value) || null
 )
 
-// 3D 建筑点选与层数编辑状态
-const selectedBuilding = ref(null)
-const selectedBuildingId = ref(null)
-const isSavingBuilding = ref(false)
-const isEditingBuilding = ref(false)
-const selectedBuildingStyleLabel = computed(() =>
-  selectedBuilding.value ? describeBuildingStyleByFloors(selectedBuilding.value.floors) : ''
-)
+// 3D 建筑增删改与轮廓编辑状态（独立 Composable）
+const ensureBuildingModeReady = () => {
+  if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
+    buildingMode.value = BUILDING_RENDER_MODES.HEIGHT
+    if (glMap) {
+      applyBuildingRenderMode(glMap, buildingMode.value, sceneTheme.value, {
+        buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
+        floorsProp: BUILDING_FLOORS_PROP,
+        heightProp: BUILDING_HEIGHT_PROP,
+        defaultHeight: DEFAULT_BUILDING_HEIGHT,
+        uniformHeight: UNIFORM_BUILDING_HEIGHT
+      })
+      glMap.triggerRepaint()
+    }
+    return true
+  }
+  return false
+}
+
+const buildingCrud = useBuildingCrud({
+  getMap: () => glMap,
+  isNight3D,
+  ensureBuildingModeReady,
+  showTip: (msg) => showLocateError(msg)
+})
+
+const {
+  isEditingBuilding,
+  editTool,
+  cardMode,
+  isBusy: isSavingBuilding,
+  busyText,
+  isTopDownView,
+  selectedBuilding,
+  selectedBuildingStyleLabel,
+  draftBuilding,
+  draftBuildingStyleLabel,
+  drawPointCount,
+  lastDeletedBuilding,
+  toggleBuildingEdit,
+  exitBuildingEdit,
+  setEditTool,
+  toggleTopDownView,
+  closeSelectionCard,
+  changeSelectedFloors,
+  setSelectedFloors,
+  changeDraftFloors,
+  setDraftFloors,
+  saveSelectedFloors,
+  startEditSelectedGeometry,
+  cancelDraftOrRedraw,
+  saveDraftCreate,
+  saveDraftUpdateGeometry,
+  deleteSelectedBuilding,
+  undoLastDelete,
+  clearUndoToast
+} = buildingCrud
+
+const handleCardFloorStep = (delta) => {
+  if (cardMode.value === 'selected') {
+    changeSelectedFloors(delta)
+  } else {
+    changeDraftFloors(delta)
+  }
+}
+
+const handleCardFloorInput = (val) => {
+  if (cardMode.value === 'selected') {
+    setSelectedFloors(val)
+  } else {
+    setDraftFloors(val)
+  }
+}
 
 let glMap = null
 let roadFlowLayer = null
@@ -1354,21 +1375,6 @@ function flyToJinjiang() {
 // =====================================================================
 // 原 /mobile?desktop=1 完整双引擎交互逻辑（桌面浏览器适配）
 // =====================================================================
-const syncSelectedHighlightFilter = (featureId) => {
-  if (!glMap || !glMap.getLayer(BUILDING_HIGHLIGHT_LAYER_ID)) return
-  try {
-    if (featureId === null || featureId === undefined) {
-      glMap.setFilter(BUILDING_HIGHLIGHT_LAYER_ID, ['==', ['id'], -1])
-    } else {
-      const numericId = Number(featureId)
-      glMap.setFilter(
-        BUILDING_HIGHLIGHT_LAYER_ID,
-        ['==', ['id'], Number.isNaN(numericId) ? featureId : numericId]
-      )
-    }
-  } catch (err) {}
-}
-
 const toggle3DTheme = () => {
   if (is3DLoading.value || isSavingBuilding.value) return
   const nextTheme = isNight3D.value ? BUILDING_THEMES.DAY : BUILDING_THEMES.NIGHT
@@ -1386,6 +1392,7 @@ const toggle3DTheme = () => {
   if (roadFlowLayer) {
     roadFlowLayer.setTheme(nextTheme)
   }
+  buildingCrud.syncDraftTheme(nextTheme === BUILDING_THEMES.NIGHT)
   showLocateError(nextTheme === BUILDING_THEMES.NIGHT ? '已切换至蓝调夜景' : '已切换至写实日间')
 }
 
@@ -1486,168 +1493,6 @@ const handleDocumentPointerDown = (evt) => {
 const handleDocumentKeyDown = (evt) => {
   if (evt.key === 'Escape' && activeShaderDock.value) {
     activeShaderDock.value = null
-  }
-}
-
-const handleBuildingClick = (e) => {
-  if (!isEditingBuilding.value || isSavingBuilding.value || !e.features || !e.features.length) return
-  const feature = e.features[0]
-  const rawId = feature.id != null ? feature.id : (feature.properties && feature.properties.gid)
-  if (!rawId) return
-
-  const gid = String(rawId)
-  const props = feature.properties || {}
-  const featState =
-    glMap && feature.id != null
-      ? glMap.getFeatureState({
-          source: DYNAMIC_BUILDING_SOURCE_ID,
-          sourceLayer: DYNAMIC_BUILDING_LAYER_NAME,
-          id: feature.id
-        })
-      : null
-  const currentHeight = parseFloat(featState?.height ?? props.height) || DEFAULT_BUILDING_HEIGHT
-  const currentFloors =
-    parseInt(featState?.floors ?? props.floors, 10) || Math.max(1, Math.round(currentHeight / 3))
-
-  if (selectedBuildingId.value !== null && glMap) {
-    try {
-      glMap.setFeatureState(
-        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
-        { selected: false }
-      )
-    } catch (err) {}
-  }
-
-  selectedBuildingId.value = feature.id != null ? feature.id : gid
-  selectedBuilding.value = {
-    gid,
-    height: currentHeight,
-    floors: currentFloors,
-    height_src: featState?.floors != null ? 'edited' : (props.height_src || 'baked')
-  }
-
-  if (glMap) {
-    try {
-      glMap.setFeatureState(
-        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
-        { selected: true }
-      )
-    } catch (err) {}
-    syncSelectedHighlightFilter(selectedBuildingId.value)
-  }
-}
-
-const toggleBuildingEdit = () => {
-  if (is3DLoading.value || isSavingBuilding.value) return
-  isEditingBuilding.value = !isEditingBuilding.value
-  closeBuildingEdit()
-  if (glMap) glMap.getCanvas().style.cursor = ''
-  if (isEditingBuilding.value) {
-    ensureMinZoom(BUILDING_MIN_ZOOM, BUILDING_SHADER_FOCUS_ZOOM)
-    if (buildingMode.value === BUILDING_RENDER_MODES.UNIFORM) {
-      buildingMode.value = BUILDING_RENDER_MODES.HEIGHT
-      if (glMap) {
-        applyBuildingRenderMode(glMap, buildingMode.value, sceneTheme.value, {
-          buildingLayerId: DYNAMIC_BUILDING_LAYER_ID,
-          floorsProp: BUILDING_FLOORS_PROP,
-          heightProp: BUILDING_HEIGHT_PROP,
-          defaultHeight: DEFAULT_BUILDING_HEIGHT,
-          uniformHeight: UNIFORM_BUILDING_HEIGHT
-        })
-        glMap.triggerRepaint()
-      }
-      showLocateError('已自动切回真实高度模式，请点击建筑编辑高度与层数')
-    } else {
-      showLocateError('请点击建筑编辑高度与层数')
-    }
-  }
-}
-
-const handleFloorInput = () => {
-  if (isSavingBuilding.value || !selectedBuilding.value) return
-  let val = parseInt(selectedBuilding.value.floors, 10)
-  if (isNaN(val) || val < 1) val = 1
-  if (val > 150) val = 150
-  selectedBuilding.value.floors = val
-  selectedBuilding.value.height = parseFloat((val * 3.0).toFixed(1))
-}
-
-const changeFloors = (delta) => {
-  if (isSavingBuilding.value || !selectedBuilding.value) return
-  const next = Math.max(1, Math.min(150, (selectedBuilding.value.floors || 1) + delta))
-  selectedBuilding.value.floors = next
-  selectedBuilding.value.height = parseFloat((next * 3.0).toFixed(1))
-}
-
-const closeBuildingEdit = () => {
-  if (isSavingBuilding.value) return
-  if (selectedBuildingId.value !== null && glMap) {
-    try {
-      glMap.setFeatureState(
-        { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: selectedBuildingId.value },
-        { selected: false }
-      )
-    } catch (err) {}
-  }
-  syncSelectedHighlightFilter(null)
-  selectedBuildingId.value = null
-  selectedBuilding.value = null
-}
-
-const saveBuildingFloors = async () => {
-  if (!selectedBuilding.value || isSavingBuilding.value) return
-  const building = selectedBuilding.value
-  const buildingId = selectedBuildingId.value
-  const { gid, floors, height } = building
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), 20000)
-
-  isSavingBuilding.value = true
-  try {
-    const res = await fetch('/get_geo_pg/building/floors', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gid, floors, height }),
-      signal: controller.signal
-    })
-    const rawText = await res.text()
-    let data = null
-    if (rawText && rawText.trim()) {
-      try {
-        data = JSON.parse(rawText)
-      } catch {
-        data = null
-      }
-    }
-    if (!res.ok || !data || data.code !== 200) {
-      showLocateError((data && data.msg) || `保存失败 (HTTP ${res.status})`)
-      return
-    }
-
-    if (!selectedBuilding.value || selectedBuilding.value.gid !== gid || selectedBuildingId.value !== buildingId) {
-      showLocateError('保存成功，但当前选中建筑已切换')
-      return
-    }
-
-    building.height_src = 'edited'
-    if (glMap) {
-      try {
-        glMap.setFeatureState(
-          { source: DYNAMIC_BUILDING_SOURCE_ID, sourceLayer: DYNAMIC_BUILDING_LAYER_NAME, id: buildingId },
-          { height, floors, selected: true }
-        )
-      } catch (err) {}
-    }
-    showLocateError('保存成功！刷新后仍生效')
-  } catch (err) {
-    if (err.name === 'AbortError') {
-      showLocateError('保存超时，请稍后重试')
-    } else {
-      showLocateError('网络错误，保存失败')
-    }
-  } finally {
-    clearTimeout(timeoutId)
-    isSavingBuilding.value = false
   }
 }
 
@@ -1831,6 +1676,7 @@ const init3DMap = async () => {
       })
       mountRiverOverlayLayers()
       mountRoadFlowLayer()
+      buildingCrud.mountDraftLayers()
       if (roadFlowLayer) {
         roadFlowLayer.setTheme(sceneTheme.value)
         roadFlowLayer.setStyle(ROAD_FLOW_STYLES.CLASSIC)
@@ -1864,6 +1710,7 @@ const init3DMap = async () => {
           riverWaterLayer.reuploadScene()
         }
         mountRoadFlowLayer()
+        buildingCrud.mountDraftLayers()
         if (roadFlowLayer) {
           const restoredGl = glMap.painter && glMap.painter.context && glMap.painter.context.gl
           roadFlowLayer.handleContextRestored(restoredGl)
@@ -1877,27 +1724,7 @@ const init3DMap = async () => {
     glMap.on('moveend', scheduleViewportRebuild)
     glMap.on('zoomend', scheduleViewportRebuild)
 
-    const handleBuildingEnter = () => {
-      if (isEditingBuilding.value && glMap) glMap.getCanvas().style.cursor = 'pointer'
-    }
-    const handleBuildingLeave = () => {
-      if (glMap) glMap.getCanvas().style.cursor = ''
-    }
-    DYNAMIC_BUILDING_PICKABLE_LAYER_IDS.forEach((layerId) => {
-      glMap.on('click', layerId, handleBuildingClick)
-      glMap.on('mouseenter', layerId, handleBuildingEnter)
-      glMap.on('mouseleave', layerId, handleBuildingLeave)
-    })
-
-    glMap.on('click', (e) => {
-      if (!isEditingBuilding.value || !glMap) return
-      const activeLayers = DYNAMIC_BUILDING_PICKABLE_LAYER_IDS.filter((id) => glMap.getLayer(id))
-      if (!activeLayers.length) return
-      const features = glMap.queryRenderedFeatures(e.point, { layers: activeLayers })
-      if (!features || !features.length) {
-        closeBuildingEdit()
-      }
-    })
+    buildingCrud.bindMapEvents()
 
     let tileSourceWarned = false
     glMap.on('error', (e) => {
@@ -1977,6 +1804,7 @@ onBeforeUnmount(() => {
     clearTimeout(rebuildTimer)
     rebuildTimer = null
   }
+  buildingCrud.dispose()
   if (roadFlowLayer) {
     roadFlowLayer.dispose()
     roadFlowLayer = null
@@ -2884,245 +2712,6 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-/* 3D 建筑编辑卡片（桌面浏览器尺寸适配） */
-.building-card {
-  position: absolute;
-  left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
-  width: 360px;
-  max-width: calc(100% - 104px);
-  z-index: 1010;
-  padding: 16px 18px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(226, 232, 240, 0.9);
-  box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.25);
-  color: #1e293b;
-  user-select: none;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.card-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14.5px;
-  font-weight: 700;
-  color: #0f172a;
-}
-
-.card-title-icon {
-  font-size: 16px;
-}
-
-.close-card-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: #f1f5f9;
-  color: #64748b;
-  font-size: 14px;
-  cursor: pointer;
-  transition: background-color 0.2s, color 0.2s;
-}
-
-.close-card-btn:hover {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-
-.card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.info-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-}
-
-.info-label {
-  color: #64748b;
-}
-
-.info-val {
-  color: #334155;
-  font-size: 13px;
-}
-
-.font-mono {
-  font-family: 'JetBrains Mono', 'Courier New', Courier, monospace;
-}
-
-.badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.badge-baked {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.badge-edited {
-  background: #dbeafe;
-  color: #1d4ed8;
-}
-
-.floor-edit-section {
-  margin-top: 4px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
-}
-
-.floor-edit-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
-  margin-bottom: 8px;
-}
-
-.floor-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.step-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #1e293b;
-  font-size: 20px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  transition: transform 0.1s, background-color 0.1s;
-}
-
-.step-btn:hover:not([disabled]) {
-  background: #f1f5f9;
-}
-
-.step-btn:active:not([disabled]) {
-  transform: scale(0.94);
-}
-
-.step-btn[disabled] {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.floor-input {
-  width: 64px;
-  height: 38px;
-  text-align: center;
-  font-size: 17px;
-  font-weight: 700;
-  color: #0f172a;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  background: #ffffff;
-  outline: none;
-}
-
-.floor-input:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-}
-
-.floor-unit {
-  font-size: 14px;
-  font-weight: 600;
-  color: #64748b;
-  margin-left: -4px;
-}
-
-.height-calc-tip {
-  margin-top: 8px;
-  text-align: center;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.height-val {
-  color: #2563eb;
-  font-size: 14px;
-}
-
-.card-footer {
-  margin-top: 14px;
-}
-
-.save-btn {
-  width: 100%;
-  height: 40px;
-  border: none;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
-  transition: background-color 0.15s, transform 0.1s;
-}
-
-.save-btn:hover:not([disabled]) {
-  background: #1d4ed8;
-}
-
-.save-btn:active:not([disabled]) {
-  transform: scale(0.98);
-}
-
-.save-btn[disabled] {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.drawer-slide-enter-active,
-.drawer-slide-leave-active {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
-}
-
-.drawer-slide-enter-from,
-.drawer-slide-leave-to {
-  transform: translate(-50%, 24px);
-  opacity: 0;
-}
-
 /* ========================================================================== *
  * 深邃翠绿暗夜 3D 模式自适应暗色悬浮控件与参数面板
  * ========================================================================== */
@@ -3336,79 +2925,5 @@ onBeforeUnmount(() => {
 .is-night-3d .locate-tip {
   background: rgba(6, 24, 23, 0.94);
   border: 1px solid rgba(94, 206, 144, 0.24);
-}
-
-.is-night-3d .building-card {
-  background: linear-gradient(155deg, rgba(8, 28, 26, 0.95) 0%, rgba(6, 22, 26, 0.97) 100%);
-  border-color: rgba(94, 206, 144, 0.24);
-  box-shadow: 0 14px 34px rgba(0, 10, 9, 0.68);
-  color: #edf7f3;
-}
-
-.is-night-3d .card-header {
-  border-bottom-color: rgba(94, 206, 144, 0.16);
-}
-
-.is-night-3d .card-title,
-.is-night-3d .info-val {
-  color: #edf7f3;
-}
-
-.is-night-3d .info-label,
-.is-night-3d .floor-edit-label,
-.is-night-3d .floor-unit,
-.is-night-3d .height-calc-tip {
-  color: #90afa5;
-}
-
-.is-night-3d .close-card-btn {
-  background: rgba(11, 35, 33, 0.78);
-  color: #bed5cd;
-}
-
-.is-night-3d .close-card-btn:hover {
-  background: rgba(94, 206, 144, 0.16);
-  color: #edf7f3;
-}
-
-.is-night-3d .badge-baked {
-  background: rgba(11, 35, 33, 0.8);
-  color: #bed5cd;
-}
-
-.is-night-3d .badge-edited {
-  background: rgba(16, 185, 129, 0.22);
-  color: #5ece90;
-}
-
-.is-night-3d .floor-edit-section {
-  background: rgba(4, 18, 17, 0.72);
-  border-color: rgba(94, 206, 144, 0.18);
-}
-
-.is-night-3d .step-btn,
-.is-night-3d .floor-input {
-  background: rgba(4, 18, 17, 0.88);
-  border-color: rgba(94, 206, 144, 0.28);
-  color: #edf7f3;
-}
-
-.is-night-3d .step-btn:hover:not([disabled]) {
-  background: rgba(94, 206, 144, 0.16);
-}
-
-.is-night-3d .height-val {
-  color: #5ece90;
-}
-
-.is-night-3d .save-btn {
-  background: linear-gradient(160deg, #5ece90 0%, #34d399 100%);
-  color: #031712;
-  font-weight: 700;
-  box-shadow: 0 4px 14px rgba(52, 211, 153, 0.32);
-}
-
-.is-night-3d .save-btn:hover:not([disabled]) {
-  background: linear-gradient(160deg, #74dda2 0%, #4ade9a 100%);
 }
 </style>

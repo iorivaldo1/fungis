@@ -1262,7 +1262,7 @@ export function apply3dSceneTheme(map, theme, options = {}) {
   if (!map.__dayPaintBackup) {
     const backup = new Map()
     style.layers.forEach((layer) => {
-      if (CUSTOM_BUILDING_LAYER_IDS.has(layer.id) || layer.id === buildingLayerId) return
+      if (CUSTOM_BUILDING_LAYER_IDS.has(layer.id) || layer.id === buildingLayerId || layer.id.startsWith('building-draft-')) return
       const paint = layer.paint || {}
       const snap = {}
       if (layer.type === 'background') {
