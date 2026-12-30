@@ -485,8 +485,8 @@ const SC_XZQ_MODES = [
   { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon'], vectorLabels: true },
   { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon'], vectorLabels: true },
   { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon'], vectorLabels: true },
-  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumLevel: 11, vectorLabels: false },
-  { value: 'village', label: '村', layers: ['basemap:sc_xzq_village_polygon'], minimumLevel: 12, vectorLabels: false }
+  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumTerrainLevel: 10, vectorLabels: false },
+  { value: 'village', label: '村', layers: ['basemap:sc_xzq_village_polygon'], minimumTerrainLevel: 11, vectorLabels: false }
 ]
 
 const SC_XZQ_LEVEL_LABELS = {
@@ -506,6 +506,9 @@ let yaRiverLayer = null
 let scPeakLayer = null
 const scXzqLayersByMode = {}
 const scXzqLabelSourcesByMode = {}
+let camInfoTimer = null
+let xzqAutoTimer = null
+let xzqOpacityRaf = null
 let handler = null
 let clickRedDotEntity = null
 
@@ -978,13 +981,9 @@ const toggleScPeak = () => {
   }
 }
 
-const SC_XZQ_TILE_MATRIX_LABELS = [
-  "EPSG:900913:0", "EPSG:900913:1", "EPSG:900913:2", "EPSG:900913:3", "EPSG:900913:4", "EPSG:900913:5", "EPSG:900913:6",
-  "EPSG:900913:7", "EPSG:900913:8", "EPSG:900913:9", "EPSG:900913:10", "EPSG:900913:11", "EPSG:900913:12", "EPSG:900913:13", "EPSG:900913:14",
-  "EPSG:900913:15", "EPSG:900913:16", "EPSG:900913:17"
-]
+const SC_XZQ_TILE_MATRIX_LABELS = Array.from({ length: 18 }, (_, i) => `EPSG:4326:${i}`)
 
-const createScXzqImageryLayer = (layerName, minimumLevel = 0) => {
+const createScXzqImageryLayer = (layerName, minimumTerrainLevel = 0) => {
   const west = Cesium.Math.toRadians(97.3474249673884)
   const south = Cesium.Math.toRadians(26.04820739505527)
   const east = Cesium.Math.toRadians(108.54256969503558)
@@ -995,14 +994,19 @@ const createScXzqImageryLayer = (layerName, minimumLevel = 0) => {
     layer: layerName,
     style: "",
     format: "image/png",
-    tileMatrixSetID: "EPSG:900913",
+    tileMatrixSetID: "EPSG:4326",
     tileMatrixLabels: SC_XZQ_TILE_MATRIX_LABELS,
+    tilingScheme: new Cesium.GeographicTilingScheme(),
     rectangle: new Cesium.Rectangle(west, south, east, north),
-    minimumLevel,
+    minimumLevel: 0,
     maximumLevel: 17
   })
-  const layer = viewer.imageryLayers.addImageryProvider(wmtsProvider)
-  layer.alpha = scXzqOpacity.value
+  const layerOptions = { alpha: scXzqOpacity.value }
+  if (minimumTerrainLevel > 0) {
+    layerOptions.minimumTerrainLevel = minimumTerrainLevel
+  }
+  const layer = new Cesium.ImageryLayer(wmtsProvider, layerOptions)
+  viewer.imageryLayers.add(layer)
   return layer
 }
 
@@ -1010,85 +1014,96 @@ const createScXzqLabelDataSource = (mode) => {
   const points = scXzqPoints[mode] || []
   const ds = new Cesium.CustomDataSource(`sc_xzq_labels_${mode}`)
   const alpha = Math.min(1, Math.max(0.35, scXzqOpacity.value))
+  const fillColor = Cesium.Color.BLACK.withAlpha(alpha)
+  const outlineColor = Cesium.Color.WHITE.withAlpha(alpha)
+  const pointColor = Cesium.Color.RED.withAlpha(alpha)
+  const chengduOutlineColor = Cesium.Color.RED.withAlpha(alpha)
 
-  points.forEach(pt => {
-    const pos = Cesium.Cartesian3.fromDegrees(pt.lng, pt.lat)
-    const text = `${pt.name}\n${pt.gb}`
+  ds.entities.suspendEvents()
+  try {
+    points.forEach(pt => {
+      const pos = Cesium.Cartesian3.fromDegrees(pt.lng, pt.lat)
+      const text = `${pt.name}\n${pt.gb}`
 
-    if (mode === 'province') {
-      ds.entities.add({
-        position: pos,
-        label: {
-          text,
-          font: 'bold 18px "Microsoft YaHei", sans-serif',
-          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
-          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
-          outlineWidth: 4,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
-          verticalOrigin: Cesium.VerticalOrigin.CENTER,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY
+      if (mode === 'province') {
+        ds.entities.add({
+          position: pos,
+          label: {
+            text,
+            font: 'bold 18px "Microsoft YaHei", sans-serif',
+            fillColor,
+            outlineColor,
+            outlineWidth: 4,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
+        })
+      } else if (mode === 'city') {
+        const isChengdu = pt.gb === '510100'
+        const isThreePref = SC_THREE_PREFECTURES.has(pt.gb)
+        const entityOpt = {
+          position: pos,
+          label: {
+            text,
+            font: 'bold 13px "Microsoft YaHei", sans-serif',
+            fillColor,
+            outlineColor,
+            outlineWidth: 4,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+            verticalOrigin: isThreePref ? Cesium.VerticalOrigin.CENTER : Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: isThreePref ? Cesium.Cartesian2.ZERO : new Cesium.Cartesian2(0, isChengdu ? -12 : -9),
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
         }
-      })
-    } else if (mode === 'city') {
-      const isChengdu = pt.gb === '510100'
-      const isThreePref = SC_THREE_PREFECTURES.has(pt.gb)
-      const entityOpt = {
-        position: pos,
-        label: {
-          text,
-          font: 'bold 13px "Microsoft YaHei", sans-serif',
-          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
-          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
-          outlineWidth: 4,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
-          verticalOrigin: isThreePref ? Cesium.VerticalOrigin.CENTER : Cesium.VerticalOrigin.BOTTOM,
-          pixelOffset: isThreePref ? Cesium.Cartesian2.ZERO : new Cesium.Cartesian2(0, isChengdu ? -12 : -9),
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        if (!isThreePref) {
+          entityOpt.point = {
+            pixelSize: isChengdu ? 8 : 6,
+            color: pointColor,
+            outlineColor: isChengdu ? chengduOutlineColor : outlineColor,
+            outlineWidth: isChengdu ? 2 : 1,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
         }
+        const entity = ds.entities.add(entityOpt)
+        if (isChengdu) entity._isChengduPoint = true
+      } else if (mode === 'county') {
+        ds.entities.add({
+          position: pos,
+          point: {
+            pixelSize: 6,
+            color: pointColor,
+            outlineColor,
+            outlineWidth: 1,
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          },
+          label: {
+            text,
+            font: 'bold 12px "Microsoft YaHei", sans-serif',
+            fillColor,
+            outlineColor,
+            outlineWidth: 3,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: new Cesium.Cartesian2(0, -8),
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
+        })
       }
-      if (!isThreePref) {
-        entityOpt.point = {
-          pixelSize: isChengdu ? 8 : 6,
-          color: Cesium.Color.RED.withAlpha(alpha),
-          outlineColor: (isChengdu ? Cesium.Color.RED : Cesium.Color.WHITE).withAlpha(alpha),
-          outlineWidth: isChengdu ? 2 : 1,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY
-        }
-      }
-      ds.entities.add(entityOpt)
-    } else if (mode === 'county') {
-      ds.entities.add({
-        position: pos,
-        point: {
-          pixelSize: 6,
-          color: Cesium.Color.RED.withAlpha(alpha),
-          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
-          outlineWidth: 1,
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY
-        },
-        label: {
-          text,
-          font: 'bold 12px "Microsoft YaHei", sans-serif',
-          fillColor: Cesium.Color.BLACK.withAlpha(alpha),
-          outlineColor: Cesium.Color.WHITE.withAlpha(alpha),
-          outlineWidth: 3,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
-          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
-          pixelOffset: new Cesium.Cartesian2(0, -8),
-          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY
-        }
-      })
-    }
-  })
+    })
+  } finally {
+    ds.entities.resumeEvents()
+  }
 
+  ds._lastLabelAlpha = alpha
   viewer.dataSources.add(ds)
   return ds
 }
@@ -1096,19 +1111,28 @@ const createScXzqLabelDataSource = (mode) => {
 const applyScXzqLabelAlpha = (ds, opacity) => {
   if (!ds) return
   const alpha = Math.min(1, Math.max(0.35, opacity))
-  ds.entities.values.forEach(entity => {
-    if (entity.label) {
-      entity.label.fillColor = Cesium.Color.BLACK.withAlpha(alpha)
-      entity.label.outlineColor = Cesium.Color.WHITE.withAlpha(alpha)
-    }
-    if (entity.point) {
-      entity.point.color = Cesium.Color.RED.withAlpha(alpha)
-      if (entity.point.outlineColor) {
-        const cur = entity.point.outlineColor.getValue(Cesium.JulianDate.now())
-        if (cur) entity.point.outlineColor = cur.withAlpha(alpha)
+  if (ds._lastLabelAlpha === alpha) return
+  const fillColor = Cesium.Color.BLACK.withAlpha(alpha)
+  const outlineColor = Cesium.Color.WHITE.withAlpha(alpha)
+  const pointColor = Cesium.Color.RED.withAlpha(alpha)
+  const chengduOutlineColor = Cesium.Color.RED.withAlpha(alpha)
+
+  ds.entities.suspendEvents()
+  try {
+    ds.entities.values.forEach(entity => {
+      if (entity.label) {
+        entity.label.fillColor = fillColor
+        entity.label.outlineColor = outlineColor
       }
-    }
-  })
+      if (entity.point) {
+        entity.point.color = pointColor
+        entity.point.outlineColor = entity._isChengduPoint ? chengduOutlineColor : outlineColor
+      }
+    })
+  } finally {
+    ds.entities.resumeEvents()
+  }
+  ds._lastLabelAlpha = alpha
 }
 
 const resolveActiveScXzqKey = () => {
@@ -1117,38 +1141,46 @@ const resolveActiveScXzqKey = () => {
 
 const syncScXzqLayers = () => {
   if (!viewer) return
-  Object.values(scXzqLayersByMode).forEach(list => {
-    list.forEach(layer => { layer.show = false })
-  })
-  Object.values(scXzqLabelSourcesByMode).forEach(ds => {
-    ds.show = false
-  })
-  if (!showScXzq.value) return
+  const activeKey = showScXzq.value ? resolveActiveScXzqKey() : null
 
-  const key = resolveActiveScXzqKey()
-  const cfg = SC_XZQ_MODES.find(item => item.value === key)
+  Object.entries(scXzqLayersByMode).forEach(([modeKey, list]) => {
+    const shouldShow = modeKey === activeKey
+    list.forEach(layer => {
+      if (layer.show !== shouldShow) layer.show = shouldShow
+    })
+  })
+  Object.entries(scXzqLabelSourcesByMode).forEach(([modeKey, ds]) => {
+    const shouldShow = modeKey === activeKey
+    if (ds.show !== shouldShow) ds.show = shouldShow
+  })
+  if (!activeKey) return
+
+  const cfg = SC_XZQ_MODES.find(item => item.value === activeKey)
   if (!cfg || !cfg.layers) return
 
-  if (!scXzqLayersByMode[key]) {
-    scXzqLayersByMode[key] = cfg.layers.map(name => createScXzqImageryLayer(name, cfg.minimumLevel || 0))
+  if (!scXzqLayersByMode[activeKey]) {
+    scXzqLayersByMode[activeKey] = cfg.layers.map(name => createScXzqImageryLayer(name, cfg.minimumTerrainLevel || 0))
   }
-  scXzqLayersByMode[key].forEach(layer => {
-    layer.alpha = scXzqOpacity.value
-    layer.show = true
+  scXzqLayersByMode[activeKey].forEach(layer => {
+    if (layer.alpha !== scXzqOpacity.value) layer.alpha = scXzqOpacity.value
+    if (!layer.show) layer.show = true
   })
 
   if (cfg.vectorLabels) {
-    if (!scXzqLabelSourcesByMode[key]) {
-      scXzqLabelSourcesByMode[key] = createScXzqLabelDataSource(key)
+    if (!scXzqLabelSourcesByMode[activeKey]) {
+      scXzqLabelSourcesByMode[activeKey] = createScXzqLabelDataSource(activeKey)
+    } else {
+      applyScXzqLabelAlpha(scXzqLabelSourcesByMode[activeKey], scXzqOpacity.value)
+      if (!scXzqLabelSourcesByMode[activeKey].show) {
+        scXzqLabelSourcesByMode[activeKey].show = true
+      }
     }
-    applyScXzqLabelAlpha(scXzqLabelSourcesByMode[key], scXzqOpacity.value)
-    scXzqLabelSourcesByMode[key].show = true
   }
 }
 
 const toggleScXzq = () => {
   if (showScXzq.value && scXzqMode.value === 'auto') {
-    updateScXzqAutoLevelByCamera()
+    updateScXzqAutoLevelByCamera(true)
   }
   syncScXzqLayers()
 }
@@ -1157,7 +1189,7 @@ const selectScXzqMode = (mode) => {
   if (scXzqMode.value === mode) return
   scXzqMode.value = mode
   if (mode === 'auto') {
-    updateScXzqAutoLevelByCamera()
+    updateScXzqAutoLevelByCamera(true)
   }
   if (showScXzq.value) {
     syncScXzqLayers()
@@ -1170,7 +1202,14 @@ const applyScXzqOpacity = () => {
   if (active) {
     active.forEach(layer => { layer.alpha = scXzqOpacity.value })
   }
-  applyScXzqLabelAlpha(scXzqLabelSourcesByMode[key], scXzqOpacity.value)
+  if (xzqOpacityRaf !== null) {
+    cancelAnimationFrame(xzqOpacityRaf)
+  }
+  xzqOpacityRaf = requestAnimationFrame(() => {
+    xzqOpacityRaf = null
+    const currentKey = resolveActiveScXzqKey()
+    applyScXzqLabelAlpha(scXzqLabelSourcesByMode[currentKey], scXzqOpacity.value)
+  })
 }
 
 
@@ -1194,7 +1233,14 @@ const cameraHeightToZoom = (height, lat, viewportHeight) => {
   return Math.log2((156543.03392 * Math.cos(Cesium.Math.toRadians(lat))) / metersPerPixel)
 }
 
-const getScXzqLevelForZoom = (z) => {
+const SC_XZQ_ZOOM_HYSTERESIS = 0.25
+const getScXzqLevelForZoom = (z, currentLevel = null) => {
+  if (currentLevel === 'province' && z < 7 + SC_XZQ_ZOOM_HYSTERESIS) return 'province'
+  if (currentLevel === 'city' && z >= 7 - SC_XZQ_ZOOM_HYSTERESIS && z < 9 + SC_XZQ_ZOOM_HYSTERESIS) return 'city'
+  if (currentLevel === 'county' && z >= 9 - SC_XZQ_ZOOM_HYSTERESIS && z < 12 + SC_XZQ_ZOOM_HYSTERESIS) return 'county'
+  if (currentLevel === 'town' && z >= 12 - SC_XZQ_ZOOM_HYSTERESIS && z < 14 + SC_XZQ_ZOOM_HYSTERESIS) return 'town'
+  if (currentLevel === 'village' && z >= 14 - SC_XZQ_ZOOM_HYSTERESIS) return 'village'
+
   if (z < 7) return 'province'
   if (z < 9) return 'city'
   if (z < 12) return 'county'
@@ -1202,13 +1248,13 @@ const getScXzqLevelForZoom = (z) => {
   return 'village'
 }
 
-const updateScXzqAutoLevelByCamera = () => {
+const updateScXzqAutoLevelByCamera = (ignoreHysteresis = false) => {
   if (!viewer) return
   const carto = Cesium.Cartographic.fromCartesian(viewer.camera.position)
   const latDeg = Cesium.Math.toDegrees(carto.latitude)
   const vpH = viewer.scene.canvas.clientHeight || 900
   const eqZoom = cameraHeightToZoom(carto.height, latDeg, vpH)
-  const nextLevel = getScXzqLevelForZoom(eqZoom)
+  const nextLevel = getScXzqLevelForZoom(eqZoom, ignoreHysteresis ? null : scXzqAutoLevel.value)
   if (nextLevel !== scXzqAutoLevel.value) {
     scXzqAutoLevel.value = nextLevel
     if (showScXzq.value && scXzqMode.value === 'auto') {
@@ -1273,18 +1319,45 @@ const initCesium = () => {
     const height = positionCartographic.height.toFixed(2)
 
     cameraInfo.value = { heading, pitch, longitude, latitude, height }
+  }
+
+  const handleCameraChanged = () => {
+    if (!camInfoTimer) {
+      camInfoTimer = setTimeout(() => {
+        camInfoTimer = null
+        updateCameraInfo()
+      }, 100)
+    }
+    if (xzqAutoTimer) clearTimeout(xzqAutoTimer)
+    xzqAutoTimer = setTimeout(() => {
+      xzqAutoTimer = null
+      updateScXzqAutoLevelByCamera()
+    }, 150)
+  }
+
+  const handleCameraMoveEnd = () => {
+    if (camInfoTimer) {
+      clearTimeout(camInfoTimer)
+      camInfoTimer = null
+    }
+    if (xzqAutoTimer) {
+      clearTimeout(xzqAutoTimer)
+      xzqAutoTimer = null
+    }
+    updateCameraInfo()
     updateScXzqAutoLevelByCamera()
   }
 
-  // 提高相机变化触发灵敏度，保证自动切换行政区级别更及时
+  // 提高相机变化触发灵敏度，配合节流/防抖保证自动切换行政区级别及时且不抖动
   viewer.camera.percentageChanged = 0.05
 
   // 监听相机变化
-  viewer.camera.changed.addEventListener(updateCameraInfo)
-  viewer.camera.moveEnd.addEventListener(updateCameraInfo)
+  viewer.camera.changed.addEventListener(handleCameraChanged)
+  viewer.camera.moveEnd.addEventListener(handleCameraMoveEnd)
 
   // 初始化时立即更新一次
   updateCameraInfo()
+  updateScXzqAutoLevelByCamera(true)
 
   // 添加天地图
   addTiandituLayer()
@@ -1406,6 +1479,18 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (camInfoTimer) {
+    clearTimeout(camInfoTimer)
+    camInfoTimer = null
+  }
+  if (xzqAutoTimer) {
+    clearTimeout(xzqAutoTimer)
+    xzqAutoTimer = null
+  }
+  if (xzqOpacityRaf !== null) {
+    cancelAnimationFrame(xzqOpacityRaf)
+    xzqOpacityRaf = null
+  }
   viewerInstance.value = null
   if (handler) {
     handler.destroy()

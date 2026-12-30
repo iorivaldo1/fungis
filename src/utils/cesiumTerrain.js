@@ -91,6 +91,12 @@ export function patchCesiumTerrainClampCache(Cesium, viewer) {
     return true
   }
 
+  const getExactKey = (cartographic) => {
+    if (!cartographic) return null
+    return `${Math.round(cartographic.longitude * 1e8)},${Math.round(cartographic.latitude * 1e8)}`
+  }
+  const MAX_EXACT_CACHE_ENTRIES = 1000
+
   const applyPatchToTile = (tile) => {
     if (!tile) return false
     const proto = Object.getPrototypeOf(tile)
@@ -98,18 +104,48 @@ export function patchCesiumTerrainClampCache(Cesium, viewer) {
 
     if (!proto.__fungisClampCachePatched) {
       if (typeof proto.getPositionCacheEntry === 'function') {
-        proto.getPositionCacheEntry = function () {
-          return undefined
+        proto.getPositionCacheEntry = function (cartographic) {
+          const cache = this.__fungisPosCache
+          if (!cache || cache.size === 0) return undefined
+          const key = getExactKey(cartographic)
+          if (!key) return undefined
+          const cached = cache.get(key)
+          if (!cached) return undefined
+          return typeof Cesium.Cartesian3?.clone === 'function'
+            ? Cesium.Cartesian3.clone(cached)
+            : cached
         }
       }
       if (typeof proto.setPositionCacheEntry === 'function') {
-        const origSet = proto.setPositionCacheEntry
         proto.setPositionCacheEntry = function (cartographic, maxError, value) {
+          const key = getExactKey(cartographic)
+          if (!key || !value) return
+          let cache = this.__fungisPosCache
+          if (!cache) {
+            cache = new Map()
+            this.__fungisPosCache = cache
+          } else if (cache.has(key)) {
+            cache.delete(key)
+          } else if (cache.size >= MAX_EXACT_CACHE_ENTRIES) {
+            const firstKey = cache.keys().next().value
+            cache.delete(firstKey)
+          }
           const cloned =
-            value && typeof Cesium.Cartesian3?.clone === 'function'
+            typeof Cesium.Cartesian3?.clone === 'function'
               ? Cesium.Cartesian3.clone(value)
               : value
-          return origSet.call(this, cartographic, maxError, cloned)
+          cache.set(key, cloned)
+        }
+      }
+      const origClear = typeof proto.clearPositionCache === 'function'
+        ? proto.clearPositionCache
+        : null
+      proto.clearPositionCache = function () {
+        if (this.__fungisPosCache && this.__fungisPosCache.size > 0) {
+          this.__fungisPosCache.clear()
+        }
+        if (origClear) {
+          origClear.call(this)
         }
       }
       proto.__fungisClampCachePatched = true
@@ -120,6 +156,8 @@ export function patchCesiumTerrainClampCache(Cesium, viewer) {
       if (!node) return
       if (typeof node.clearPositionCache === 'function') {
         node.clearPositionCache()
+      } else if (node.__fungisPosCache && node.__fungisPosCache.size > 0) {
+        node.__fungisPosCache.clear()
       }
       if (node._southwestChild) clearSubtree(node._southwestChild)
       if (node._southeastChild) clearSubtree(node._southeastChild)
