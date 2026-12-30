@@ -95,7 +95,13 @@
                     class="hud-seg-btn"
                     role="radio"
                     :aria-checked="scXzqMode === item.value"
-                    :class="{ active: scXzqMode === item.value }"
+                    :aria-disabled="!isScXzqModeAvailable(item)"
+                    :title="getScXzqTabTitle(item)"
+                    :class="{
+                      active: scXzqMode === item.value,
+                      'is-available': isScXzqModeAvailable(item),
+                      'is-unavailable': !isScXzqModeAvailable(item)
+                    }"
                     @click="selectScXzqMode(item.value)"
                   >
                     {{ item.label }}
@@ -117,9 +123,13 @@
                   <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
                 </div>
 
-                <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
-                <div v-else-if="scXzqMode === 'town'" class="xzq-mode-hint">放大至县级范围显示</div>
-                <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至乡镇级范围显示</div>
+                <div
+                  v-if="scXzqModeHint"
+                  class="xzq-mode-hint"
+                  :class="{ 'is-warn': isScXzqSelectedUnavailable }"
+                >
+                  {{ scXzqModeHint }}
+                </div>
               </div>
             </div>
           </div>
@@ -479,14 +489,16 @@ const showScXzq = ref(false)
 const scXzqMode = ref('auto')
 const scXzqAutoLevel = ref('county')
 const scXzqOpacity = ref(1)
+const currentEqZoom = ref(10)
 
+// minZoom 供 UI 可用性判断与提示（乡 z≥11，村 z≥12）；minimumTerrainLevel 供 Cesium EPSG:4326 ImageryLayer 拦截低级别地形瓦片
 const SC_XZQ_MODES = [
   { value: 'auto', label: '自动' },
   { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon'], vectorLabels: true },
   { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon'], vectorLabels: true },
   { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon'], vectorLabels: true },
-  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumTerrainLevel: 10, vectorLabels: false },
-  { value: 'village', label: '村', layers: ['basemap:sc_xzq_village_polygon'], minimumTerrainLevel: 11, vectorLabels: false }
+  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minZoom: 11, minimumTerrainLevel: 10, vectorLabels: false },
+  { value: 'village', label: '村', layers: ['basemap:sc_xzq_village_polygon'], minZoom: 12, minimumTerrainLevel: 11, vectorLabels: false }
 ]
 
 const SC_XZQ_LEVEL_LABELS = {
@@ -498,6 +510,37 @@ const SC_XZQ_LEVEL_LABELS = {
 }
 
 const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
+
+const isScXzqModeAvailable = (item) => {
+  if (!item || item.minZoom == null) return true
+  return currentEqZoom.value >= item.minZoom - 0.005
+}
+
+const getScXzqTabTitle = (item) => {
+  if (!item) return ''
+  if (!isScXzqModeAvailable(item)) {
+    return `需放大至 Zoom ≥ ${item.minZoom} 显示`
+  }
+  return item.label
+}
+
+const isScXzqSelectedUnavailable = computed(() => {
+  if (scXzqMode.value === 'auto') return false
+  const cfg = SC_XZQ_MODES.find(item => item.value === scXzqMode.value)
+  return Boolean(cfg && !isScXzqModeAvailable(cfg))
+})
+
+const scXzqModeHint = computed(() => {
+  if (scXzqMode.value === 'auto') {
+    return `当前自动级别：${scXzqAutoLevelLabel.value}`
+  }
+  const cfg = SC_XZQ_MODES.find(item => item.value === scXzqMode.value)
+  if (!cfg || cfg.minZoom == null) return ''
+  if (!isScXzqModeAvailable(cfg)) {
+    return `当前缩放不足，请放大至 Zoom ≥ ${cfg.minZoom} 显示`
+  }
+  return `当前显示：${cfg.label}级行政区`
+})
 
 const SC_THREE_PREFECTURES = new Set(['513200', '513300', '513400'])
 
@@ -1179,13 +1222,15 @@ const syncScXzqLayers = () => {
 }
 
 const toggleScXzq = () => {
-  if (showScXzq.value && scXzqMode.value === 'auto') {
+  if (showScXzq.value) {
     updateScXzqAutoLevelByCamera(true)
   }
   syncScXzqLayers()
 }
 
 const selectScXzqMode = (mode) => {
+  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
+  if (!isScXzqModeAvailable(cfg)) return
   if (scXzqMode.value === mode) return
   scXzqMode.value = mode
   if (mode === 'auto') {
@@ -1254,6 +1299,7 @@ const updateScXzqAutoLevelByCamera = (ignoreHysteresis = false) => {
   const latDeg = Cesium.Math.toDegrees(carto.latitude)
   const vpH = viewer.scene.canvas.clientHeight || 900
   const eqZoom = cameraHeightToZoom(carto.height, latDeg, vpH)
+  currentEqZoom.value = eqZoom
   const nextLevel = getScXzqLevelForZoom(eqZoom, ignoreHysteresis ? null : scXzqAutoLevel.value)
   if (nextLevel !== scXzqAutoLevel.value) {
     scXzqAutoLevel.value = nextLevel
@@ -1774,6 +1820,29 @@ onUnmounted(() => {
 
 .xzq-controls .hud-seg-btn {
   padding: 0 2px;
+  transition: background-color 0.16s var(--hud-ease), color 0.16s var(--hud-ease), border-color 0.16s var(--hud-ease), opacity 0.16s var(--hud-ease);
+}
+
+.xzq-controls .hud-seg-btn.is-available:not(.active) {
+  color: var(--hud-text);
+}
+
+.xzq-controls .hud-seg-btn.is-unavailable {
+  color: rgba(148, 163, 184, 0.42);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.xzq-controls .hud-seg-btn.is-unavailable:hover:not(.active) {
+  color: rgba(148, 163, 184, 0.42);
+  background: transparent;
+}
+
+.xzq-controls .hud-seg-btn.active.is-unavailable {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: rgba(203, 213, 225, 0.68);
+  opacity: 0.85;
 }
 
 .xzq-opacity-row {
@@ -1807,7 +1876,11 @@ onUnmounted(() => {
 .xzq-mode-hint {
   font-size: 10.5px;
   color: var(--hud-text-muted);
-  line-height: 1.2;
+  line-height: 1.25;
+}
+
+.xzq-mode-hint.is-warn {
+  color: #e2b96f;
 }
 
 /* ---------- 交互设置面板 ---------- */

@@ -94,7 +94,13 @@
                   class="hud-seg-btn"
                   role="radio"
                   :aria-checked="scXzqMode === item.value"
-                  :class="{ active: scXzqMode === item.value }"
+                  :aria-disabled="!isScXzqModeAvailable(item)"
+                  :title="getScXzqTabTitle(item)"
+                  :class="{
+                    active: scXzqMode === item.value,
+                    'is-available': isScXzqModeAvailable(item),
+                    'is-unavailable': !isScXzqModeAvailable(item)
+                  }"
                   @click="selectScXzqMode(item.value)"
                 >
                   {{ item.label }}
@@ -116,9 +122,13 @@
                 <span class="xzq-opacity-value">{{ Math.round(scXzqOpacity * 100) }}%</span>
               </div>
 
-              <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
-              <div v-else-if="scXzqMode === 'town'" class="xzq-mode-hint">放大至县级范围显示</div>
-              <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至乡镇级范围显示</div>
+              <div
+                v-if="scXzqModeHint"
+                class="xzq-mode-hint"
+                :class="{ 'is-warn': isScXzqSelectedUnavailable }"
+              >
+                {{ scXzqModeHint }}
+              </div>
             </div>
           </div>
         </div>
@@ -222,6 +232,7 @@ import {
 const mapContainer = ref(null)
 const mapInstance = shallowRef(null)
 const zoomValue = ref('--')
+const currentZoom = ref(10)
 
 const clickPoint = ref(null)
 const isClickChecked = ref(false)
@@ -261,6 +272,7 @@ const scXzqMode = ref('auto')
 const scXzqAutoLevel = ref('county')
 const scXzqOpacity = ref(1)
 
+// 与 GeoServer SLD 比例尺阈值严格一致（EPSG:4326 网格）：省/市/县全级别可见，乡 z≥10，村 z≥11
 const SC_XZQ_MODES = [
   { value: 'auto', label: '自动' },
   { value: 'province', label: '省', layers: [{ name: 'basemap:sc_xzq_province_polygon', zIndex: 8 }], vectorLabels: true },
@@ -269,6 +281,7 @@ const SC_XZQ_MODES = [
   {
     value: 'town',
     label: '乡',
+    minZoom: 10,
     layers: [
       { name: 'basemap:sc_xzq_town_polygon', zIndex: 8, minZoom: 10 },
       { name: 'basemap:sc_xzq_town_point', zIndex: 9, minZoom: 10 }
@@ -278,6 +291,7 @@ const SC_XZQ_MODES = [
   {
     value: 'village',
     label: '村',
+    minZoom: 11,
     layers: [
       { name: 'basemap:sc_xzq_village_polygon', zIndex: 8, minZoom: 11 }
     ],
@@ -294,6 +308,37 @@ const SC_XZQ_LEVEL_LABELS = {
 }
 
 const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
+
+const isScXzqModeAvailable = (item) => {
+  if (!item || item.minZoom == null) return true
+  return currentZoom.value >= item.minZoom - 1e-6
+}
+
+const getScXzqTabTitle = (item) => {
+  if (!item) return ''
+  if (!isScXzqModeAvailable(item)) {
+    return `需放大至 Zoom ≥ ${item.minZoom} 显示`
+  }
+  return item.label
+}
+
+const isScXzqSelectedUnavailable = computed(() => {
+  if (scXzqMode.value === 'auto') return false
+  const cfg = SC_XZQ_MODES.find(item => item.value === scXzqMode.value)
+  return Boolean(cfg && !isScXzqModeAvailable(cfg))
+})
+
+const scXzqModeHint = computed(() => {
+  if (scXzqMode.value === 'auto') {
+    return `当前自动级别：${scXzqAutoLevelLabel.value}`
+  }
+  const cfg = SC_XZQ_MODES.find(item => item.value === scXzqMode.value)
+  if (!cfg || cfg.minZoom == null) return ''
+  if (!isScXzqModeAvailable(cfg)) {
+    return `当前缩放不足，请放大至 Zoom ≥ ${cfg.minZoom} 显示`
+  }
+  return `当前显示：${cfg.label}级行政区`
+})
 
 const SC_THREE_PREFECTURES = new Set(['513200', '513300', '513400'])
 
@@ -326,6 +371,7 @@ const safeBounds = targetBounds.pad(0.3)
 const updateZoomDisplay = () => {
   if (!map) return
   const z = map.getZoom()
+  currentZoom.value = z
   zoomValue.value = Number.isInteger(z) ? z : z.toFixed(1)
 }
 
@@ -497,7 +543,7 @@ const syncScXzqLayers = () => {
 
   if (!scXzqLayersByMode[key]) {
     scXzqLayersByMode[key] = cfg.layers.map(item =>
-      createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex, item.minZoom ?? 2)
+      createGeoServerWmtsLayer(item.name, SC_XZQ_BOUNDS, item.zIndex, item.minZoom ?? cfg.minZoom ?? 2)
     )
   }
   scXzqLayersByMode[key].forEach(layer => {
@@ -524,6 +570,8 @@ const toggleScXzq = () => {
 }
 
 const selectScXzqMode = (mode) => {
+  const cfg = SC_XZQ_MODES.find(item => item.value === mode)
+  if (!isScXzqModeAvailable(cfg)) return
   if (scXzqMode.value === mode) return
   scXzqMode.value = mode
   if (mode === 'auto') {
@@ -1147,6 +1195,29 @@ const handleJsonClearAll = () => {
 
 .xzq-controls .hud-seg-btn {
   padding: 0 2px;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.xzq-controls .hud-seg-btn.is-available:not(.active) {
+  color: var(--hud-text);
+}
+
+.xzq-controls .hud-seg-btn.is-unavailable {
+  color: rgba(148, 163, 184, 0.42);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.xzq-controls .hud-seg-btn.is-unavailable:hover:not(.active) {
+  color: rgba(148, 163, 184, 0.42);
+  background: transparent;
+}
+
+.xzq-controls .hud-seg-btn.active.is-unavailable {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: rgba(203, 213, 225, 0.68);
+  opacity: 0.85;
 }
 
 .xzq-opacity-row {
@@ -1180,7 +1251,11 @@ const handleJsonClearAll = () => {
 .xzq-mode-hint {
   font-size: 10.5px;
   color: var(--hud-text-muted);
-  line-height: 1.2;
+  line-height: 1.25;
+}
+
+.xzq-mode-hint.is-warn {
+  color: #e2b96f;
 }
 
 :deep(.xzq-vec-marker) {
