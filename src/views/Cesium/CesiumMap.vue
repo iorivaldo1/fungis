@@ -119,6 +119,7 @@
 
                 <div v-if="scXzqMode === 'auto'" class="xzq-mode-hint">当前自动级别：{{ scXzqAutoLevelLabel }}</div>
                 <div v-else-if="scXzqMode === 'town'" class="xzq-mode-hint">放大至县级范围显示</div>
+                <div v-else-if="scXzqMode === 'village'" class="xzq-mode-hint">放大至乡镇级范围显示</div>
               </div>
             </div>
           </div>
@@ -484,14 +485,16 @@ const SC_XZQ_MODES = [
   { value: 'province', label: '省', layers: ['basemap:sc_xzq_province_polygon'], vectorLabels: true },
   { value: 'city', label: '市', layers: ['basemap:sc_xzq_city_polygon'], vectorLabels: true },
   { value: 'county', label: '县', layers: ['basemap:sc_xzq_county_polygon'], vectorLabels: true },
-  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumLevel: 11, vectorLabels: false }
+  { value: 'town', label: '乡', layers: ['basemap:sc_xzq_town_polygon', 'basemap:sc_xzq_town_point'], minimumLevel: 11, vectorLabels: false },
+  { value: 'village', label: '村', layers: ['basemap:sc_xzq_village_polygon'], minimumLevel: 12, vectorLabels: false }
 ]
 
 const SC_XZQ_LEVEL_LABELS = {
   province: '省',
   city: '市',
   county: '县',
-  town: '乡'
+  town: '乡',
+  village: '村'
 }
 
 const scXzqAutoLevelLabel = computed(() => SC_XZQ_LEVEL_LABELS[scXzqAutoLevel.value] || '县')
@@ -1195,7 +1198,8 @@ const getScXzqLevelForZoom = (z) => {
   if (z < 7) return 'province'
   if (z < 9) return 'city'
   if (z < 12) return 'county'
-  return 'town'
+  if (z < 14) return 'town'
+  return 'village'
 }
 
 const updateScXzqAutoLevelByCamera = () => {
@@ -1684,7 +1688,7 @@ onUnmounted(() => {
 }
 
 .xzq-controls .hud-seg-btn {
-  padding: 0 4px;
+  padding: 0 2px;
 }
 
 .xzq-opacity-row {
